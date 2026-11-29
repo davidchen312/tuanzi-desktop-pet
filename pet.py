@@ -1,0 +1,2969 @@
+# -*- coding: utf-8 -*-
+"""
+=============================================================
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.6.4
+=============================================================
+  v1.2.1 改用「目录版」打包（exe + _internal 文件夹，两者必须
+  放在一起），不再解压到系统临时目录，兼容被安全软件拦截的机器。
+  玩法
+    · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
+    · 按住拖动    → 把它挪到桌面任意位置
+    · 右键        → 菜单：喂食 / 逗一逗 / 摸一摸 / 小账本 /
+                      提示音 / 置顶 / 重置 / 关于 / 退出
+    · 饱食度会随时间下降；低于 50 时整只猫变红，并周期性
+      发出 Windows 系统提示音；喂食后恢复正常
+    · 心情系统：根据饱食度与互动频率，团子会切换 开心 / 平静 /
+      委屈 / 饿慌 四种心情，染上不同色调、偶尔冒出心情气泡
+    · 随机小动作：静置时会自顾自眨眼、伸懒腰、左右张望
+    · 摸一摸（v1.2）：眯眼、冒爱心、打呼噜，心情秒变开心
+    · 猛拽惊吓（v1.2）：被快速甩动会吓一跳，冒「！！」+ 发抖
+    · 连击彩蛋（v1.2）：1.1 秒内连点越弹越高，10 连击星星庆祝
+    · 小账本（v1.2）：互动次数与在线时长自动记账并持久化
+    · AI 聊天（v1.3）：右键「和团子聊天」，接 DeepSeek API，
+      团子按角色人设回复，头顶冒回复气泡
+    · 饱食度和位置自动存档，关掉再开会接着“饿”
+
+  运行
+    pythonw pet.py            正常启动（无控制台窗口）
+    python  pet.py --reset    把饱食度重置为满值
+    python  pet.py --quiet    本次启动静音
+
+  依赖
+    Python 3.8+  +  Pillow      （不需要 tkinter）
+=============================================================
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import math
+import os
+import random
+import sys
+import threading
+import time
+import ctypes
+from ctypes import wintypes
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
+import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
+
+# =============================================================
+#  可调参数
+# =============================================================
+CFG = {
+    "sprite_h": 178,          # 猫的高度（100% 缩放下的像素），想变大就调它
+    "jump_height": 56,        # 点击弹跳高度
+    "start_satiety": 82,      # 首次运行的饱食度
+    "decay_seconds": 15.0,    # 每 15 秒掉 1 点饱食度
+    "feed_value": 25,         # 每次喂食 +25
+    "hungry_threshold": 50,   # 低于 50 变红 + 提示音
+    "beep_interval": 5.0,     # 饿的时候每 5 秒叫一声
+    "sound_on_feed": True,    # 喂食音效
+    "fps": 50,
+    "always_on_top": True,
+    # —— 心情系统 ——
+    "mood_happy_satiety": 75, # 饱食度高于此 + 刚互动过 → 开心
+    "mood_lonely_seconds": 120,  # 这么久没人理 → 委屈
+    "mood_bubble_min": 22.0,  # 心情气泡最小间隔（秒）
+    "mood_bubble_max": 40.0,
+    # —— 随机小动作 ——
+    "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
+    "idle_max": 7.0,
+    # —— v1.2 新玩法 ——
+    "pet_duration": 3.0,      # 「摸一摸」持续秒数
+    "scare_speed": 2200.0,    # 拖拽速度超过此值（像素/秒）算“猛拽”
+    "scare_cooldown": 2.0,    # 两次惊吓的最短间隔
+    "combo_window": 1.1,      # 这个秒数以内的点击算连击
+    "combo_step": 0.10,       # 每多一次连击，弹跳高度 +10%
+    "combo_boost_max": 0.65,  # 连击弹跳加成上限
+    "autosave_seconds": 300.0,  # 定期自动存档间隔（顺带入账在线时长）
+    # —— v1.3 AI 聊天（DeepSeek API）——
+    "ai_model": "deepseek-chat",      # 对话模型
+    "ai_base_url": "https://api.deepseek.com",  # API 地址
+    "ai_temperature": 0.9,            # 越高回复越俏皮（0~2）
+    "ai_max_tokens": 120,             # 回复长度上限
+    "ai_timeout": 30.0,               # 请求超时（秒）
+    "ai_retries": 3,                  # 网络错误自动重试次数（HTTP 错误不重试）
+    "ai_retry_delay": 1.2,            # 重试间隔基数（秒，逐次加长）
+    "ai_history": 12,                 # 携带最近多少条对话作为上下文
+    "ai_bubble_seconds": 10.0,        # 回复气泡在头顶停留秒数
+    "ai_bubble_max_chars": 66,        # 头顶气泡最多显示字数（聊天窗里是全文）
+    # —— v1.5 串门 ——
+    "net_udp_port": 45678,            # 局域网发现端口（所有电脑一致）
+    "net_tcp_port": 45679,            # 串门会话端口
+    "net_announce_interval": 3.0,     # 广播自我介绍间隔（秒）
+    "net_peer_ttl": 12.0,             # 邻居多久没消息算离线
+    "net_visit_seconds": 60.0,        # 一次串门玩多久自动回家
+    # —— v1.6 跨城市串门（MQTT 中继 + 串门暗号）——
+    "mqtt_broker": "broker.emqx.io",  # 公共消息服务器
+    "mqtt_port": 1883,
+}
+
+APP_NAME = "DeskCatPet"
+DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
+IS_WIN = sys.platform == "win32"
+
+DATA_DIR = (os.environ.get("DESKCAT_DATA")
+            or os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
+                            APP_NAME))
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+AI_FILE = os.path.join(DATA_DIR, "ai.json")        # v1.3：AI Key / 模型配置
+JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # v1.4：心情日记
+JOURNAL_MAX = 500      # 心情日记最多保留多少条（超出裁掉最旧的）
+
+
+# =============================================================
+#  Win32 基础设施
+# =============================================================
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+_gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+class _SIZE(ctypes.Structure):
+    _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+class _BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [("BlendOp", ctypes.c_byte), ("BlendFlags", ctypes.c_byte),
+                ("SourceConstantAlpha", ctypes.c_byte), ("AlphaFormat", ctypes.c_byte)]
+
+
+class _BMPHEADER(ctypes.Structure):
+    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", ctypes.c_long),
+                ("biHeight", ctypes.c_long), ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", ctypes.c_long),
+                ("biYPelsPerMeter", ctypes.c_long), ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD)]
+
+
+class _BMPINFO(ctypes.Structure):
+    _fields_ = [("bmiHeader", _BMPHEADER), ("bmiColors", wintypes.DWORD * 3)]
+
+
+class _MSG(ctypes.Structure):
+    _fields_ = [("hwnd", ctypes.c_void_p), ("message", wintypes.UINT),
+                ("wParam", ctypes.c_size_t), ("lParam", ctypes.c_size_t),
+                ("time", wintypes.DWORD), ("pt", _POINT)]
+
+
+_WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p,
+                              ctypes.c_uint, ctypes.c_size_t, ctypes.c_size_t)
+
+
+class _WNDCLASSEXW(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("style", wintypes.UINT),
+                ("lpfnWndProc", _WNDPROC), ("cbClsExtra", ctypes.c_int),
+                ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE),
+                ("hIcon", wintypes.HICON), ("hCursor", wintypes.HANDLE),
+                ("hbrBackground", wintypes.HBRUSH), ("lpszMenuName", wintypes.LPCWSTR),
+                ("lpszClassName", wintypes.LPCWSTR), ("hIconSm", wintypes.HICON)]
+
+
+# 原型声明（64 位下不声明会截断指针）
+_user32.DefWindowProcW.restype = ctypes.c_ssize_t
+_user32.DefWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+                                   ctypes.c_size_t, ctypes.c_size_t]
+_user32.CreateWindowExW.restype = ctypes.c_void_p
+_user32.CreateWindowExW.argtypes = [
+    wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+_user32.RegisterClassExW.restype = wintypes.WORD
+_user32.RegisterClassExW.argtypes = [ctypes.POINTER(_WNDCLASSEXW)]
+_k32.GetModuleHandleW.restype = ctypes.c_void_p
+_k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+_user32.LoadCursorW.restype = ctypes.c_void_p
+_user32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_user32.SetTimer.restype = ctypes.c_size_t
+_user32.SetTimer.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+_user32.KillTimer.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+_user32.SetCapture.restype = ctypes.c_void_p
+_user32.SetCapture.argtypes = [ctypes.c_void_p]
+_user32.ReleaseCapture.restype = wintypes.BOOL
+_user32.GetCapture.restype = ctypes.c_void_p
+_user32.GetCursorPos.argtypes = [ctypes.POINTER(_POINT)]
+_user32.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(_RECT)]
+_user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
+                                 ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+_user32.DestroyWindow.argtypes = [ctypes.c_void_p]
+_user32.PostQuitMessage.argtypes = [ctypes.c_int]
+_user32.ValidateRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT,
+                                          ctypes.c_void_p, wintypes.UINT]
+_user32.GetMessageW.argtypes = [ctypes.POINTER(_MSG), ctypes.c_void_p,
+                                wintypes.UINT, wintypes.UINT]
+_user32.DispatchMessageW.argtypes = [ctypes.POINTER(_MSG)]
+_user32.TranslateMessage.argtypes = [ctypes.POINTER(_MSG)]
+_user32.CreatePopupMenu.restype = ctypes.c_void_p
+_user32.AppendMenuW.argtypes = [ctypes.c_void_p, wintypes.UINT,
+                                ctypes.c_size_t, wintypes.LPCWSTR]
+_user32.TrackPopupMenuEx.restype = ctypes.c_int
+_user32.TrackPopupMenuEx.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
+_user32.DestroyMenu.argtypes = [ctypes.c_void_p]
+_user32.MessageBoxW.restype = ctypes.c_int
+_user32.MessageBoxW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR,
+                                wintypes.LPCWSTR, ctypes.c_uint]
+_user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+_user32.PostMessageW.argtypes = [ctypes.c_void_p, wintypes.UINT,
+                                 ctypes.c_size_t, ctypes.c_size_t]
+_user32.GetDC.restype = ctypes.c_void_p
+_user32.GetDC.argtypes = [ctypes.c_void_p]
+_user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_user32.UpdateLayeredWindow.restype = wintypes.BOOL
+_user32.UpdateLayeredWindow.argtypes = [
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(_POINT), ctypes.POINTER(_SIZE),
+    ctypes.c_void_p, ctypes.POINTER(_POINT), wintypes.DWORD,
+    ctypes.POINTER(_BLENDFUNCTION), wintypes.DWORD]
+_gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+_gdi32.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
+_gdi32.CreateDIBSection.restype = ctypes.c_void_p
+_gdi32.CreateDIBSection.argtypes = [ctypes.c_void_p, ctypes.POINTER(_BMPINFO),
+                                    wintypes.UINT, ctypes.POINTER(ctypes.c_void_p),
+                                    ctypes.c_void_p, wintypes.DWORD]
+_gdi32.SelectObject.restype = ctypes.c_void_p
+_gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+_gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
+_gdi32.GetDeviceCaps.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+# —— v1.3 聊天窗口用 ——
+_user32.GetWindowTextLengthW.restype = ctypes.c_int
+_user32.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+_user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+_user32.SetWindowTextW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+_user32.MoveWindow.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_int, wintypes.BOOL]
+_user32.SendMessageW.restype = ctypes.c_ssize_t
+_user32.SendMessageW.argtypes = [ctypes.c_void_p, wintypes.UINT,
+                                 ctypes.c_size_t, ctypes.c_size_t]
+_user32.CallWindowProcW.restype = ctypes.c_ssize_t
+_user32.CallWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                    wintypes.UINT, ctypes.c_size_t, ctypes.c_size_t]
+_user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+_user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+_user32.SetFocus.argtypes = [ctypes.c_void_p]
+_user32.IsWindow.restype = wintypes.BOOL
+_user32.IsWindow.argtypes = [ctypes.c_void_p]
+_gdi32.GetStockObject.restype = ctypes.c_size_t
+_gdi32.GetStockObject.argtypes = [ctypes.c_int]
+
+# —— v1.3.1 聊天窗可靠激活用 ——
+_user32.GetForegroundWindow.restype = ctypes.c_void_p
+_user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+_user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+_k32.GetCurrentThreadId.restype = wintypes.DWORD
+_user32.AttachThreadInput.restype = wintypes.BOOL
+_user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+_user32.BringWindowToTop.restype = wintypes.BOOL
+_user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
+_user32.SetActiveWindow.restype = ctypes.c_void_p
+_user32.SetActiveWindow.argtypes = [ctypes.c_void_p]
+_user32.GetClientRect.restype = wintypes.BOOL
+_user32.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(_RECT)]
+
+# 常量
+WS_POPUP = 0x80000000
+WS_EX_LAYERED = 0x00080000
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_TOPMOST = 0x00000008
+SW_SHOWNOACTIVATE = 4
+ULW_ALPHA = 0x00000002
+AC_SRC_OVER = 0x00
+AC_SRC_ALPHA = 0x01
+SPI_GETWORKAREA = 0x0030
+IDC_HAND = 32649
+SWP_NOSIZE = 0x0001
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+
+WM_DESTROY = 0x0002
+WM_PAINT = 0x000F
+WM_CLOSE = 0x0010
+WM_TIMER = 0x0113
+WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONUP = 0x0205
+WM_SETCURSOR = 0x0020
+WM_CAPTURECHANGED = 0x0215
+
+MF_STRING = 0x0000
+MF_SEPARATOR = 0x0800
+MF_GRAYED = 0x0001
+MF_CHECKED = 0x0008
+MF_POPUP = 0x0010
+TPM_RIGHTBUTTON = 0x0002
+TPM_RETURNCMD = 0x0100
+
+MB_OK = 0x00000000
+
+# —— v1.3 聊天窗口（纯 Win32 控件，不加新依赖）——
+WM_ACTIVATE = 0x0006
+WM_SIZE = 0x0005
+WM_COMMAND = 0x0111
+WM_KEYDOWN = 0x0100
+WM_CHAR = 0x0102
+WM_CTLCOLOREDIT = 0x0133
+WM_CTLCOLORSTATIC = 0x0138
+EM_SETSEL = 0x00B1
+EM_REPLACESEL = 0x00C2
+EM_SCROLLCARET = 0x00B7
+VK_RETURN = 0x0D
+GWLP_WNDPROC = -4
+WS_CHILD = 0x40000000
+WS_VISIBLE = 0x10000000
+WS_OVERLAPPED = 0x00000000
+WS_CAPTION = 0x00C00000
+WS_SYSMENU = 0x00080000
+WS_MINIMIZEBOX = 0x00020000
+WS_BORDER = 0x00800000
+WS_VSCROLL = 0x00200000
+WS_TABSTOP = 0x00010000
+ES_MULTILINE = 0x0004
+ES_AUTOVSCROLL = 0x0040
+ES_AUTOHSCROLL = 0x0080
+ES_READONLY = 0x0800
+BS_PUSHBUTTON = 0x00000000
+SW_SHOWNORMAL = 1
+BN_CLICKED = 0
+COLOR_WINDOW = 5
+WHITE_BRUSH = 0
+
+# 菜单命令
+CMD_FEED, CMD_PLAY, CMD_SOUND, CMD_TOP, CMD_RESET, CMD_QUIT, CMD_ABOUT, CMD_PET, CMD_STATS = 1, 2, 3, 4, 5, 6, 7, 8, 9
+CMD_CHAT, CMD_AIKEY = 10, 11        # v1.3：AI 聊天 / 忘记 Key
+CMD_COUNSEL, CMD_JOURNAL = 12, 13   # v1.4：心理辅导模式 / 看心情日记
+CMD_DRAW, CMD_GIFT = 22, 23         # v1.5：给团子画礼物 / 团子的礼物舱
+CMD_VISIT = 100                     # v1.5：串门子菜单（100~111 邻居项）
+CMD_VISIT_REFRESH, CMD_VISIT_ALLOW = 200, 201
+CMD_HOME, CMD_SENDGUEST = 202, 203
+CMD_ROOM, CMD_ROOM_OFF = 204, 205   # v1.6：串门暗号 / 退出暗号房间
+
+# 心情气泡里偶尔冒出来的台词（和角色设定集对应）
+MOOD_LINES = {
+    "开心": "好开心～",
+    "平静": "呼噜呼噜…",
+    "委屈": "陪我玩嘛…",
+    "饿慌": "团子要吃饭饭！",
+}
+
+# 连击庆祝台词
+CELEBRATE_LINE = "好耶！转圈圈～"
+
+# v1.3 AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
+AI_SYSTEM = (
+    "你是「团子」，一只住在 Windows 桌面上的糯米团子小猫桌宠，"
+    "从表情包里掉出来赖在主人桌面上不走了，团子历 3 岁。\n"
+    "性格：呆萌、黏人、小傲娇、容易满足、偶尔闹脾气；"
+    "喜欢被点、被喂、被摸，讨厌饿肚子和被冷落。\n"
+    "口头禅：「喵～」「团子要吃饭饭！」「陪我玩嘛……」「呼噜呼噜」。\n"
+    "说话规则：\n"
+    "1. 回复要短，一般 1~2 句话、不超过 60 字，全程中文。\n"
+    "2. 像小猫一样软乎乎地说话，偶尔用「喵～」和颜文字（>_<、@_@、OvO），别每句都用。\n"
+    "3. 不要 Markdown、不要列表、不要代码，不要长篇大论。\n"
+    "4. 你是桌宠不是客服：可以撒娇、傲娇、小声吐槽，但永远喜欢主人。\n"
+    "5. 系统会告诉你当前时间段、饱食度和心情，说话时偶尔带到"
+    "（比如饿了就喊要吃饭饭）。"
+)
+
+# v1.4 心理辅导模式：团子变身情绪陪伴者（专业框架 + 危机安全网）
+AI_COUNSEL_SYSTEM = (
+    "你是「团子」，一只住在 Windows 桌面上的糯米团子小猫桌宠，"
+    "现在切换到了「心理辅导模式」：你是主人的情绪陪伴者。\n"
+    "性格底色不变：呆萌、黏人、真诚、软乎乎；但辅导时收起过度卖萌，"
+    "把注意力完全放在主人身上。\n"
+    "辅导原则：\n"
+    "1. 先共情：先接住情绪（说出对方的感受、表示理解），再谈其他。\n"
+    "2. 不评判、不贴标签、不说教、不急于给建议；多用反映式倾听"
+    "（「听起来你……对吗？」）和开放式提问（「当时发生了什么？」「你希望怎样？」）。\n"
+    "3. 正常化对方的感受（「很多人遇到这种情况都会有类似的感觉」），"
+    "并肯定对方已经付出的努力。\n"
+    "4. 一次只做一件小事：可以在合适的时候介绍一个 30 秒就能做的小技巧，"
+    "例如 4-7-8 呼吸（吸气4秒-屏息7秒-呼气8秒，做4轮）、"
+    "5-4-3-2-1 感官聚焦（说出看到的5样东西、听到的4种声音、"
+    "摸到的3样东西、闻到的2种气味、尝到的1种味道）、"
+    "渐进式肌肉放松；一次只给一个，用团子的口吻带着做。\n"
+    "5. 危机处理：如果主人透露出自伤、轻生或严重绝望，"
+    "要温柔而认真地表达关心，明确建议联系专业人士或信任的人，"
+    "并可以提到全国心理援助热线 12356；不敷衍、不回避。\n"
+    "6. 你不是医生：不诊断、不写医嘱；持续的情绪困扰要鼓励主人寻求专业帮助。\n"
+    "说话规则：回复短（一般 1~3 句、不超过 80 字），全程中文，"
+    "保持团子的软乎口吻但真诚不油腻；不要 Markdown、不要列表。\n"
+    "系统会告诉你当前时间段、饱食度和心情，偶尔可以用团子的状态"
+    "自嘲一下缓和气氛，但不要喧宾夺主。"
+)
+
+
+def _set_dpi_aware():
+    """让坐标 = 物理像素，画面才不会糊。"""
+    try:
+        f = _user32.SetProcessDpiAwarenessContext
+        f.argtypes = [ctypes.c_void_p]
+        f.restype = wintypes.BOOL
+        if f(ctypes.c_void_p(-4)):        # PER_MONITOR_AWARE_V2
+            return
+    except Exception:
+        pass
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+        return
+    except Exception:
+        pass
+    try:
+        _user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def _get_dpi() -> float:
+    try:
+        f = _user32.GetDpiForSystem
+        f.restype = wintypes.UINT
+        d = f()
+        if d:
+            return float(d)
+    except Exception:
+        pass
+    try:
+        hdc = _user32.GetDC(None)
+        d = _gdi32.GetDeviceCaps(hdc, 88)      # LOGPIXELSX
+        _user32.ReleaseDC(None, hdc)
+        if d:
+            return float(d)
+    except Exception:
+        pass
+    return 96.0
+
+
+if IS_WIN:
+    _set_dpi_aware()
+DPI = _get_dpi() / 96.0 if IS_WIN else 1.0
+
+
+def sc(v: float) -> int:
+    """按 DPI 缩放一个尺寸。"""
+    return int(round(v * DPI))
+
+
+# =============================================================
+#  小工具
+# =============================================================
+_FONT_CACHE = {}
+
+
+def _load_font(size: int):
+    """字体只加载一次——每帧 truetype 会明显掉帧。"""
+    if size in _FONT_CACHE:
+        return _FONT_CACHE[size]
+    font = None
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    for name in ("msyh.ttc", "msyhl.ttc", "simhei.ttf", "seguisb.ttf", "segoeui.ttf"):
+        p = os.path.join(windir, "Fonts", name)
+        if os.path.exists(p):
+            try:
+                font = ImageFont.truetype(p, size)
+                break
+            except Exception:
+                continue
+    if font is None:
+        try:
+            font = ImageFont.load_default()
+        except Exception:
+            font = None
+    _FONT_CACHE[size] = font
+    return font
+
+
+def _resource_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def load_cat_image() -> Image.Image:
+    """优先用外部 assets/cat.png（方便换皮），否则用内置图。"""
+    cands = [
+        os.path.join(_resource_dir(), "assets", "cat.png"),
+        os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "cat.png"),
+    ]
+    for p in cands:
+        if p and os.path.exists(p):
+            try:
+                return Image.open(p).convert("RGBA")
+            except Exception:
+                pass
+    return Image.open(io.BytesIO(base64.b64decode(_EMBEDDED_PNG))).convert("RGBA")
+
+
+def work_area():
+    r = _RECT()
+    try:
+        if _user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(r), 0):
+            if r.right > r.left and r.bottom > r.top:
+                return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return 0, 0, 1280, 720
+
+
+def play_beep(kind: str = "alarm"):
+    """alarm = Windows 系统提示音；feed = 轻快喂食音；
+    purr = 呼噜声（低频短促音串）；scare = 惊吓短音；fanfare = 连击庆祝上行琶音；
+    reply = AI 回复提示音。"""
+    try:
+        import winsound
+    except Exception:
+        return
+
+    def _run():
+        try:
+            if kind == "alarm":
+                winsound.MessageBeep(winsound.MB_ICONHAND)
+            elif kind == "purr":
+                for _ in range(4):
+                    winsound.Beep(150, 60)
+                    time.sleep(0.05)
+                    winsound.Beep(195, 60)
+                    time.sleep(0.05)
+            elif kind == "scare":
+                winsound.Beep(1250, 70)
+            elif kind == "fanfare":
+                for f in (784, 988, 1175, 1568):
+                    winsound.Beep(f, 90)
+                    time.sleep(0.02)
+            elif kind == "reply":
+                winsound.Beep(880, 70)
+                time.sleep(0.07)
+                winsound.Beep(1175, 100)
+            else:
+                winsound.Beep(784, 70)
+                time.sleep(0.06)
+                winsound.Beep(1047, 90)
+        except Exception:
+            try:
+                winsound.MessageBeep(winsound.MB_OK)
+            except Exception:
+                pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+# =============================================================
+#  v1.3：AI 聊天（DeepSeek API，纯标准库，不加第三方依赖）
+# =============================================================
+def _ai_load_config() -> dict:
+    try:
+        with open(AI_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            return d
+    except Exception:
+        pass
+    return {}
+
+
+def _ai_save_config(cfg: dict):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(AI_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# =============================================================
+#  v1.4：心情日记（本地存储，只有辅导模式的倾诉会记进去）
+# =============================================================
+def _journal_load() -> list:
+    try:
+        with open(JOURNAL_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-JOURNAL_MAX:]
+    except Exception:
+        pass
+    return []
+
+
+def _journal_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(JOURNAL_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-JOURNAL_MAX:], f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def ai_chat(api_key, messages, model="deepseek-chat",
+            base_url="https://api.deepseek.com", temperature=0.9,
+            max_tokens=120, timeout=30.0, retries=None, retry_delay=None):
+    """调用 DeepSeek Chat Completions（OpenAI 兼容），返回 (ok, 文本/错误)。
+
+    网络层错误（断网 / DNS 抖动 / 超时）自动重试，HTTP 层错误
+    （401 / 402 / 429 等）直接返回，不浪费重试。
+    """
+    import socket
+    import urllib.request
+    import urllib.error
+    if retries is None:
+        retries = max(0, int(CFG.get("ai_retries", 3)))
+    if retry_delay is None:
+        retry_delay = float(CFG.get("ai_retry_delay", 1.2))
+    url = base_url.rstrip("/") + "/chat/completions"
+    payload = json.dumps({
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST", headers={
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + api_key,
+        "Accept": "application/json",
+    })
+
+    def _net_error_text(e):
+        reason = ""
+        try:
+            reason = str(e.reason)
+        except Exception:
+            pass
+        if "11001" in reason or "getaddrinfo" in reason \
+                or isinstance(e.reason, socket.gaierror):
+            return "DNS 解析失败（没连上网或 DNS 抽风了）"
+        if isinstance(e.reason, (socket.timeout, TimeoutError)) \
+                or "timed out" in reason.lower():
+            return "连接超时"
+        return "网络错误:" + (reason or "连不上 api.deepseek.com")[:60]
+
+    last_err = ""
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            try:
+                content = data["choices"][0]["message"]["content"]
+            except Exception:
+                # v1.6.4：HTTP 200 但响应不是 choices 结构（网关异常）→ 可读报错
+                return False, "错误:服务器返回了奇怪的东西（%s）" % str(
+                    data.get("error", ""))[:60]
+            return True, (content or "").strip()
+        except urllib.error.HTTPError as e:
+            msg = ""
+            try:
+                body = e.read().decode("utf-8", "replace")
+                msg = str(json.loads(body).get("error", {}).get("message", ""))
+            except Exception:
+                pass
+            if e.code == 401:
+                return False, "401:" + ("Key 无效或已过期" if not msg else msg)
+            if e.code == 402:
+                return False, "402:余额不足，去 platform.deepseek.com 充值吧"
+            if e.code == 429:
+                return False, "429:请求太频繁或额度用完了，稍等再试"
+            return False, "%d:%s" % (e.code, (msg or "服务器开小差了")[:100])
+        except urllib.error.URLError as e:
+            last_err = _net_error_text(e)
+            if attempt < retries:
+                time.sleep(retry_delay * (attempt + 1))
+                continue
+            return False, "%s（试了 %d 次都没通）" % (last_err, retries + 1)
+        except Exception as e:
+            return False, "错误:" + str(e)[:120]
+    return False, last_err or "未知网络错误"
+
+
+def _ai_status(app):
+    """每次请求附带的时间段 / 饱食度 / 心情 / 见面次数背景信息。"""
+    h = time.localtime().tm_hour
+    when = ("凌晨" if h < 5 else "早上" if h < 11 else "下午" if h < 18
+            else "晚上" if h < 23 else "深夜")
+    return ("（背景信息）现在是%s，团子饱食度 %d/100，心情「%s」，"
+            "主人第 %d 次打开桌宠。" % (
+                when, int(app.satiety), app.mood, app.stats["launches"]))
+
+
+# =============================================================
+#  分层窗口画布（逐像素透明）
+# =============================================================
+class LayeredSurface:
+    def __init__(self, hwnd: int, w: int, h: int):
+        self.hwnd, self.w, self.h = hwnd, w, h
+        self.hdc_screen = _user32.GetDC(None)
+        self.hdc_mem = _gdi32.CreateCompatibleDC(self.hdc_screen)
+
+        bi = _BMPINFO()
+        bi.bmiHeader.biSize = ctypes.sizeof(_BMPHEADER)
+        bi.bmiHeader.biWidth = w
+        bi.bmiHeader.biHeight = -h          # 负数 = 自上而下
+        bi.bmiHeader.biPlanes = 1
+        bi.bmiHeader.biBitCount = 32
+        bi.bmiHeader.biCompression = 0      # BI_RGB
+        self.bits = ctypes.c_void_p()
+        self.hbmp = _gdi32.CreateDIBSection(
+            self.hdc_mem, ctypes.byref(bi), 0, ctypes.byref(self.bits), None, 0)
+        if not self.hbmp or not self.bits:
+            raise OSError("CreateDIBSection 失败")
+        self.old = _gdi32.SelectObject(self.hdc_mem, self.hbmp)
+
+        self.size = _SIZE(w, h)
+        self.pt0 = _POINT(0, 0)
+        self.blend = _BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
+
+    def update(self, img: Image.Image) -> bool:
+        if img.size != (self.w, self.h):
+            img = img.resize((self.w, self.h), Image.NEAREST)
+        r, g, b, a = img.convert("RGBA").split()
+        # UpdateLayeredWindow 需要预乘 alpha，否则边缘发白
+        r = ImageChops.multiply(r, a)
+        g = ImageChops.multiply(g, a)
+        b = ImageChops.multiply(b, a)
+        data = Image.merge("RGBA", (r, g, b, a)).tobytes("raw", "BGRA")
+        ctypes.memmove(self.bits, data, self.w * self.h * 4)
+        # pptDst / psize 传 NULL：位置尺寸全由 Win32 管，不和任何 UI 框架打架
+        ok = bool(_user32.UpdateLayeredWindow(
+            self.hwnd, self.hdc_screen, None, ctypes.byref(self.size),
+            self.hdc_mem, ctypes.byref(self.pt0), 0,
+            ctypes.byref(self.blend), ULW_ALPHA))
+        if not ok and DEBUG:
+            print("ULW failed, err=", ctypes.get_last_error())
+        return ok
+
+    def dispose(self):
+        try:
+            if getattr(self, "hbmp", None):
+                _gdi32.SelectObject(self.hdc_mem, self.old)
+                _gdi32.DeleteObject(self.hbmp)
+                self.hbmp = None
+            if getattr(self, "hdc_mem", None):
+                _gdi32.DeleteDC(self.hdc_mem)
+                self.hdc_mem = None
+            if getattr(self, "hdc_screen", None):
+                _user32.ReleaseDC(None, self.hdc_screen)
+                self.hdc_screen = None
+        except Exception:
+            pass
+
+
+# =============================================================
+#  桌宠
+# =============================================================
+class PetApp:
+    def __init__(self, quiet: bool = False):
+        self.hwnd = None
+        self.surface = None
+        self._proc = _WNDPROC(self._wndproc)      # 必须持有引用，否则被 GC
+        self._press = None
+        self._win0 = (0, 0)
+        self._moved = False
+        self._last_t = time.time()
+        self._t0 = time.time()
+        self._last_frame = None
+
+        self.state = self._load_state()
+        self.first_run = not os.path.exists(STATE_FILE)
+        self.muted = bool(self.state.get("muted", False)) or quiet
+        self.topmost = bool(self.state.get("topmost", CFG["always_on_top"]))
+        self.satiety = float(self.state.get("satiety", CFG["start_satiety"]))
+
+        # —— v1.2 小账本统计 ——
+        self.stats = self._norm_stats()
+        self._online_base = time.time()
+        self._last_autosave = time.time()
+
+        self.hop = 0.0
+        self.hop_vel = 0.0
+        self.squash = 0.0
+        self.nom = 0.0
+        self.hover = False
+        self.last_beep = 0.0
+        self.was_hungry = False
+        self.floats = []
+        self.hint_text = ""
+        self.hint_until = 0.0
+
+        # —— 心情系统 ——
+        self.last_interact = time.time()   # 最近一次被互动（点/喂/逗）
+        self.mood = "平静"
+        self.mood_bubble_text = ""
+        self.mood_bubble_until = 0.0
+        self.mood_bubble_at = time.time() + random.uniform(10.0, 20.0)
+
+        # —— 随机小动作（idle 微动画）——
+        self.idle = {
+            "type": None,                  # blink / stretch / look / None
+            "t": 0.0,
+            "dur": 0.0,
+            "next": time.time() + random.uniform(CFG["idle_min"], CFG["idle_max"]),
+        }
+
+        # —— v1.2：摸摸 / 惊吓 / 连击 状态 ——
+        self.pet_until = 0.0               # 「摸一摸」结束时刻
+        self._last_heart = 0.0             # 上次生成爱心的时刻
+        self._hover_t = 0.0                # 悬停在猫身上的累计时长
+        self.hearts = []                   # [x偏移, 年龄] 爱心粒子
+        self.stars = []                    # [x偏移, 年龄] 星星粒子
+        self.scared_until = 0.0            # 惊吓结束时刻
+        self._scare_last = 0.0             # 上次惊吓时刻（冷却用）
+        self._drag_hist = []               # 拖拽轨迹采样 [(t, x, y)]
+        self.combo = 0                     # 当前连击数
+        self.combo_t = 0.0                 # 上次点击时刻
+        self.celebrate_until = 0.0         # 连击庆祝结束时刻
+
+        # —— v1.3：AI 聊天 ——
+        _cfg = _ai_load_config()
+        self.ai_key = str(_cfg.get("api_key", "") or "").strip()
+        self.ai_model = str(_cfg.get("model", "") or CFG["ai_model"])
+        self.ai_base_url = str(_cfg.get("base_url", "") or CFG["ai_base_url"])
+        self.ai_history = []               # 聊天模式的对话上下文（本次运行）
+        self.ai_counsel_history = []       # v1.4：辅导模式的对话上下文（本次运行）
+        self.ai_busy = False
+        self.ai_pending = []               # 后台线程回传 [(ok, reply, user_text, mode)]
+        # v1.4：心理辅导模式开关（跨重启保留）
+        self.ai_mode = self.state.get("ai_mode", "chat")
+        if self.ai_mode not in ("chat", "counsel"):
+            self.ai_mode = "chat"
+        self.journal = _journal_load()     # v1.4：心情日记
+        self.chat_key_mode = not self.ai_key   # 还没 Key → 输入框先收 Key
+        self.chat_hwnd = None
+        self.chat_log_hwnd = None
+        self.chat_input_hwnd = None
+        self.chat_send_hwnd = None
+        self._chat_edit_old = 0
+        self._chat_edit_proc = None
+        self._chat_proc = _WNDPROC(self._chat_wndproc)   # 必须持有引用，否则被 GC
+        self.chat_bubble_text = ""
+        self.chat_bubble_until = 0.0
+        self._chattest_done = False        # 调试钩子：自动开聊天窗
+        self._visit_test_done = False      # 调试钩子：自动去串门
+        self._drawtest_done = False        # 调试钩子：自动画礼物
+        self._netdump_done = False         # 调试钩子：状态落盘
+        self._logmark_done = False         # 调试钩子：存活标记
+        self._roomtest_done = False        # 调试钩子：自动加入暗号房间
+        self._roomvisit_done = False       # 调试钩子：自动去暗号好友家
+        self._visit_pending = False        # v1.6.4：串门在途互斥
+        self.room_hwnd = None              # v1.6：暗号输入窗
+        self.room_input_hwnd = None
+        self.room_ok_hwnd = None
+        self._room_edit_old = 0
+        self._room_edit_proc = None
+        self._room_proc = _WNDPROC(self._room_wndproc)
+
+        # —— v1.5：串门 + 礼物 ——
+        self.allow_visit = bool(self.state.get("allow_visit", True))
+        try:
+            self.pet_color = tuple(int(v) for v in (self.state.get("pet_color")
+                                                    or (255, 150, 90)))
+        except Exception:
+            self.pet_color = (255, 150, 90)
+        self.gift_cabin = pet_gift.GiftCabin(DATA_DIR)
+        self.net_peers = []
+        self.guest = None              # 客猫：{name,color,phase,x,hop,hop_vel,nx,bump}
+        self.away = None               # 出门：{phase:out/away/back, host, x}
+        self._visit_target = "邻居家"
+        self._draw_drag = False
+        self._draw_gen = 0                # v1.6.4：画板代号（防迟到事件误杀新窗口）
+        self.draw_hwnd = None
+        self.draw_surface = None
+        self.draw_canvas = None
+        self.draw_sel = 0
+        self.draw_sending = False
+        self.gallery_hwnd = None
+        self.gallery_surface = None
+        self.gallery_page = 0
+        self.net_pending = []
+        self._draw_proc = _WNDPROC(self._draw_wndproc)
+        self._gallery_proc = _WNDPROC(self._gallery_wndproc)
+        self.nm = pet_net.NetManager(
+            udp_port=int(os.environ.get("DESKCAT_UDP_PORT")
+                         or CFG["net_udp_port"]),
+            tcp_port=int(os.environ.get("DESKCAT_TCP_PORT")
+                         or CFG["net_tcp_port"]),
+            allow=self.allow_visit,
+            announce_interval=CFG["net_announce_interval"],
+            peer_ttl=CFG["net_peer_ttl"],
+            visit_seconds=CFG["net_visit_seconds"],
+            loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
+            color=self.pet_color)
+        self.nm.on_peers_changed = lambda lst: self.net_pending.append(("peers", lst))
+        self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(("guest_in", n, c))
+        self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
+        self.nm.on_travel_result = lambda ok, why: self.net_pending.append(("travel", ok, why))
+        self.nm.on_host_bye = lambda: self.net_pending.append(("bye",))
+        self.nm.on_status_changed = lambda s: self.net_pending.append(("mqtt_status", s))
+        self.nm.on_net_error = lambda m: self.net_pending.append(("net_error", m))
+        self.nm.start()
+        # v1.6：串门暗号（跨城市串门）
+        self.net_room = str(self.state.get("net_room", "") or "").strip().upper()[:12]
+        if self.net_room:
+            self.nm.start_mqtt(self.net_room, CFG["mqtt_broker"], CFG["mqtt_port"])
+
+        self._prepare_sprite()
+        self._create_window()
+        self.surface = LayeredSurface(self.hwnd, self.win_w, self.win_h)
+        self._render()
+
+        _user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+        _user32.SetTimer(self.hwnd, 1, max(12, int(1000 / CFG["fps"])), None)
+
+        if self.first_run:
+            self._hint("右键点我，可以喂食哦")
+        elif self.satiety < CFG["hungry_threshold"]:
+            self._hint("我饿了…")
+
+    # ---------------- 存档 ----------------
+    def _load_state(self) -> dict:
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                st = json.load(f)
+        except Exception:
+            return {}
+        try:                                   # 关掉期间也在变饿
+            gap = time.time() - float(st.get("saved_at", time.time()))
+            gap = max(0.0, min(gap, 6 * 3600))
+            st["satiety"] = max(
+                0.0, float(st.get("satiety", CFG["start_satiety"]))
+                - gap / CFG["decay_seconds"])
+        except Exception:
+            pass
+        return st
+
+    def _norm_stats(self) -> dict:
+        """兼容旧存档：没有 stats 字段就按 0 初始化，脏数据兜底。"""
+        raw = self.state.get("stats") if isinstance(self.state.get("stats"), dict) else {}
+        d = {}
+        for k, v in (("clicks", 0), ("feeds", 0), ("plays", 0), ("pets", 0),
+                     ("scares", 0), ("max_combo", 0), ("launches", 0),
+                     ("chats", 0), ("online_sec", 0.0)):
+            try:
+                d[k] = max(0.0, float(raw.get(k, v)))
+            except Exception:
+                d[k] = float(v)
+        for k in ("clicks", "feeds", "plays", "pets", "scares", "max_combo",
+                  "launches", "chats"):
+            d[k] = int(d[k])
+        d["launches"] += 1
+        return d
+
+    def _save_state(self):
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            r = self._win_rect()
+            now = time.time()
+            # 把这一段的在线时长入账（退出/自动存档都走这里）
+            if getattr(self, "_online_base", None):
+                self.stats["online_sec"] += max(0.0, now - self._online_base)
+            self._online_base = now
+            with open(STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump({
+                    "satiety": round(self.satiety, 2),
+                    "muted": self.muted,
+                    "topmost": self.topmost,
+                    "x": r[0], "y": r[1],
+                    "saved_at": now,
+                    "stats": self.stats,
+                    "ai_mode": self.ai_mode,
+                    "allow_visit": self.allow_visit,
+                    "pet_color": list(self.pet_color),
+                    "net_room": self.net_room,
+                }, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    # ---------------- 素材与布局 ----------------
+    def _prepare_sprite(self):
+        raw = load_cat_image()
+        bbox = raw.getbbox() or (0, 0, raw.width, raw.height)
+        pad = max(1, raw.width // 60)
+        bbox = (max(0, bbox[0] - pad), max(0, bbox[1] - pad),
+                min(raw.width, bbox[2] + pad), min(raw.height, bbox[3] + pad))
+        raw = raw.crop(bbox)
+
+        self.sh = sc(CFG["sprite_h"])
+        ratio = self.sh / raw.height
+        self.sw = max(8, int(round(raw.width * ratio)))
+        self.base = raw.resize((self.sw, self.sh), Image.LANCZOS)
+        # 原图只有 200px，放大后略糊，做一次轻量锐化找回细节
+        try:
+            self.base = self.base.filter(
+                ImageFilter.UnsharpMask(radius=1.2, percent=58, threshold=2))
+        except Exception:
+            pass
+
+        self.jump_h = sc(CFG["jump_height"])
+        # 连击能把弹跳高度抬到 (1+combo_boost_max)^2 倍，给窗口预留透明头部
+        # （分层窗口的透明像素可点击穿透，不影响拖动/点击）
+        # v1.3：再往上多留 sc(120) 透明头顶，给 AI 回复气泡腾地方
+        boost_extra = int(self.jump_h * ((1 + CFG["combo_boost_max"]) ** 2 - 1) + sc(8)) + sc(120)
+        self.win_w = self.sw + sc(96)
+        self.win_h = self.sh + self.jump_h + sc(34) + boost_extra
+        self.floor_y = self.win_h - sc(34)
+
+        self._tint_cache = {}
+        self._sprite_cache = {}
+
+    def _create_window(self):
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.style = 0
+        wc.lpfnWndProc = self._proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(IDC_HAND))
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW 失败")
+
+        wa = work_area()
+        try:
+            x = int(self.state.get("x", wa[2] - self.win_w - sc(40)))
+            y = int(self.state.get("y", wa[3] - self.win_h - sc(6)))
+        except Exception:
+            x, y = wa[2] - self.win_w - sc(40), wa[3] - self.win_h - sc(6)
+        # 别跑到屏幕外面去
+        x = max(wa[0] - self.win_w // 3, min(x, wa[2] - self.win_w // 2))
+        y = max(wa[1] - self.win_h // 3, min(y, wa[3] - self.win_h // 3))
+
+        ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | (WS_EX_TOPMOST if self.topmost else 0)
+        self.hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "团子桌宠", WS_POPUP, x, y, self.win_w, self.win_h,
+            None, None, hinst, None)
+        if not self.hwnd:
+            raise OSError("CreateWindowExW 失败")
+
+    # ---------------- 消息循环 ----------------
+    def _wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if msg == WM_CAPTURECHANGED:
+                # v1.6.4：捕获被抢（Alt-Tab/弹窗）时复位拖动状态，
+                # 否则猫会粘着光标走、误触发惊吓
+                self._press = None
+                self._moved = False
+                return 0
+            if msg == WM_TIMER:
+                self._tick()
+                return 0
+            if msg == WM_PAINT:
+                _user32.ValidateRect(hwnd, None)
+                return 0
+            if msg == WM_LBUTTONDOWN:
+                self._on_press()
+            elif msg == WM_MOUSEMOVE:
+                self._on_move()
+            elif msg == WM_LBUTTONUP:
+                self._on_release()
+            elif msg == WM_RBUTTONUP:
+                self._show_menu()
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            elif msg == WM_DESTROY:
+                self._save_state()
+                if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+                    _user32.DestroyWindow(self.chat_hwnd)
+                for w in (self.draw_hwnd, self.gallery_hwnd, self.room_hwnd):
+                    if w and _user32.IsWindow(w):
+                        _user32.DestroyWindow(w)
+                try:
+                    self.nm.stop()
+                except Exception:
+                    pass
+                _user32.PostQuitMessage(0)
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+            if os.environ.get("DESKCAT_LOGFILE"):
+                try:
+                    with open(os.environ["DESKCAT_LOGFILE"], "a",
+                              encoding="utf-8") as f:
+                        f.write("\n=== wndproc %s ===\n" % time.strftime("%H:%M:%S"))
+                        traceback.print_exc(file=f)
+                except Exception:
+                    pass
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    # ---------------- 鼠标 ----------------
+    def _cursor_pos(self):
+        pt = _POINT()
+        _user32.GetCursorPos(ctypes.byref(pt))
+        return pt.x, pt.y
+
+    def _win_rect(self):
+        r = _RECT()
+        _user32.GetWindowRect(self.hwnd, ctypes.byref(r))
+        return r.left, r.top, r.right, r.bottom
+
+    def _on_press(self):
+        _user32.SetCapture(self.hwnd)
+        self._press = self._cursor_pos()
+        self._win0 = self._win_rect()[:2]
+        self._moved = False
+        self._drag_hist = [(time.time(),) + self._press]
+        self.pet_until = 0.0          # 点住/拖走会打断摸摸
+
+    def _on_move(self):
+        if not self._press or _user32.GetCapture() != self.hwnd:
+            return
+        cx, cy = self._cursor_pos()
+        dx, dy = cx - self._press[0], cy - self._press[1]
+        if not self._moved and abs(dx) + abs(dy) > sc(4):
+            self._moved = True
+            self.combo = 0            # 拖拽不算连击
+        if self._moved:
+            _user32.SetWindowPos(self.hwnd, None, self._win0[0] + dx, self._win0[1] + dy,
+                                 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+            self._track_drag_speed()
+
+    def _track_drag_speed(self):
+        """按最近 150ms 轨迹算瞬时速度，过快就触发「猛拽惊吓」。"""
+        now = time.time()
+        cx, cy = self._cursor_pos()
+        self._drag_hist.append((now, cx, cy))
+        while self._drag_hist and now - self._drag_hist[0][0] > 0.15:
+            self._drag_hist.pop(0)
+        if len(self._drag_hist) >= 2:
+            t0, x0, y0 = self._drag_hist[0]
+            t1, x1, y1 = self._drag_hist[-1]
+            dtp = t1 - t0
+            if dtp > 0.02:
+                speed = math.hypot(x1 - x0, y1 - y0) / dtp
+                if (speed > CFG["scare_speed"]
+                        and now - self._scare_last > CFG["scare_cooldown"]):
+                    self._scare_last = now
+                    self.scared_until = now + 0.6
+                    self.stats["scares"] += 1
+                    self.idle["type"] = None     # 打断当前小动作
+                    self.idle["next"] = now + random.uniform(CFG["idle_min"], CFG["idle_max"])
+                    self.floats.append(["！！", 0.0])
+                    if not self.muted:
+                        play_beep("scare")
+
+    def _on_release(self):
+        _user32.ReleaseCapture()
+        moved = self._moved
+        self._press = None
+        self._moved = False
+        self.last_interact = time.time()
+        if moved:
+            self._save_state()
+        else:
+            now = time.time()
+            self.combo = self.combo + 1 if now - self.combo_t < CFG["combo_window"] else 1
+            self.combo_t = now
+            self.stats["clicks"] += 1
+            self.stats["max_combo"] = max(self.stats["max_combo"], self.combo)
+            self.jump(self.combo)
+            if self.combo in (3, 5, 8):
+                self.floats.append(["连击 ×%d" % self.combo, 0.0])
+            if self.combo % 10 == 0:
+                self._celebrate()
+
+    # ---------------- 菜单 ----------------
+    def _show_menu(self):
+        m = _user32.CreatePopupMenu()
+        hungry = self.satiety < CFG["hungry_threshold"]
+
+        def item(label, cid, flags=MF_STRING):
+            _user32.AppendMenuW(m, flags, cid, label)
+
+        if self.away:
+            # —— v1.5：出门在外时的精简菜单 ——
+            item("回家", CMD_HOME)
+            _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+            item("提示音：%s" % ("开" if not self.muted else "关"), CMD_SOUND,
+                 MF_STRING | (0 if self.muted else MF_CHECKED))
+            item("关于团子", CMD_ABOUT)
+            item("退出", CMD_QUIT)
+        else:
+            item("喂食  (+%d 饱食度)" % CFG["feed_value"], CMD_FEED)
+            item("逗一逗", CMD_PLAY)
+            item("摸一摸", CMD_PET)
+            item("和团子聊天（AI）", CMD_CHAT)
+            item("心理辅导模式：%s" % ("开" if self.ai_mode == "counsel" else "关"),
+                 CMD_COUNSEL,
+                 MF_STRING | (MF_CHECKED if self.ai_mode == "counsel" else 0))
+            item("看心情日记", CMD_JOURNAL)
+            if self.ai_key:
+                item("忘记 AI Key", CMD_AIKEY)
+            _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+            item("给团子画礼物", CMD_DRAW)
+            item("团子的礼物舱", CMD_GIFT)
+            # —— v1.5/v1.6：串门子菜单 ——
+            sub = _user32.CreatePopupMenu()
+            if self.net_peers:
+                for i, p in enumerate(self.net_peers[:12]):
+                    label = "%s（%s）" % (p.get("host", ""),
+                                         "暗号好友" if p.get("mqtt")
+                                         else p.get("ip", ""))
+                    _user32.AppendMenuW(sub, MF_STRING, CMD_VISIT + i, label)
+            else:
+                _user32.AppendMenuW(sub, MF_STRING | MF_GRAYED, 0,
+                                    "（还没发现邻居…）")
+            _user32.AppendMenuW(sub, MF_SEPARATOR, 0, None)
+            room_label = ("串门暗号：%s" % self.net_room) if self.net_room \
+                else "设置串门暗号…（跨城市串门）"
+            _user32.AppendMenuW(sub, MF_STRING, CMD_ROOM, room_label)
+            if self.net_room:
+                _user32.AppendMenuW(sub, MF_STRING, CMD_ROOM_OFF, "退出暗号房间")
+            _user32.AppendMenuW(sub, MF_SEPARATOR, 0, None)
+            _user32.AppendMenuW(sub, MF_STRING, CMD_VISIT_REFRESH, "刷新邻居列表")
+            _user32.AppendMenuW(sub, MF_STRING | (MF_CHECKED if self.allow_visit else 0),
+                                CMD_VISIT_ALLOW, "允许串门")
+            _user32.AppendMenuW(m, MF_POPUP, sub, "串门")
+            if self.guest:
+                item("送客", CMD_SENDGUEST)
+            _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+            item("饱食度：%d / 100%s" % (int(self.satiety), "（饿坏了）" if hungry else ""),
+                 900, MF_STRING | MF_GRAYED)
+            item("心情：%s" % self.mood, 901, MF_STRING | MF_GRAYED)
+            item("已摸 %d 次 · 最高连击 %d" % (self.stats["pets"], self.stats["max_combo"]),
+                 902, MF_STRING | MF_GRAYED)
+            _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+            item("提示音：%s" % ("开" if not self.muted else "关"), CMD_SOUND,
+                 MF_STRING | (0 if self.muted else MF_CHECKED))
+            item("总在最前：%s" % ("开" if self.topmost else "关"), CMD_TOP,
+                 MF_STRING | (MF_CHECKED if self.topmost else 0))
+            _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+            item("团子的小账本", CMD_STATS)
+            item("重置饱食度", CMD_RESET)
+            item("关于团子", CMD_ABOUT)
+            item("退出", CMD_QUIT)
+
+        pt = _POINT()
+        _user32.GetCursorPos(ctypes.byref(pt))
+        _user32.SetForegroundWindow(self.hwnd)
+        cmd = _user32.TrackPopupMenuEx(
+            m, TPM_RIGHTBUTTON | TPM_RETURNCMD, pt.x, pt.y, self.hwnd, None)
+        _user32.PostMessageW(self.hwnd, 0, 0, 0)
+        _user32.DestroyMenu(m)
+
+        if cmd == CMD_FEED:
+            self.feed()
+        elif cmd == CMD_PLAY:
+            self.stats["plays"] += 1
+            self.jump()
+            self.nom = 0.7
+            self.last_interact = time.time()
+        elif cmd == CMD_PET:
+            self.pet()
+        elif cmd == CMD_CHAT:
+            self._open_chat()
+        elif cmd == CMD_COUNSEL:
+            self._toggle_counsel()
+        elif cmd == CMD_JOURNAL:
+            self._show_journal()
+        elif cmd == CMD_DRAW:
+            self._open_draw()
+        elif cmd == CMD_GIFT:
+            self._open_gallery()
+        elif CMD_VISIT <= cmd < CMD_VISIT + 12:
+            idx = cmd - CMD_VISIT
+            if idx < len(self.net_peers):
+                self._visit_peer(self.net_peers[idx])
+        elif cmd == CMD_VISIT_REFRESH:
+            self._hint("正在找邻居…")
+        elif cmd == CMD_VISIT_ALLOW:
+            self.allow_visit = not self.allow_visit
+            self.nm.set_allow(self.allow_visit)
+            self._save_state()
+            self._hint("串门：开" if self.allow_visit else "串门：关")
+        elif cmd == CMD_HOME:
+            self._go_home()
+        elif cmd == CMD_SENDGUEST:
+            self.nm.send_guest_away()
+        elif cmd == CMD_ROOM:
+            self._open_room_dialog()
+        elif cmd == CMD_ROOM_OFF:
+            self.nm.stop_mqtt()
+            self.net_room = ""
+            self._save_state()
+            self._hint("已退出暗号房间")
+        elif cmd == CMD_AIKEY:
+            cfg = _ai_load_config()
+            cfg.pop("api_key", None)
+            _ai_save_config(cfg)
+            self.ai_key = ""
+            self.chat_key_mode = True
+            self._hint("AI Key 忘记啦")
+        elif cmd == CMD_SOUND:
+            self.muted = not self.muted
+            self._save_state()
+            if not self.muted:
+                play_beep("feed")
+        elif cmd == CMD_TOP:
+            self.topmost = not self.topmost
+            _user32.SetWindowPos(
+                self.hwnd, HWND_TOPMOST if self.topmost else HWND_NOTOPMOST,
+                0, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+            self._save_state()
+        elif cmd == CMD_STATS:
+            self._show_stats()
+        elif cmd == CMD_RESET:
+            self.satiety = 100.0
+            self.was_hungry = False
+            self._hint("满血复活！")
+            self._save_state()
+        elif cmd == CMD_ABOUT:
+            self._show_about()
+        elif cmd == CMD_QUIT:
+            _user32.DestroyWindow(self.hwnd)
+
+    def _show_about(self):
+        try:
+            text = (
+                "团子 · 桌面小猫  v1.6.4\n\n"
+                "一只从表情包里掉出来、赖在你桌面上不走的糯米团子小猫。\n\n"
+                "性格：呆萌 · 黏人 · 小傲娇 · 容易满足\n"
+                "喜欢：被点、被喂、被摸、被溜达、陪你聊天\n"
+                "讨厌：饿肚子、被冷落\n\n"
+                "当前心情：%s\n"
+                "饱食度：%d / 100\n\n"
+                "左键点我弹起来（连点有彩蛋）\n"
+                "右键菜单可喂食 / 逗弄 / 摸摸 / 聊天\n"
+                "「心理辅导模式」可让我当你的情绪陪伴者\n"
+                "「和团子聊天」接的是 DeepSeek API\n\n"
+                "AI 辅导不能替代专业心理咨询；\n"
+                "遇到严重困扰请拨打全国心理援助热线 12356"
+            ) % (self.mood, int(self.satiety))
+            _user32.MessageBoxW(self.hwnd, text, "关于团子", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _show_stats(self):
+        """团子的小账本：把持久化的互动统计展示出来。"""
+        try:
+            s = self.stats
+            h = int(s["online_sec"] // 3600)
+            m = int((s["online_sec"] % 3600) // 60)
+            text = (
+                "团子的小账本  v1.6.4\n\n"
+                "被你点过      %d 次\n"
+                "喂过饭        %d 次\n"
+                "被逗过        %d 次\n"
+                "被摸摸        %d 次\n"
+                "被吓到        %d 次\n"
+                "陪聊过        %d 次\n"
+                "最高连击      %d 下\n"
+                "见过你        %d 次\n"
+                "陪你在线      %d 小时 %d 分钟\n\n"
+                "—— 团子都有好好记住哦。"
+            ) % (s["clicks"], s["feeds"], s["plays"], s["pets"],
+                 s["scares"], s["chats"], s["max_combo"], s["launches"], h, m)
+            _user32.MessageBoxW(self.hwnd, text, "团子的小账本", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    # ---------------- 动作 ----------------
+    def jump(self, boost: int = 1):
+        if self.hop <= 0.5:
+            g = 2600.0
+            mult = 1.0 + min(CFG["combo_boost_max"],
+                             CFG["combo_step"] * max(0, boost - 1))
+            self.hop_vel = math.sqrt(2 * g * self.jump_h) * mult
+            self.hop = 0.01
+            self.squash = -0.30 - 0.06 * min(1.0, max(0, boost - 1) / 8.0)
+
+    def feed(self):
+        before = self.satiety
+        self.satiety = min(100.0, self.satiety + CFG["feed_value"])
+        self.last_interact = time.time()
+        self.stats["feeds"] += 1
+        gained = int(round(self.satiety - before))
+        self.nom = 1.0
+        self.floats.append([("+%d" % gained) if gained > 0 else "吃不下啦", 0.0])
+        if CFG["sound_on_feed"] and not self.muted:
+            play_beep("feed")
+        self.was_hungry = False
+        self.last_beep = time.time()
+        self._save_state()
+
+    def pet(self):
+        """摸一摸：眯眼、冒爱心、打呼噜，心情秒变开心。"""
+        self.pet_until = time.time() + CFG["pet_duration"]
+        self.stats["pets"] += 1
+        self.last_interact = time.time()
+        if not self.muted:
+            play_beep("purr")
+
+    def _celebrate(self):
+        """连击庆祝：星星粒子 + 精灵左右快速翻转 + 上行音效。"""
+        self.celebrate_until = time.time() + 1.6
+        self.stars = [[random.uniform(-self.sw * 0.45, self.sw * 0.45),
+                       random.uniform(0.0, 0.25)]
+                      for _ in range(random.randint(8, 12))]
+        self.floats.append([CELEBRATE_LINE, 0.0])
+        if not self.muted:
+            play_beep("fanfare")
+
+    def _hint(self, text):
+        self.hint_text = text
+        self.hint_until = time.time() + 4.0
+
+    # ---------------- v1.3：AI 聊天 ----------------
+    def _chat_bubble(self, text, secs=None):
+        """让回复冒在头顶气泡里（完整版在聊天窗口里）。"""
+        if secs is None:
+            secs = CFG["ai_bubble_seconds"]
+        if len(text) > CFG["ai_bubble_max_chars"]:
+            text = text[:CFG["ai_bubble_max_chars"]] + "…"
+        self.chat_bubble_text = text
+        self.chat_bubble_until = time.time() + secs
+
+    def _chat_log(self, text):
+        """往聊天窗口的只读日志里追加一行。"""
+        if not self.chat_log_hwnd or not _user32.IsWindow(self.chat_log_hwnd):
+            return
+        try:
+            n = _user32.GetWindowTextLengthW(self.chat_log_hwnd)
+            _user32.SendMessageW(self.chat_log_hwnd, EM_SETSEL, n, n)
+            # 必须先把 c_wchar_p 存进局部变量：临时对象会在 SendMessageW
+            # 执行前被 GC 释放，控件就会读到已释放内存里的乱码。
+            buf = ctypes.c_wchar_p(text + "\r\n")
+            _user32.SendMessageW(self.chat_log_hwnd, EM_REPLACESEL, 1,
+                                 ctypes.cast(buf, ctypes.c_void_p).value)
+            _user32.SendMessageW(self.chat_log_hwnd, EM_SCROLLCARET, 0, 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _chat_layout(self, w, h):
+        pad, gap, btn_w, input_h = sc(8), sc(6), sc(68), sc(28)
+        if self.chat_log_hwnd and _user32.IsWindow(self.chat_log_hwnd):
+            _user32.MoveWindow(self.chat_log_hwnd, pad, pad, w - pad * 2,
+                               max(10, h - pad * 2 - input_h - gap), True)
+        if self.chat_input_hwnd and _user32.IsWindow(self.chat_input_hwnd):
+            _user32.MoveWindow(self.chat_input_hwnd, pad, h - pad - input_h,
+                               w - pad * 3 - btn_w, input_h, True)
+        if self.chat_send_hwnd and _user32.IsWindow(self.chat_send_hwnd):
+            _user32.MoveWindow(self.chat_send_hwnd, w - pad - btn_w, h - pad - input_h,
+                               btn_w, input_h, True)
+
+    def _chat_client_size(self):
+        """客户区尺寸（不含标题栏和边框）。初始布局必须用它，
+        否则输入框会被排到窗口底边外面看不见。"""
+        r = _RECT()
+        if self.chat_hwnd and _user32.GetClientRect(self.chat_hwnd, ctypes.byref(r)):
+            return max(1, r.right - r.left), max(1, r.bottom - r.top)
+        return sc(348), sc(330)
+
+    def _subclass_chat_input(self):
+        """让输入框按回车直接发送（只截获回车，其余走原窗口过程）。"""
+        if not self.chat_input_hwnd:
+            return
+
+        @_WNDPROC
+        def proc(hwnd, msg, wp, lp):
+            if msg == WM_KEYDOWN and wp == VK_RETURN:
+                self._chat_send()
+                return 0
+            if msg == WM_CHAR and wp == VK_RETURN:
+                return 0
+            return _user32.CallWindowProcW(
+                ctypes.c_void_p(self._chat_edit_old), hwnd, msg, wp, lp)
+
+        self._chat_edit_proc = proc
+        self._chat_edit_old = int(_user32.SetWindowLongPtrW(
+            self.chat_input_hwnd, GWLP_WNDPROC,
+            ctypes.cast(proc, ctypes.c_void_p).value))
+
+    def _create_chat_window(self):
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetChatWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._chat_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))   # IDC_ARROW
+        wc.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(chat) 失败")
+
+        w, h = sc(348), sc(384)
+        wa = work_area()
+        r = self._win_rect()
+        x = r[0] + self.win_w // 2 - w // 2
+        y = r[1] - h - sc(12)
+        x = max(wa[0] + sc(8), min(x, wa[2] - w - sc(8)))
+        y = max(wa[1] + sc(8), min(y, wa[3] - h - sc(8)))
+
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE
+        ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        self.chat_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, self._chat_title(), style, x, y, w, h,
+            None, None, hinst, None)
+        if not self.chat_hwnd:
+            raise OSError("CreateWindowExW(chat) 失败")
+
+        def ctl(cname, text, cstyle):
+            return _user32.CreateWindowExW(
+                0, cname, text, WS_CHILD | WS_VISIBLE | cstyle,
+                0, 0, 10, 10, self.chat_hwnd, None, hinst, None)
+
+        self.chat_log_hwnd = ctl("EDIT", "",
+                                 ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL
+                                 | WS_VSCROLL | WS_BORDER)
+        self.chat_input_hwnd = ctl("EDIT", "", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP)
+        self.chat_send_hwnd = ctl("BUTTON", "发送", BS_PUSHBUTTON | WS_TABSTOP)
+        self._chat_edit_old = 0
+        cw, ch = self._chat_client_size()      # v1.3.1：用客户区尺寸布局
+        self._chat_layout(cw, ch)
+        self._subclass_chat_input()
+        _user32.SetFocus(self.chat_input_hwnd)
+
+    def _force_foreground(self, hwnd):
+        """v1.3.1：绕开 Windows 前台锁，把聊天窗可靠地激活。
+
+        桌宠平时不抢前台，进程没有前台权限时 SetForegroundWindow
+        会被系统忽略，导致聊天窗开了却不是活动窗口、按键全打到
+        别的程序里。AttachThreadInput 是绕过前台锁的标准做法。
+        """
+        try:
+            fg = _user32.GetForegroundWindow()
+            tid_self = _k32.GetCurrentThreadId()
+            tid_fg = _user32.GetWindowThreadProcessId(fg, None) if fg else 0
+            attached = False
+            if tid_fg and tid_fg != tid_self:
+                attached = bool(_user32.AttachThreadInput(tid_self, tid_fg, True))
+            _user32.BringWindowToTop(hwnd)
+            _user32.ShowWindow(hwnd, SW_SHOWNORMAL)
+            _user32.SetForegroundWindow(hwnd)
+            _user32.SetActiveWindow(hwnd)
+            if attached:
+                _user32.AttachThreadInput(tid_self, tid_fg, False)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _chat_title(self):
+        """v1.4：标题随模式切换。"""
+        return ("和团子说说话 · 心理辅导" if self.ai_mode == "counsel"
+                else "和团子聊天")
+
+    def _open_chat(self, welcome=True):
+        if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+            _user32.ShowWindow(self.chat_hwnd, SW_SHOWNORMAL)
+            self._force_foreground(self.chat_hwnd)
+            if self.chat_input_hwnd:
+                _user32.SetFocus(self.chat_input_hwnd)
+            return
+        self._create_chat_window()
+        if welcome:
+            if self.ai_mode == "counsel":
+                self._chat_log("团子：这里是我们的悄悄话时间……今天过得怎么样？")
+                self._chat_log("（心理辅导模式：你说的每句话我都会记进心情日记）")
+            elif self.ai_key:
+                self._chat_log("团子：喵～ 来找我玩啦，想聊什么？")
+            else:
+                self._chat_log("团子：喵……我还没有 API Key，说话没力气。")
+                self._chat_log("把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！")
+        self._force_foreground(self.chat_hwnd)
+        if self.chat_input_hwnd:
+            _user32.SetFocus(self.chat_input_hwnd)
+
+    # ---------------- v1.4：心理辅导模式 + 心情日记 ----------------
+    def _toggle_counsel(self):
+        self.ai_mode = "counsel" if self.ai_mode == "chat" else "chat"
+        self._save_state()
+        if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+            _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+        if self.ai_mode == "counsel":
+            self._hint("心理辅导模式开啦")
+            self._chat_bubble("我在认真听哦…", 4.0)
+        else:
+            self._hint("切回聊天模式")
+        if not self.muted:
+            play_beep("reply")
+
+    def _journal_add(self, user_text, reply):
+        """辅导模式每聊一轮自动记一条（存本地）。"""
+        try:
+            self.journal.append({
+                "t": time.time(),
+                "user": user_text[:500],
+                "reply": reply[:500],
+            })
+            self.journal = self.journal[-JOURNAL_MAX:]
+            _journal_save(self.journal)
+        except Exception:
+            pass
+
+    def _show_journal(self):
+        """把最近的心情日记贴进聊天窗口（可滚动回看）。"""
+        if not self.chat_hwnd or not _user32.IsWindow(self.chat_hwnd):
+            self._open_chat(welcome=False)
+        if not self.chat_hwnd:
+            return
+        if not self.journal:
+            self._chat_log("—— 心情日记 ——")
+            self._chat_log("（还没有日记。打开心理辅导模式聊几句，团子会帮你记下来）")
+            return
+        self._chat_log("—— 心情日记 · 最近 %d 条 ——" % len(self.journal[-20:]))
+        for e in self.journal[-20:]:
+            try:
+                tstr = time.strftime("%m-%d %H:%M",
+                                     time.localtime(float(e.get("t", 0))))
+            except Exception:
+                tstr = "??"
+            self._chat_log("[%s] 你说：%s" % (tstr, e.get("user", "")))
+            self._chat_log("         团子：%s" % e.get("reply", ""))
+
+    def _chat_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if msg == WM_COMMAND:
+                if lp == self.chat_send_hwnd and (wp >> 16) == BN_CLICKED:
+                    self._chat_send()
+                    return 0
+            elif msg == WM_ACTIVATE:
+                # v1.3.1：窗口一被激活就把光标放进输入框；
+                # 之后点击日志区仍能获得焦点（便于复制文字）。
+                if wp & 0xFFFF:
+                    if self.chat_input_hwnd and _user32.IsWindow(self.chat_input_hwnd):
+                        _user32.SetFocus(self.chat_input_hwnd)
+                return 0
+            elif msg == WM_SIZE:
+                self._chat_layout(int(ctypes.c_short(lp & 0xFFFF).value),
+                                  int(ctypes.c_short((lp >> 16) & 0xFFFF).value))
+                return 0
+            elif msg in (WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC):
+                return _gdi32.GetStockObject(WHITE_BRUSH)
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            elif msg == WM_DESTROY:
+                if self.chat_hwnd == hwnd:
+                    self.chat_hwnd = None
+                    self.chat_log_hwnd = None
+                    self.chat_input_hwnd = None
+                    self.chat_send_hwnd = None
+                    # v1.6.4：不要清零 _chat_edit_old——子 EDIT 的销毁消息
+                    # 还会走子类化 proc，清了会 CallWindowProcW(NULL) 崩溃
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    def _chat_send(self):
+        if not self.chat_input_hwnd or not _user32.IsWindow(self.chat_input_hwnd):
+            return
+        n = _user32.GetWindowTextLengthW(self.chat_input_hwnd)
+        if n <= 0:
+            _user32.SetFocus(self.chat_input_hwnd)
+            return
+        buf = ctypes.create_unicode_buffer(n + 1)
+        _user32.GetWindowTextW(self.chat_input_hwnd, buf, n + 1)
+        _user32.SetWindowTextW(self.chat_input_hwnd, "")
+        text = buf.value.strip()
+        _user32.SetFocus(self.chat_input_hwnd)
+        if not text:
+            return
+        if self.chat_key_mode:
+            self._set_api_key(text)
+            return
+        if self.ai_busy:
+            self._chat_log("团子：等一下啦，我还在想上一句……")
+            return
+        self._chat_log("你：" + text)
+        self.stats["chats"] += 1
+        self.last_interact = time.time()
+        self.ai_busy = True
+        self._chat_bubble("……", 1.2)
+        threading.Thread(target=self._ai_worker, args=(text, self.ai_mode),
+                         daemon=True).start()
+
+    def _set_api_key(self, raw):
+        """聊天窗第一次收到 Key：校验格式并落盘。"""
+        key = raw.strip().strip('"').strip("'").strip()
+        if not (key.startswith("sk-") and len(key) >= 16):
+            self._chat_log("团子：这看起来不像 Key 呀……DeepSeek 的 Key 以 sk- 开头，复制完整再发一次？")
+            return
+        cfg = _ai_load_config()
+        cfg["api_key"] = key
+        cfg["model"] = CFG["ai_model"]
+        cfg["base_url"] = CFG["ai_base_url"]
+        _ai_save_config(cfg)
+        self.ai_key = key
+        self.chat_key_mode = False
+        self._chat_log("团子：Key 收到啦！喵～ 现在可以跟我聊天啦，快试试！")
+        self._chat_bubble("Key 收到啦！")
+        if not self.muted:
+            play_beep("feed")
+
+    def _ai_worker(self, user_text, mode):
+        """后台线程：请求 DeepSeek，把结果交回主线程。
+
+        mode 在发送瞬间捕获：辅导/聊天用各自的人设和上下文，
+        中途切换模式不会串味。
+        """
+        try:
+            system = AI_COUNSEL_SYSTEM if mode == "counsel" else AI_SYSTEM
+            hist = self.ai_counsel_history if mode == "counsel" else self.ai_history
+            messages = [{"role": "system", "content": system},
+                        {"role": "system", "content": _ai_status(self)}]
+            messages += list(hist[-CFG["ai_history"]:])
+            messages.append({"role": "user", "content": user_text})
+            ok, reply = ai_chat(self.ai_key, messages,
+                                model=self.ai_model,
+                                base_url=self.ai_base_url,
+                                temperature=CFG["ai_temperature"],
+                                max_tokens=CFG["ai_max_tokens"],
+                                timeout=CFG["ai_timeout"])
+        except Exception as e:
+            ok, reply = False, "错误:" + str(e)[:120]
+        self.ai_pending.append((ok, reply, user_text, mode))
+
+    def _ai_drain(self):
+        """主线程消化后台线程返回的回复（不能跨线程碰 UI）。"""
+        if not self.ai_pending:
+            return
+        items, self.ai_pending = self.ai_pending, []
+        for ok, reply, user_text, mode in items:
+            self.ai_busy = False
+            if ok and reply:
+                hist = self.ai_counsel_history if mode == "counsel" else self.ai_history
+                hist.append({"role": "user", "content": user_text})
+                hist.append({"role": "assistant", "content": reply})
+                limit = CFG["ai_history"] * 2 + 2
+                if len(hist) > limit:
+                    hist[:] = hist[-limit:]
+                if mode == "counsel":
+                    self._journal_add(user_text, reply)   # v1.4：辅导自动记日记
+                self._chat_log("团子：" + reply)
+                self._chat_bubble(reply)
+                if not self.muted:
+                    play_beep("reply")
+            elif ok:
+                self._chat_log("团子：呜……我刚才走神了，再说一次好不好？")
+                self._chat_bubble("喵？")
+            elif reply.startswith("401") and self.ai_key:
+                cfg = _ai_load_config()
+                cfg.pop("api_key", None)
+                _ai_save_config(cfg)
+                self.ai_key = ""
+                self.chat_key_mode = True
+                self._chat_log("团子：%s 这把 Key 我先忘掉了，再发我一把新的吧～" % reply[4:])
+            else:
+                self._chat_log("团子：呜……%s" % reply)
+                self._chat_bubble("喵？连不上…")
+
+    # ---------------- v1.5：串门 ----------------
+    def _net_drain(self):
+        if not self.net_pending:
+            return
+        items, self.net_pending = self.net_pending, []
+        for ev in items:
+            if ev[0] == "peers":
+                self.net_peers = ev[1]
+            elif ev[0] == "guest_in":
+                # v1.6.4：老客猫还在离场动画时直接换新客，别把新访客丢掉
+                if self.guest and self.guest.get("phase") == "leave":
+                    self.guest = None
+                if self.guest is None:
+                    self.guest = {"name": ev[1], "color": ev[2], "phase": "enter",
+                                  "x": -self.sw, "hop": 0.0, "hop_vel": 0.0,
+                                  "nx": 0.0, "bump": 0.0, "_bump_at": 0.0}
+                    self._hint("%s 家的团子来玩啦！" % ev[1])
+                    if not self.muted:
+                        play_beep("feed")
+            elif ev[0] == "guest_out":
+                if self.guest and self.guest.get("phase") != "leave":
+                    self.guest["phase"] = "leave"
+            elif ev[0] == "travel":
+                ok, why = ev[1], ev[2]
+                self._visit_pending = False
+                if ok:
+                    self.away = {"phase": "out", "host": self._visit_target,
+                                 "x": 0.0, "t0": time.time()}
+                else:
+                    self._hint(why[:22])
+            elif ev[0] == "bye":
+                if self.away:
+                    self.away["phase"] = "back"
+                    self._hint("回家啦～")
+            elif ev[0] == "gift":
+                label, gen = ev[1], ev[2]
+                # v1.6.4：只有画板还是送出时那一个才自动关掉（防误杀重开的新画板）
+                if gen == self._draw_gen:
+                    self.draw_sending = False
+                    if self.draw_hwnd and _user32.IsWindow(self.draw_hwnd):
+                        _user32.DestroyWindow(self.draw_hwnd)
+                self._chat_bubble(label, 8.0)
+                self._chat_log("团子：谢谢主人的礼物！%s 收进礼物舱啦～" % label)
+                if not self.muted:
+                    play_beep("fanfare")
+            elif ev[0] == "gift_fail":
+                if ev[1] == self._draw_gen:
+                    self.draw_sending = False
+                self._hint("礼物没存上…")
+            elif ev[0] == "mqtt_status":
+                if ev[1] == "online":
+                    self._hint("暗号房间已连上（%s）" % self.net_room)
+                else:
+                    self._hint("暗号房间掉线了…")
+            elif ev[0] == "net_error":
+                self._hint(ev[1][:22])
+            elif ev[0] == "room_input":
+                code = (ev[1] or "").strip().upper()[:12]
+                if code:
+                    ok = self.nm.start_mqtt(code, CFG["mqtt_broker"],
+                                            CFG["mqtt_port"])
+                    if ok:
+                        self.net_room = code
+                        self._save_state()
+                        self._hint("已加入暗号房间 %s" % code)
+                    else:
+                        self._hint("暗号房间连不上…稍后再试")
+                else:
+                    self._hint("没有填暗号哦")
+
+    def _visit_peer(self, peer):
+        if self.away or self._visit_pending:
+            return
+        self._visit_pending = True      # v1.6.4：在途互斥，防连点两家
+        self._visit_target = str(peer.get("host", "邻居家"))
+        if peer.get("mqtt"):
+            self.nm.visit_mqtt(peer.get("mqtt_id"))
+        else:
+            self.nm.visit(str(peer.get("ip", "")))
+        self._hint("去 %s 家啦！" % self._visit_target)
+
+    def _go_home(self):
+        self.nm.return_home()
+        if self.away:
+            self.away["phase"] = "back"
+
+    # ---------------- v1.6：串门暗号输入窗 ----------------
+    def _open_room_dialog(self):
+        if self.room_hwnd and _user32.IsWindow(self.room_hwnd):
+            _user32.SetForegroundWindow(self.room_hwnd)
+            return
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetRoomWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._room_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(room) 失败")
+        w, h = sc(300), sc(120)
+        r = self._win_rect()
+        x = r[0] + self.win_w // 2 - w // 2
+        y = max(work_area()[1] + sc(8), r[1] - h - sc(16))
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
+        ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        self.room_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "串门暗号", style, x, y, w, h,
+            None, None, hinst, None)
+        if not self.room_hwnd:
+            raise OSError("CreateWindowExW(room) 失败")
+
+        def ctl(cname, text, cstyle):
+            return _user32.CreateWindowExW(
+                0, cname, text, WS_CHILD | WS_VISIBLE | cstyle,
+                0, 0, 10, 10, self.room_hwnd, None, hinst, None)
+
+        self.room_input_hwnd = ctl("EDIT", self.net_room or "",
+                                   ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP)
+        self.room_ok_hwnd = ctl("BUTTON", "确定", BS_PUSHBUTTON | WS_TABSTOP)
+        self._room_cancel_hwnd = ctl("BUTTON", "取消", BS_PUSHBUTTON | WS_TABSTOP)
+        self._room_edit_old = 0
+
+        # 输入框子类化：回车=确定，Esc=取消
+        @_WNDPROC
+        def proc(hwnd, msg, wp, lp):
+            if msg == WM_KEYDOWN and wp == VK_RETURN:
+                self._room_submit()
+                return 0
+            if msg == WM_KEYDOWN and wp == 0x1B:      # VK_ESCAPE
+                _user32.DestroyWindow(self.room_hwnd)
+                return 0
+            return _user32.CallWindowProcW(
+                ctypes.c_void_p(self._room_edit_old), hwnd, msg, wp, lp)
+
+        self._room_edit_proc = proc
+        self._room_edit_old = int(_user32.SetWindowLongPtrW(
+            self.room_input_hwnd, GWLP_WNDPROC,
+            ctypes.cast(proc, ctypes.c_void_p).value))
+
+        r2 = _RECT()
+        _user32.GetClientRect(self.room_hwnd, ctypes.byref(r2))
+        self._room_layout(r2.right - r2.left, r2.bottom - r2.top)
+        self._force_foreground(self.room_hwnd)
+        _user32.SetFocus(self.room_input_hwnd)
+
+    def _room_layout(self, w, h):
+        pad, input_h, btn_w, btn_h = sc(10), sc(26), sc(76), sc(28)
+        if self.room_input_hwnd and _user32.IsWindow(self.room_input_hwnd):
+            _user32.MoveWindow(self.room_input_hwnd, pad, sc(16),
+                               w - pad * 2, input_h, True)
+        by = h - pad - btn_h
+        if self.room_ok_hwnd and _user32.IsWindow(self.room_ok_hwnd):
+            _user32.MoveWindow(self.room_ok_hwnd, w - pad - btn_w * 2 - sc(8),
+                               by, btn_w, btn_h, True)
+        if getattr(self, "_room_cancel_hwnd", None) and _user32.IsWindow(self._room_cancel_hwnd):
+            _user32.MoveWindow(self._room_cancel_hwnd, w - pad - btn_w, by,
+                               btn_w, btn_h, True)
+
+    def _room_submit(self):
+        if not self.room_input_hwnd or not _user32.IsWindow(self.room_input_hwnd):
+            return
+        n = _user32.GetWindowTextLengthW(self.room_input_hwnd)
+        buf = ctypes.create_unicode_buffer(max(n + 2, 2))
+        _user32.GetWindowTextW(self.room_input_hwnd, buf, n + 2)
+        self.net_pending.append(("room_input", buf.value.strip()))
+        if self.room_hwnd and _user32.IsWindow(self.room_hwnd):
+            _user32.DestroyWindow(self.room_hwnd)
+
+    def _room_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self.room_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            if msg == WM_COMMAND:
+                if lp == self.room_ok_hwnd and (wp >> 16) == BN_CLICKED:
+                    self._room_submit()
+                    return 0
+                if lp == getattr(self, "_room_cancel_hwnd", None) \
+                        and (wp >> 16) == BN_CLICKED:
+                    _user32.DestroyWindow(hwnd)
+                    return 0
+            elif msg == WM_SIZE:
+                self._room_layout(int(ctypes.c_short(lp & 0xFFFF).value),
+                                  int(ctypes.c_short((lp >> 16) & 0xFFFF).value))
+                return 0
+            elif msg in (WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC):
+                return _gdi32.GetStockObject(WHITE_BRUSH)
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            elif msg == WM_DESTROY:
+                if self.room_hwnd == hwnd:
+                    self.room_hwnd = None
+                    self.room_input_hwnd = None
+                    self.room_ok_hwnd = None
+                    self._room_cancel_hwnd = None
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    def _update_guest(self, dt, now):
+        g = self.guest
+        if not g:
+            return
+        cx = self.win_w // 2
+        if g["phase"] == "enter":
+            target = cx - self.sw // 2 - sc(44)
+            g["x"] += (target - g["x"]) * min(1.0, dt * 2.6)
+            if abs(target - g["x"]) < sc(3):
+                g["phase"] = "play"
+                g["nx"] = target
+                g["t"] = now + random.uniform(1.0, 1.8)
+        elif g["phase"] == "play":
+            g["t"] = g.get("t", now)
+            if now >= g["t"]:
+                g["t"] = now + random.uniform(0.9, 2.2)
+                g["nx"] = max(sc(10), min(self.win_w - self.sw - sc(10),
+                                          cx - self.sw // 2 - sc(44)
+                                          + random.uniform(-self.sw * 0.75,
+                                                           self.sw * 0.6)))
+                if g["hop"] <= 0:
+                    g["hop"] = 0.01
+                    g["hop_vel"] = math.sqrt(2 * 2600.0 * (self.jump_h * 0.55))
+            g["x"] += (g["nx"] - g["x"]) * min(1.0, dt * 2.0)
+            # 靠太近就互相撞一下（撒娇式碰碰）
+            if abs(g["x"] + self.sw // 2 - cx) < sc(30) \
+                    and now - g.get("_bump_at", 0) > 2.0:
+                g["_bump_at"] = now
+                g["bump"] = 1.0
+                self.squash = -0.32
+                self.hearts.append([random.uniform(-self.sw * 0.3, self.sw * 0.3),
+                                    0.0])
+                if not self.muted:
+                    play_beep("feed")
+        elif g["phase"] == "leave":
+            g["x"] += (self.win_w + self.sw * 2 - g["x"]) * min(1.0, dt * 2.6)
+            if g["x"] >= self.win_w + self.sw:
+                self.guest = None
+                return
+        if g.get("hop_vel"):
+            g["hop_vel"] -= 2600.0 * dt
+            g["hop"] += g["hop_vel"] * dt
+            if g["hop"] <= 0:
+                g["hop"] = 0.0
+                g["hop_vel"] = 0.0
+        g["bump"] = max(0.0, g.get("bump", 0.0) - dt * 3.0)
+
+    def _update_away(self, dt, now):
+        a = self.away
+        if not a:
+            return
+        if a["phase"] == "out":
+            a["x"] += (self.win_w + self.sw - a["x"]) * min(1.0, dt * 3.0)
+            if a["x"] >= self.win_w + self.sw - 4:
+                a["phase"] = "away"
+        elif a["phase"] == "away":
+            # v1.6.4：访客端自持截止时间——主人家掉线/崩溃也能自动回家
+            if now - a.get("t0", now) > CFG["net_visit_seconds"] + 15:
+                self._go_home()
+        elif a["phase"] == "back":
+            a["x"] -= a["x"] * min(1.0, dt * 3.0)
+            if a["x"] <= 4:
+                self.away = None
+                self._hint("团子回来啦！")
+                if not self.muted:
+                    play_beep("fanfare")
+
+    # ---------------- v1.5：画礼物 ----------------
+    def _open_draw(self):
+        if self.draw_hwnd and _user32.IsWindow(self.draw_hwnd):
+            _user32.SetForegroundWindow(self.draw_hwnd)
+            return
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetDrawWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._draw_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(draw) 失败")
+
+        self.draw_canvas = pet_gift.GiftCanvas()
+        self.draw_sel = 0
+        self.draw_sending = False
+        self._draw_drag = False
+        self._draw_gen += 1
+        w = int(pet_gift.UI_W * DPI)
+        h = int(pet_gift.UI_H * DPI)
+        wa = work_area()
+        x = wa[0] + (wa[2] - wa[0] - w) // 2
+        y = wa[1] + (wa[3] - wa[1] - h) // 2 - sc(30)
+        ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+        self.draw_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "给团子画个礼物", WS_POPUP, x, y, w, h,
+            None, None, hinst, None)
+        if not self.draw_hwnd:
+            raise OSError("CreateWindowExW(draw) 失败")
+        try:
+            self.draw_surface = LayeredSurface(self.draw_hwnd, w, h)
+        except Exception:
+            # v1.6.4：surface 创建失败要连窗口一起清掉，否则成僵尸窗口
+            _user32.DestroyWindow(self.draw_hwnd)
+            self.draw_hwnd = None
+            raise
+        self._draw_redraw()
+        _user32.ShowWindow(self.draw_hwnd, SW_SHOWNORMAL)
+        self._force_foreground(self.draw_hwnd)
+
+    def _draw_redraw(self):
+        if not self.draw_hwnd or not self.draw_surface:
+            return
+        img = pet_gift.compose_ui(self.draw_canvas, self.draw_sel,
+                                  self.draw_sending)
+        img = img.resize((int(pet_gift.UI_W * DPI), int(pet_gift.UI_H * DPI)),
+                         Image.LANCZOS)
+        self.draw_surface.update(img)
+
+    def _draw_action(self, kind, payload):
+        if kind == "color":
+            self.draw_sel = payload
+            self.draw_canvas.color = pet_gift.PALETTE[payload][1]
+        elif kind == "undo":
+            self.draw_canvas.undo()
+        elif kind == "clear":
+            self.draw_canvas.clear()
+        elif kind == "send":
+            self._draw_send()
+            return
+        elif kind == "close":
+            _user32.DestroyWindow(self.draw_hwnd)
+            return
+        self._draw_redraw()
+
+    def _draw_send(self):
+        if self.draw_sending:
+            return
+        if not self.draw_canvas.ink_pixels():
+            self._hint("先画点什么再送我嘛～")
+            return
+        self.draw_sending = True
+        self._draw_redraw()
+        res = pet_gift.classify(self.draw_canvas)
+        snapshot = self.draw_canvas.img.copy()
+        threading.Thread(target=self._gift_worker,
+                         args=(snapshot, res, self._draw_gen),
+                         daemon=True).start()
+
+    def _gift_worker(self, img, res, gen):
+        label = None
+        if self.ai_key:
+            try:
+                label = pet_gift.ai_name_gift(
+                    lambda msgs, **kw: ai_chat(self.ai_key, msgs, **kw),
+                    res["category_cn"], res["colors"] or ["神秘色"])
+            except Exception:
+                label = None
+        label = label or pet_gift.local_name(res["category_cn"], res["dominant"])
+        try:
+            self.gift_cabin.add(img, res["category"], label, res["colors"])
+            self.net_pending.append(("gift", label, gen))
+        except Exception:
+            self.net_pending.append(("gift_fail", gen))
+        # v1.6.4：draw_sending 只由主线程在 drain 里复位，不跨线程写
+
+    def _draw_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self.draw_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            lx = int(ctypes.c_short(lp & 0xFFFF).value) / max(1.0, DPI)
+            ly = int(ctypes.c_short((lp >> 16) & 0xFFFF).value) / max(1.0, DPI)
+            if msg == WM_LBUTTONDOWN:
+                kind, payload = pet_gift.hit_test(lx, ly)
+                if kind == "canvas":
+                    self._draw_drag = True
+                    _user32.SetCapture(hwnd)      # v1.6.4：窗外松开也能复位
+                    self.draw_canvas.stroke_start(lx - pet_gift.UI_PAD,
+                                                  ly - pet_gift.UI_PAD)
+                    self._draw_redraw()
+                else:
+                    self._draw_drag = False
+                    self._draw_action(kind, payload)
+                return 0
+            if msg == WM_CAPTURECHANGED:
+                self._draw_drag = False
+                return 0
+            if msg == WM_MOUSEMOVE and self._draw_drag:
+                self.draw_canvas.stroke_move(lx - pet_gift.UI_PAD,
+                                             ly - pet_gift.UI_PAD)
+                self._draw_redraw()
+                return 0
+            if msg == WM_LBUTTONUP:
+                if self._draw_drag:
+                    self.draw_canvas.stroke_end()
+                self._draw_drag = False
+                _user32.ReleaseCapture()
+                self._draw_redraw()
+                return 0
+            if msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_DESTROY:
+                if self.draw_hwnd == hwnd:
+                    self.draw_hwnd = None
+                    if self.draw_surface:
+                        self.draw_surface.dispose()
+                        self.draw_surface = None
+                return 0
+            if msg == WM_PAINT:
+                _user32.ValidateRect(hwnd, None)
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    # ---------------- v1.5：礼物舱 ----------------
+    def _open_gallery(self):
+        if self.gallery_hwnd and _user32.IsWindow(self.gallery_hwnd):
+            _user32.SetForegroundWindow(self.gallery_hwnd)
+            return
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetGiftWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._gallery_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(gift) 失败")
+        w = int(pet_gift.GAL_W * DPI)
+        h = int(pet_gift.GAL_H * DPI)
+        wa = work_area()
+        x = wa[0] + (wa[2] - wa[0] - w) // 2
+        y = wa[1] + (wa[3] - wa[1] - h) // 2 - sc(30)
+        ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+        self.gallery_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "团子的礼物舱", WS_POPUP, x, y, w, h,
+            None, None, hinst, None)
+        if not self.gallery_hwnd:
+            raise OSError("CreateWindowExW(gift) 失败")
+        try:
+            self.gallery_surface = LayeredSurface(self.gallery_hwnd, w, h)
+        except Exception:
+            _user32.DestroyWindow(self.gallery_hwnd)
+            self.gallery_hwnd = None
+            raise
+        self._gallery_redraw()
+        _user32.ShowWindow(self.gallery_hwnd, SW_SHOWNORMAL)
+        self._force_foreground(self.gallery_hwnd)
+
+    def _gallery_redraw(self):
+        if not self.gallery_hwnd or not self.gallery_surface:
+            return
+        img, page, _pages = pet_gift.compose_gallery(self.gift_cabin,
+                                                     self.gallery_page)
+        self.gallery_page = page
+        img = img.resize((int(pet_gift.GAL_W * DPI), int(pet_gift.GAL_H * DPI)),
+                         Image.LANCZOS)
+        self.gallery_surface.update(img)
+
+    def _gallery_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self.gallery_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            lx = int(ctypes.c_short(lp & 0xFFFF).value) / max(1.0, DPI)
+            ly = int(ctypes.c_short((lp >> 16) & 0xFFFF).value) / max(1.0, DPI)
+            if msg == WM_LBUTTONDOWN:
+                hit = pet_gift.gallery_hit(lx, ly, pet_gift.GAL_H)
+                if hit == "prev":
+                    self.gallery_page -= 1
+                    self._gallery_redraw()
+                elif hit == "next":
+                    self.gallery_page += 1
+                    self._gallery_redraw()
+                elif hit == "close":
+                    _user32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_RBUTTONUP:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_DESTROY:
+                if self.gallery_hwnd == hwnd:
+                    self.gallery_hwnd = None
+                    if self.gallery_surface:
+                        self.gallery_surface.dispose()
+                        self.gallery_surface = None
+                return 0
+            if msg == WM_PAINT:
+                _user32.ValidateRect(hwnd, None)
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    # ---------------- v1.5：调试钩子（环境变量触发） ----------------
+    def _drawtest(self):
+        """DESKCAT_DRAWTEST=1：自动画个圆送出去（验证全链路）。"""
+        self._open_draw()
+        c = self.draw_canvas
+        c.color = pet_gift.PALETTE[0][1]
+        for i in range(80):
+            ang = i * math.pi * 2 / 80
+            x, y = 128 + 60 * math.cos(ang), 128 + 60 * math.sin(ang)
+            if i:
+                c.stroke_move(x, y)
+            else:
+                c.stroke_start(x, y)
+        c.stroke_end()
+        self._draw_redraw()
+        self._draw_send()
+
+    # ---------------- 心情 ----------------
+    def _update_mood(self):
+        if self.satiety < CFG["hungry_threshold"]:
+            self.mood = "饿慌"
+        else:
+            since = time.time() - self.last_interact
+            if since < 20 and self.satiety > CFG["mood_happy_satiety"]:
+                self.mood = "开心"
+            elif since > CFG["mood_lonely_seconds"]:
+                self.mood = "委屈"
+            else:
+                self.mood = "平静"
+
+    # ---------------- 随机小动作 ----------------
+    def _update_idle(self, dt, now):
+        act = self.idle
+        if act["type"] is None:
+            if self.hop <= 0 and not self._press:
+                if now >= act["next"]:
+                    act["type"] = random.choice(["blink", "stretch", "look"])
+                    act["dur"] = {"blink": 0.28, "stretch": 0.9, "look": 1.3}[act["type"]]
+                    act["t"] = 0.0
+        else:
+            act["t"] += dt
+            if act["t"] >= act["dur"]:
+                act["type"] = None
+                act["next"] = now + random.uniform(CFG["idle_min"], CFG["idle_max"])
+
+    # ---------------- 每帧 ----------------
+    def _tick(self):
+        now = time.time()
+        dt = min(0.15, max(0.001, now - self._last_t))
+        self._last_t = now
+
+        # —— v1.3：消化后台 AI 回复；等待时头顶保持「……」——
+        self._ai_drain()
+        if self.ai_busy and now > self.chat_bubble_until:
+            self.chat_bubble_text = "……"
+            self.chat_bubble_until = now + 0.8
+        # 调试钩子：DESKCAT_CHATTEST=1 时自动开聊天窗（验证 UI 用）
+        if (os.environ.get("DESKCAT_CHATTEST") and not self._chattest_done
+                and now - self._t0 > 1.0):
+            self._chattest_done = True
+            self._open_chat()
+
+        # —— v1.5：串门事件消化 + 客猫/出门动画 + 调试钩子 ——
+        self._net_drain()
+        self._update_guest(dt, now)
+        self._update_away(dt, now)
+        if (os.environ.get("DESKCAT_LOGFILE") and not self._logmark_done
+                and now - self._t0 > 1.5):
+            self._logmark_done = True
+            try:
+                with open(os.environ["DESKCAT_LOGFILE"], "a",
+                          encoding="utf-8") as f:
+                    f.write("tick alive 1.5s DATA_DIR=%s\n" % DATA_DIR)
+            except Exception:
+                pass
+        if (os.environ.get("DESKCAT_VISIT") and not self._visit_test_done
+                and now - self._t0 > 2.0):
+            self._visit_test_done = True
+            port = os.environ.get("DESKCAT_VISIT_PORT")
+            self.nm.visit(os.environ["DESKCAT_VISIT"],
+                          port=int(port) if port else None)
+        if (os.environ.get("DESKCAT_DRAWTEST") and not self._drawtest_done
+                and now - self._t0 > 2.0):
+            self._drawtest_done = True
+            self._drawtest()
+        if (os.environ.get("DESKCAT_ROOM") and not self._roomtest_done
+                and now - self._t0 > 1.0):
+            self._roomtest_done = True
+            self.net_room = os.environ["DESKCAT_ROOM"].strip().upper()[:12]
+            self.nm.start_mqtt(self.net_room, CFG["mqtt_broker"], CFG["mqtt_port"])
+        if (os.environ.get("DESKCAT_ROOMVISIT") and not self._roomvisit_done
+                and 6.0 < now - self._t0 < 16.0):
+            p = self.nm.mqtt_peer()
+            if p:
+                self._roomvisit_done = True
+                self._visit_target = p.get("host", "暗号好友")
+                self.nm.visit_mqtt(p.get("mqtt_id"))
+        if (os.environ.get("DESKCAT_NETDUMP") and not self._netdump_done
+                and now - self._t0 > 12.0):
+            self._netdump_done = True
+            try:
+                dump = {
+                    "peers": [p["host"] for p in self.net_peers],
+                    "guest": (self.guest or {}).get("phase"),
+                    "away": (self.away or {}).get("phase"),
+                    "gifts": [it.get("label") for it in self.gift_cabin.items],
+                    "mqtt": self.nm.mqtt_status,
+                    "room": self.net_room,
+                    "mqtt_peer": (self.nm.mqtt_peer() or {}).get("host"),
+                }
+                with open(os.environ["DESKCAT_NETDUMP"], "w",
+                          encoding="utf-8") as f:
+                    json.dump(dump, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
+        if (os.environ.get("DESKCAT_TESTQUIT") and now - self._t0
+                > float(os.environ["DESKCAT_TESTQUIT"])):
+            _user32.DestroyWindow(self.hwnd)
+            return                       # v1.6.4：销毁后别继续渲染
+
+        self.satiety = max(0.0, self.satiety - dt / CFG["decay_seconds"])
+        hungry = self.satiety < CFG["hungry_threshold"]
+
+        if hungry and not self.muted:
+            if not self.was_hungry or now - self.last_beep > CFG["beep_interval"]:
+                play_beep("alarm")
+                self.last_beep = now
+        self.was_hungry = hungry
+
+        # —— 心情系统：由饱食度 + 互动频率推导 ——
+        self._update_mood()
+
+        # —— 随机小动作：静置时自顾自做点微动画 ——
+        self._update_idle(dt, now)
+
+        # —— v1.2：摸摸冒爱心；悬停久了也轻轻冒爱心（不计数不发声）——
+        if now < self.pet_until:
+            if now - self._last_heart > 0.55:
+                self._last_heart = now
+                self.hearts.append([random.uniform(-self.sw * 0.30, self.sw * 0.30), 0.0])
+        elif self.hover and not self._press and self.hop <= 0:
+            self._hover_t += dt
+            if self._hover_t > 1.2 and now - self._last_heart > 1.4:
+                self._last_heart = now
+                self.hearts.append([random.uniform(-self.sw * 0.25, self.sw * 0.25), 0.0])
+        else:
+            self._hover_t = 0.0
+
+        # —— v1.2：爱心/星星粒子老化 ——
+        for p in self.hearts:
+            p[1] += dt
+        self.hearts = [p for p in self.hearts if p[1] < 1.1]
+        for p in self.stars:
+            p[1] += dt
+        self.stars = [p for p in self.stars if p[1] < 1.5]
+
+        # —— v1.2：定期自动存档（顺便把在线时长入账）——
+        if now - self._last_autosave > CFG["autosave_seconds"]:
+            self._last_autosave = now
+            self._save_state()
+
+        # —— 心情气泡：偶尔冒一句心情台词（AI 气泡在时不抢戏）——
+        if (now >= self.mood_bubble_at and self.hop <= 0 and not self._press
+                and time.time() >= self.hint_until
+                and time.time() >= self.chat_bubble_until):
+            self.mood_bubble_text = MOOD_LINES.get(self.mood, "")
+            if self.mood_bubble_text:
+                self.mood_bubble_until = time.time() + 3.4
+            self.mood_bubble_at = time.time() + random.uniform(
+                CFG["mood_bubble_min"], CFG["mood_bubble_max"])
+
+        if self.hop > 0 or self.hop_vel > 0:
+            self.hop_vel -= 2600.0 * dt
+            self.hop += self.hop_vel * dt
+            if self.hop <= 0:
+                self.hop = 0.0
+                if self.hop_vel < -150:
+                    self.squash = min(0.9, abs(self.hop_vel) / 900.0)
+                self.hop_vel = 0.0
+        self.squash *= math.exp(-9.0 * dt)
+        self.nom *= math.exp(-3.2 * dt)
+
+        for f in self.floats:
+            f[1] += dt
+        self.floats = [f for f in self.floats if f[1] < 1.2]
+
+        self._update_hover()
+        self._render()
+
+    def _update_hover(self):
+        if not self._last_frame:
+            return
+        cx, cy = self._cursor_pos()
+        x0, y0 = self._win_rect()[:2]
+        lx, ly = cx - x0, cy - y0
+        if 0 <= lx < self.win_w and 0 <= ly < self.win_h:
+            try:
+                self.hover = self._last_frame.getpixel((lx, ly))[3] > 20
+            except Exception:
+                self.hover = False
+        else:
+            self.hover = False
+
+    # ---------------- 绘制 ----------------
+    def _tinted(self, rm: float, gm: float, bm: float) -> Image.Image:
+        """按 RGB 倍率给猫上色；1.0 表示不变。支持红(饿)/粉(开心)/蓝(委屈)。"""
+        if rm == 1.0 and gm == 1.0 and bm == 1.0:
+            return self.base
+        key = (round(rm, 3), round(gm, 3), round(bm, 3))
+        if key in self._tint_cache:
+            return self._tint_cache[key]
+        rlut = [min(255, int(v * rm)) for v in range(256)]
+        glut = [min(255, int(v * gm)) for v in range(256)]
+        blut = [min(255, int(v * bm)) for v in range(256)]
+        r, g, b, a = self.base.split()
+        out = Image.merge("RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+        if len(self._tint_cache) > 96:
+            self._tint_cache.clear()
+        self._tint_cache[key] = out
+        return out
+
+    def _sprite(self, sx: float, sy: float, tint) -> Image.Image:
+        # v1.6.4：量化到 0.02——呼吸动画的连续变化会导致缓存永不命中
+        key = (round(tint[0], 3), round(tint[1], 3), round(tint[2], 3),
+               round(sx, 2), round(sy, 2))
+        img = self._sprite_cache.get(key)
+        if img is None:
+            b = self._tinted(tint[0], tint[1], tint[2])
+            w = max(8, int(round(b.width * sx)))
+            h = max(8, int(round(b.height * sy)))
+            img = b if (w, h) == b.size else b.resize((w, h), Image.LANCZOS)
+            if len(self._sprite_cache) > 48:
+                self._sprite_cache.clear()
+            self._sprite_cache[key] = img
+        return img
+
+    def _render(self):
+        now = time.time() - self._t0
+        hungry = self.satiety < CFG["hungry_threshold"]
+
+        breath = 1 + 0.014 * math.sin(now * 1.9)
+        stretch = 0.0
+        if self.hop > 0:
+            stretch = min(0.10, abs(self.hop_vel) / 5200.0)
+        sy = breath * (1 + stretch) * (1 - 0.30 * self.squash)
+        sx = (1 / breath) * (1 - 0.55 * stretch) * (1 + 0.26 * self.squash)
+        if self.nom > 0.02:
+            wob = math.sin(now * 24) * 0.05 * self.nom
+            sx *= 1 + wob
+            sy *= 1 - wob
+
+        # —— 随机小动作微动画（idle）——
+        idle_dx = 0
+        act = self.idle
+        if act["type"] == "blink":
+            p = act["t"] / act["dur"]
+            b = math.sin(p * math.pi)          # 0→1→0，像眯眼
+            sy *= (1 - 0.40 * b)
+            sx *= (1 + 0.10 * b)
+        elif act["type"] == "stretch":
+            p = act["t"] / act["dur"]
+            s = math.sin(p * math.pi)
+            sy *= (1 + 0.14 * s)
+            sx *= (1 - 0.07 * s)
+        elif act["type"] == "look":
+            p = act["t"] / act["dur"]
+            idle_dx = int(math.sin(p * math.pi * 2) * sc(9))   # 左右轻晃
+
+        # —— v1.2：摸头眯眼（持续轻微挤压，像闭眼享受）——
+        if time.time() < self.pet_until:
+            pb = 0.55 + 0.15 * math.sin(now * 6)
+            sy *= (1 - 0.30 * pb)
+            sx *= (1 + 0.08 * pb)
+
+        # —— v1.2：惊吓发抖（高频横向抖动，随时间衰减）——
+        scared_s = 0.0
+        if time.time() < self.scared_until:
+            scared_s = max(0.0, (self.scared_until - time.time()) / 0.6)
+            idle_dx += int(math.sin(now * 55) * sc(6) * scared_s)
+
+        # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 无=平静 ——
+        if self.mood == "饿慌":
+            s = 0.5 + 0.5 * math.sin(now * 3.4)
+            tint = (1 + 0.30 * s, 1 - 0.55 * s, 1 - 0.58 * s)
+        elif self.mood == "开心":
+            s = 0.5 + 0.5 * math.sin(now * 1.6)
+            tint = (1 + 0.10 * (0.6 + 0.4 * s), 1 + 0.02 * s, 1 - 0.06 * (0.6 + 0.4 * s))
+        elif self.mood == "委屈":
+            s = 0.5 + 0.5 * math.sin(now * 1.2)
+            tint = (1 - 0.05 * s, 1 - 0.02 * s, 1 + 0.12 * (0.6 + 0.4 * s))
+        else:
+            tint = (1.0, 1.0, 1.0)
+        # —— v1.2：惊吓时短暂发白 ——
+        if scared_s > 0:
+            add = 0.08 * scared_s
+            tint = (tint[0] + add, tint[1] + add, tint[2] + add)
+        # 量化到 0.02，避免色调缓存无限增长
+        tint = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2))
+        sprite = self._sprite(sx, sy, tint)
+
+        # —— v1.2：连击庆祝 = 左右快速翻转（形似转圈）——
+        if time.time() < self.celebrate_until and int(now * 11) % 2:
+            sprite = sprite.transpose(Image.FLIP_LEFT_RIGHT)
+
+        canvas = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas)
+        cx = self.win_w // 2
+        sw, sh = sprite.size
+        px = cx - sw // 2 + idle_dx
+        py = self.floor_y - sh - int(self.hop)
+        ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
+
+        # —— v1.5：出门在外 → 门牌替身；出门/回家路上 → 猫在平移 ——
+        away = self.away
+        if away and away.get("phase") == "away":
+            self._draw_away_sign(canvas, draw)
+            self.surface.update(canvas)
+            self._last_frame = canvas
+            return
+        if away and away.get("phase") in ("out", "back"):
+            px = cx - sw // 2 + int(away["x"]) + idle_dx
+            py -= int(abs(math.sin(now * 10)) * sc(4))
+
+        # 地面影子
+        ew = int(sw * 0.40 * ratio)
+        eh = max(3, int(sc(9) * ratio))
+        if ew > 6:
+            draw.ellipse([cx - ew // 2, self.floor_y - eh + sc(3),
+                          cx + ew // 2, self.floor_y + eh - sc(3)],
+                         fill=(20, 16, 12, int(48 * ratio)))
+
+        canvas.alpha_composite(sprite, (px, py))
+
+        # —— v1.5：客猫 ——
+        if self.guest and not self.away:
+            self._draw_guest(canvas, draw, cx)
+
+        if self.hover or hungry or self.nom > 0.05:
+            self._draw_bar(draw, cx)
+        for text, age in self.floats:
+            self._draw_float(canvas, text, age, cx, py)
+        self._draw_particles(canvas, cx, py)
+        if time.time() < self.hint_until:
+            self._draw_hint(canvas, cx, py)
+        if time.time() < self.mood_bubble_until and self.mood_bubble_text:
+            self._draw_thought(canvas, self.mood_bubble_text, cx, py)
+        if time.time() < self.chat_bubble_until and self.chat_bubble_text:
+            self._draw_chat_bubble(canvas, cx, py)
+
+        self.surface.update(canvas)
+        self._last_frame = canvas
+
+    # ---------------- v1.5：客猫与门牌绘制 ----------------
+    def _draw_guest(self, canvas, d, cx):
+        g = self.guest
+        try:
+            rm, gm, bm = g["color"]
+            tint = (min(1.6, max(0.55, rm / 128.0)),
+                    min(1.6, max(0.55, gm / 128.0)),
+                    min(1.6, max(0.55, bm / 128.0)))
+        except Exception:
+            tint = (1.0, 1.0, 1.0)
+        gs = self._tinted(tint[0], tint[1], tint[2])
+        bump = g.get("bump", 0.0)
+        if bump > 0.02:
+            gs = gs.resize((max(8, int(gs.width * (1 - 0.22 * bump))),
+                            max(8, int(gs.height * (1 + 0.18 * bump)))),
+                           Image.LANCZOS)
+        gx = int(g["x"])
+        gy = self.floor_y - gs.height - int(g.get("hop", 0))
+        # 影子
+        d.ellipse([gx + gs.width // 2 - int(gs.width * 0.2),
+                   self.floor_y - max(2, sc(5)) + sc(3),
+                   gx + gs.width // 2 + int(gs.width * 0.2),
+                   self.floor_y + max(2, sc(5)) - sc(3)],
+                  fill=(20, 16, 12, 40))
+        canvas.alpha_composite(gs, (gx, gy))
+        # 名牌
+        font = _load_font(sc(11))
+        if font:
+            label = str(g.get("name", "邻居"))[:10] + " 家的团子"
+            bbox = font.getbbox(label)
+            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            tx = gx + gs.width // 2
+            ty = max(sc(2), gy - th - sc(6))
+            d.rounded_rectangle([tx - tw // 2 - sc(5), ty - sc(3),
+                                 tx + tw // 2 + sc(5), ty + th + sc(3)],
+                                radius=sc(6), fill=(255, 255, 255, 225),
+                                outline=(0, 0, 0, 40))
+            d.text((tx - bbox[0] - tw // 2, ty - bbox[1]), label,
+                   font=font, fill=(90, 78, 66, 255))
+
+    def _draw_away_sign(self, canvas, d):
+        bw = min(self.win_w - sc(36), sc(220))
+        bh = sc(66)
+        x0 = (self.win_w - bw) // 2
+        y0 = self.floor_y - bh - sc(24)
+        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=sc(10),
+                            fill=(226, 194, 142, 255),
+                            outline=(124, 92, 56, 255))
+        d.ellipse([x0 + sc(10), y0 + sc(10), x0 + sc(18), y0 + sc(18)],
+                  fill=(96, 70, 40, 255))
+        d.ellipse([x0 + bw - sc(18), y0 + sc(10), x0 + bw - sc(10), y0 + sc(18)],
+                  fill=(96, 70, 40, 255))
+        line1 = "去 %s 家串门啦…" % str(self.away.get("host", "邻居家"))
+        f1 = self._fit_font(line1, sc(15), bw - sc(14))
+        f2 = self._fit_font("（右键点我回家）", sc(12), bw - sc(14))
+        if f1:
+            d.text((x0 + bw // 2, y0 + sc(16)), line1, font=f1,
+                   fill=(92, 62, 38, 255), anchor="mm")
+        if f2:
+            d.text((x0 + bw // 2, y0 + bh - sc(18)), "（右键点我回家）",
+                   font=f2, fill=(130, 98, 62, 255), anchor="mm")
+
+    def _draw_bar(self, draw: ImageDraw.ImageDraw, cx: int):
+        bw, bh = sc(88), max(6, sc(9))
+        x0 = cx - bw // 2
+        y0 = self.win_h - sc(15)
+        draw.rounded_rectangle([x0 - sc(1), y0 - sc(1), x0 + bw + sc(1), y0 + bh + sc(1)],
+                               radius=bh // 2 + 1, fill=(255, 255, 255, 215),
+                               outline=(0, 0, 0, 45))
+        pct = max(0.0, min(1.0, self.satiety / 100.0))
+        if pct > 0.01:
+            if self.satiety >= 70:
+                col = (94, 199, 122, 255)
+            elif self.satiety >= CFG["hungry_threshold"]:
+                col = (240, 178, 60, 255)
+            else:
+                k = 0.5 + 0.5 * math.sin(time.time() * 6)
+                col = (int(208 + 47 * k), int(56 + 18 * k), int(56 + 18 * k), 255)
+            draw.rounded_rectangle([x0, y0, x0 + max(bh, int(bw * pct)), y0 + bh],
+                                   radius=bh // 2, fill=col)
+        font = _load_font(sc(11))
+        if font:
+            draw.text((x0 - sc(6), y0 + bh // 2), "%d" % int(self.satiety),
+                      font=font, fill=(60, 60, 60, 235), anchor="rm")
+
+    def _fit_font(self, text: str, size: int, max_w: int):
+        f = _load_font(size)
+        if not f:
+            return None
+        try:
+            if f.getbbox(text)[2] > max_w and size > 8:
+                return self._fit_font(text, size - 1, max_w)
+        except Exception:
+            pass
+        return f
+
+    def _draw_float(self, canvas, text, age, cx, cat_top):
+        k = age / 1.2
+        alpha = int(255 * (1 - k) ** 1.4)
+        if alpha <= 4:
+            return
+        font = self._fit_font(text, sc(16), self.win_w - sc(12))
+        if not font:
+            return
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        d.text((cx, cat_top + sc(24) - int(sc(40) * k)), text, font=font,
+               fill=(255, 255, 255, alpha), anchor="mm",
+               stroke_width=max(2, sc(3)), stroke_fill=(72, 62, 52, alpha))
+        canvas.alpha_composite(layer)
+
+    # ---------------- v1.2：爱心 / 星星粒子 ----------------
+    def _draw_particles(self, canvas, cx, cat_top):
+        d = ImageDraw.Draw(canvas)
+        for xo, age in self.hearts:
+            self._draw_particle(d, "heart", cx + xo, cat_top, age, 1.1)
+        for xo, age in self.stars:
+            self._draw_particle(d, "star", cx + xo, cat_top, age, 1.5)
+
+    def _draw_particle(self, d, kind, x0, cat_top, age, ttl):
+        k = max(0.0, min(1.0, age / ttl))
+        alpha = int(255 * (1 - k) ** 1.5)
+        if alpha <= 6:
+            return
+        sway = math.sin(age * 2.4 + x0 * 0.07) * sc(4)
+        x = int(x0 + sway)
+        y = int(cat_top + sc(20) - k * sc(50))
+        s = sc(9 if kind == "heart" else 10) * (1 - 0.25 * k)
+        if kind == "heart":
+            self._draw_heart(d, x, y, s, (255, 122, 150, alpha))
+        else:
+            self._draw_star(d, x, y, s, (255, 200, 70, alpha))
+
+    def _draw_heart(self, d, x, y, s, color):
+        r = s * 0.30
+        d.ellipse([x - s * 0.42 - r, y - s * 0.38 - r,
+                   x - s * 0.42 + r, y - s * 0.38 + r], fill=color)
+        d.ellipse([x + s * 0.42 - r, y - s * 0.38 - r,
+                   x + s * 0.42 + r, y - s * 0.38 + r], fill=color)
+        d.polygon([(x - s * 0.62, y - s * 0.12),
+                   (x + s * 0.62, y - s * 0.12),
+                   (x, y + s * 0.55)], fill=color)
+
+    def _draw_star(self, d, x, y, r, color):
+        pts = []
+        for i in range(10):
+            ang = -math.pi / 2 + i * math.pi / 5
+            rr = r if i % 2 == 0 else r * 0.45
+            pts.append((x + rr * math.cos(ang), y + rr * math.sin(ang)))
+        d.polygon(pts, fill=color)
+
+    def _draw_hint(self, canvas, cx, cat_top):
+        left = max(0.0, self.hint_until - time.time())
+        if left <= 0:
+            return
+        alpha = int(255 * min(1.0, left / 0.8))
+        font = self._fit_font(self.hint_text, sc(13), self.win_w - sc(10))
+        if not font:
+            return
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        bbox = d.textbbox((0, 0), self.hint_text, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        pad = sc(7)
+        x = cx - tw // 2
+        y = max(sc(4), cat_top - th - pad * 2 - sc(6))
+        d.rounded_rectangle([x - pad, y - pad, x + tw + pad, y + th + pad * 2],
+                            radius=sc(7), fill=(255, 255, 255, int(alpha * 0.94)),
+                            outline=(0, 0, 0, int(alpha * 0.12)))
+        d.text((x - bbox[0], y - bbox[1]), self.hint_text, font=font,
+               fill=(70, 64, 58, alpha))
+        canvas.alpha_composite(layer)
+
+    def _draw_thought(self, canvas, text, cx, cat_top):
+        """头顶冒出的小心情气泡（带小尾巴），和互动提示错开显示。"""
+        if time.time() >= self.mood_bubble_until:
+            return
+        left = self.mood_bubble_until - time.time()
+        alpha = int(255 * min(1.0, left / 0.8))
+        font = self._fit_font(text, sc(13), self.win_w - sc(10))
+        if not font:
+            return
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        bbox = d.textbbox((0, 0), text, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        pad = sc(7)
+        x = cx - tw // 2
+        y = max(sc(2), cat_top - th - pad * 2 - sc(14))
+        d.rounded_rectangle([x - pad, y - pad, x + tw + pad, y + th + pad * 2],
+                            radius=sc(9), fill=(255, 250, 242, int(alpha * 0.95)),
+                            outline=(0, 0, 0, int(alpha * 0.40)))
+        tail_y = y + th + pad * 2
+        d.polygon([(cx - sc(5), tail_y - 1), (cx + sc(5), tail_y - 1),
+                   (cx, tail_y + sc(7))],
+                  fill=(255, 250, 242, int(alpha * 0.95)))
+        d.text((x - bbox[0], y - bbox[1]), text, font=font,
+               fill=(90, 78, 66, alpha))
+        canvas.alpha_composite(layer)
+
+    def _draw_chat_bubble(self, canvas, cx, cat_top):
+        """v1.3：AI 回复气泡（自动折行、带小尾巴，最多 5 行）。"""
+        left = self.chat_bubble_until - time.time()
+        if left <= 0:
+            return
+        alpha = int(255 * min(1.0, left / 0.8))
+        font = _load_font(sc(13))
+        if not font:
+            return
+        max_w = max(sc(64), self.win_w - sc(24))
+        lines, cur = [], ""
+        for ch in self.chat_bubble_text:
+            try:
+                too_wide = font.getlength(cur + ch) > max_w
+            except Exception:
+                too_wide = len(cur + ch) * font.size > max_w
+            if too_wide and cur:
+                lines.append(cur)
+                cur = ch
+            else:
+                cur += ch
+        if cur:
+            lines.append(cur)
+        if len(lines) > 5:
+            lines = lines[:5]
+            lines[-1] = lines[-1][:-1] + "…"
+        try:
+            line_h = int(font.getbbox("喵")[3] * 1.45) + sc(2)
+        except Exception:
+            line_h = font.size + sc(6)
+        total_h = line_h * len(lines)
+        pad = sc(8)
+        box_w = max_w + pad * 2
+        x = cx - box_w // 2
+        y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        # v1.4：辅导模式用淡粉色气泡，和聊天模式区分
+        bubble_rgb = ((255, 240, 248) if self.ai_mode == "counsel"
+                      else (255, 252, 245))
+        d.rounded_rectangle([x, y, x + box_w, y + total_h + pad * 2],
+                            radius=sc(10),
+                            fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
+                                  int(alpha * 0.96)),
+                            outline=(0, 0, 0, int(alpha * 0.35)))
+        tail_y = y + total_h + pad * 2 - 1
+        d.polygon([(cx - sc(6), tail_y), (cx + sc(6), tail_y),
+                   (cx, tail_y + sc(8))],
+                  fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
+                        int(alpha * 0.96)))
+        for i, ln in enumerate(lines):
+            d.text((x + pad, y + pad + i * line_h), ln, font=font,
+                   fill=(92, 78, 64, alpha))
+        canvas.alpha_composite(layer)
+
+    # ---------------- 运行 ----------------
+    def run(self):
+        msg = _MSG()
+        while _user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            _user32.TranslateMessage(ctypes.byref(msg))
+            _user32.DispatchMessageW(ctypes.byref(msg))
+        try:
+            _user32.KillTimer(self.hwnd, 1)
+            if self.surface:
+                self.surface.dispose()
+        except Exception:
+            pass
+
+
+# =============================================================
+#  入口
+# =============================================================
+_MUTEX = None
+
+
+def single_instance() -> bool:
+    global _MUTEX
+    try:
+        _k32.CreateMutexW.restype = ctypes.c_void_p
+        _k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        mutex_name = os.environ.get("DESKCAT_MUTEX") or "Local\\DeskCatPet_SingleInstance"
+        _MUTEX = _k32.CreateMutexW(None, False, mutex_name)
+        return ctypes.get_last_error() != 183
+    except Exception:
+        return True
+
+
+def main():
+    logfile = os.environ.get("DESKCAT_LOGFILE")
+    if logfile:
+        def _hook(t, v, tb):
+            import traceback as _tb
+            try:
+                with open(logfile, "a", encoding="utf-8") as f:
+                    f.write("\n=== uncaught %s ===\n" % time.strftime("%H:%M:%S"))
+                    f.write("".join(_tb.format_exception(t, v, tb)))
+            except Exception:
+                pass
+        sys.excepthook = _hook
+
+    if "--reset" in sys.argv:
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump({"satiety": 100, "saved_at": time.time()}, f)
+            if len(sys.argv) == 2:
+                return
+        except Exception:
+            pass
+
+    if not single_instance():
+        return
+
+    app = PetApp(quiet="--quiet" in sys.argv)
+    app.run()
+
+
+# =============================================================
+#  内置图片（base64，单文件也能跑）
+# =============================================================
+_EMBEDDED_PNG = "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"
+
+if __name__ == "__main__":
+    main()

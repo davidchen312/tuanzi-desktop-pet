@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# PyInstaller 构建产物
+build/
+dist/
+*.spec
+_internal/
+团子桌宠.exe
+
+# Mac 打包工作目录（由 tuanzi_mac.zip 解压而来，不入库）
+tuanzi_mac/
+
+# 历史/临时产物
+团子桌宠_安装包Windows.zip
+_diag.bat
+*.log
+_dump.json
+uitest_*.png
+mac_test_*.png
