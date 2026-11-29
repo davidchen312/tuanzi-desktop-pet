@@ -1,0 +1,65 @@
+name: Build macOS App
+
+# 云端 Mac 构建：在仓库 Actions 页手动点「Run workflow」即可产出 .app
+on:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-14       # Apple Silicon (arm64) 构建机，M1/M2/M3 通用
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 打包 + 临时签名
+        env:
+          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名
+          MAKE_DMG: "1"
+        run: |
+          bash build_mac.sh
+
+      # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
+      # 在仓库 Settings → Secrets 配置 MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD /
+      # KEYCHAIN_PASSWORD / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD，
+      # 把 SIGN_IDENTITY 改成证书名并取消下面步骤的注释：
+      #
+      # - name: 导入签名证书
+      #   env:
+      #     CERT_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+      #     CERT_PWD: ${{ secrets.MAC_CERT_PASSWORD }}
+      #   run: |
+      #     echo "$CERT_B64" | base64 -d > cert.p12
+      #     security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     security default-keychain -s build.keychain
+      #     security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
+      #     security set-key-partition-list -S apple-tool:,apple: \
+      #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     rm cert.p12
+
+      - name: 压缩产物
+        run: |
+          cd dist
+          ditto -c -k --keepParent "团子桌宠.app" TuanziPet-macOS-arm64.zip
+          ls -lh
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuanziPet-macOS
+          path: |
+            dist/TuanziPet-macOS-arm64.zip
+            dist/*.dmg
+          if-no-files-found: error
+
+      - name: 显示签名状态
+        run: |
+          codesign -dv --verbose=4 "dist/团子桌宠.app" 2>&1 || true
+          spctl -a -vv "dist/团子桌宠.app" 2>&1 || true
