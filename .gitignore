@@ -19,3 +19,8 @@ _diag.bat
 _dump.json
 uitest_*.png
 mac_test_*.png
+
+# MSI 构建中间产物
+*.wixobj
+*.wixpdb
+
