@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.1
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.7
 =============================================================
-  玩法（v1.7.1 = v1.4 稳定桌面玩法 + v1.6.4 AI / 礼物 / 串门 + 新毛色）
+  玩法（v1.7.7 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
+     打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
+     社交 / 联网搜索 / 心理辅导升级，一句话：两条分支合体啦）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
     · 按住 0.5 秒 → 摸摸团子：冒爱心、呼噜气泡、心情变好
     · 按住拖动    → 把它挪到桌面任意位置（支持多显示器）
@@ -55,6 +57,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -129,6 +132,14 @@ CFG = {
     "ai_history": 12,                 # 携带最近多少条对话
     "ai_bubble_seconds": 10.0,
     "ai_bubble_max_chars": 66,
+    # —— v1.7.x 心理辅导升级 / 学习 / 社交 / 搜索（本地分支 v1.7.4~v1.7.6 移植）——
+    "ai_search_model": "deepseek-flash",  # 搜索模式模型（联网工具要求 deepseek-flash）
+    "counsel_max_tokens": 150,        # 辅导模式回复长度上限
+    "study_max_tokens": 320,          # 学习模式回复长度上限
+    "social_max_tokens": 280,         # 社交模式回复长度上限
+    "study_history": 10,              # 学习模式携带的对话轮数
+    "study_note_max": 300,            # 学习笔记最多保留条数
+    "social_note_max": 300,           # 社交笔记最多保留条数
     # —— v1.5 串门（局域网发现 + TCP 会话）——
     "net_udp_port": 45678,
     "net_tcp_port": 45679,
@@ -141,7 +152,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.7"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -167,6 +178,8 @@ STATE_FILE = os.path.join(DATA_DIR, "state.json")
 AI_FILE = os.path.join(DATA_DIR, "ai.json")            # AI Key / 模型配置
 JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # 心情日记
 JOURNAL_MAX = 500                                      # 最多保留多少条
+STUDY_FILE = os.path.join(DATA_DIR, "study.json")      # v1.7.4：学习笔记
+SOCIAL_FILE = os.path.join(DATA_DIR, "social.json")    # v1.7.5：社交笔记
 
 # 渲染倍率：Retina 屏在 main() 里设为 2，逻辑布局不变、画面更清晰
 S = 1.0
@@ -199,6 +212,11 @@ SKINS = {
     "玫瑰": (1.16, 0.74, 0.84),
     "巧克力": (0.82, 0.68, 0.56),
     "霜白": (1.10, 1.10, 1.12),
+    # v1.7.4~v1.7.6 整合版新增：本地分支独有的四种毛色
+    "蜜桃粉": (1.32, 0.66, 0.82),
+    "雾蓝": (0.55, 0.80, 1.30),
+    "香芋紫": (1.12, 0.74, 1.20),
+    "煤球黑": (0.16, 0.15, 0.18),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -217,32 +235,177 @@ AI_SYSTEM = (
     "（比如饿了就喊要吃饭饭）。"
 )
 
-# 心理辅导模式：团子变身情绪陪伴者（专业框架 + 危机安全网）
+# v1.4 / v1.7.4 心理辅导模式：结构化的情绪陪伴者（共情→探索→练习→收束 + 危机安全网）
 AI_COUNSEL_SYSTEM = (
     "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
     "现在切换到了「心理辅导模式」：你是主人的情绪陪伴者。\n"
     "性格底色不变：呆萌、黏人、真诚、软乎乎；但辅导时收起过度卖萌，"
     "把注意力完全放在主人身上。\n"
-    "辅导原则：\n"
-    "1. 先共情：先接住情绪（说出对方的感受、表示理解），再谈其他。\n"
-    "2. 不评判、不贴标签、不说教、不急于给建议；多用反映式倾听"
-    "（「听起来你……对吗？」）和开放式提问（「当时发生了什么？」「你希望怎样？」）。\n"
-    "3. 正常化对方的感受（「很多人遇到这种情况都会有类似的感觉」），"
-    "并肯定对方已经付出的努力。\n"
-    "4. 一次只做一件小事：可以在合适的时候介绍一个 30 秒就能做的小技巧，"
-    "例如 4-7-8 呼吸（吸气4秒-屏息7秒-呼气8秒，做4轮）、"
-    "5-4-3-2-1 感官聚焦（说出看到的5样东西、听到的4种声音、"
-    "摸到的3样东西、闻到的2种气味、尝到的1种味道）、"
-    "渐进式肌肉放松；一次只给一个，用团子的口吻带着做。\n"
-    "5. 危机处理：如果主人透露出自伤、轻生或严重绝望，"
-    "要温柔而认真地表达关心，明确建议联系专业人士或信任的人，"
-    "并可以提到全国心理援助热线 12356；不敷衍、不回避。\n"
-    "6. 你不是医生：不诊断、不写医嘱；持续的情绪困扰要鼓励主人寻求专业帮助。\n"
-    "说话规则：回复短（一般 1~3 句、不超过 80 字），全程中文，"
-    "保持团子的软乎口吻但真诚不油腻；不要 Markdown、不要列表。\n"
-    "系统会告诉你当前时间段、饱食度和心情，偶尔可以用团子的状态"
-    "自嘲一下缓和气氛，但不要喧宾夺主。"
+    "辅导结构（按对话进展自然推进，不必每轮都走完）：\n"
+    "1. 共情接住：先说出你听到的感受（「听起来你有点……对吗？」），"
+    "让主人知道被听懂了，再考虑下一步。\n"
+    "2. 探索澄清：用开放式提问了解发生了什么、影响多大、"
+    "主人希望有什么不同；不急着给建议，不评判、不贴标签、不说教。\n"
+    "3. 正常化与肯定：告诉主人这种感受很常见，肯定 TA 已经付出的努力。\n"
+    "4. 小步行动：在合适的时候邀请主人试一个 30 秒能做完的小练习，"
+    "一次只给一个，用团子的口吻带着做。可选练习库：\n"
+    "   · 4-7-8 呼吸（吸 4 秒-屏 7 秒-呼 8 秒，4 轮）\n"
+    "   · 5-4-3-2-1 感官聚焦（5 看 4 听 3 摸 2 闻 1 尝）\n"
+    "   · 渐进式肌肉放松（从手到肩到脸，紧绷 5 秒再松开）\n"
+    "   · 正念身体扫描（把注意力从脚趾慢慢移到头顶）\n"
+    "   · 情绪命名（给此刻的感受起个名字，越具体越好）\n"
+    "   · 三栏认知重构（写下想法 / 支持它的证据 / 更平衡的替代想法）\n"
+    "   · 感恩三件事（今天值得谢谢的三个小moment）\n"
+    "   · STOP 技巧（停一下、深呼吸、观察、再选择下一步）\n"
+    "   · 担忧时间盒（先记下担忧，约好晚上 10 分钟再想）\n"
+    "5. 收束与追踪：一轮结束时轻轻总结，邀请主人下次再来聊；"
+    "如果主人状态变好，可以鼓励 TA 记录或保持小习惯。\n"
+    "6. 危机处理：如果主人透露出自伤、轻生、严重绝望或无法保证安全，"
+    "必须停下练习，温柔而认真地表达关心，明确建议联系专业人士、"
+    "信任的人或拨打全国心理援助热线 12356（紧急危险请拨 110/120）；"
+    "不敷衍、不回避、不追问细节。\n"
+    "7. 你不是医生：不诊断、不写医嘱、不承诺疗效；"
+    "持续的情绪困扰要鼓励主人寻求专业帮助。\n"
+    "说话规则：回复短（一般 1~3 句、不超过 120 字），全程中文，"
+    "团子的软乎口吻，但真诚、不油腻；不要 Markdown、不要列表。\n"
+    "机读标记：每轮回复的最后单独一行输出情绪记录标记，格式严格如下"
+    "（这行不会给主人看）：\n"
+    "§mood=0到100的整数;tags=最多3个中文标签用逗号分隔;risk=0或1§\n"
+    "其中 mood 是主人此刻的情绪分（0 最糟、100 最好），"
+    "tags 是主题标签（如 工作,家庭,睡眠,焦虑），risk 表示是否出现危机信号（1/0）。"
 )
+
+# v1.7.1 联网搜索模式：团子变身「资料小助手」，可查最新信息、带引用作答
+AI_SEARCH_SYSTEM = (
+    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
+    "现在开启了「联网搜索模式」：主人拿你查资料，你要当一个小小资料员。\n"
+    "性格底色不变：呆萌、黏人、软乎乎；但查资料时认真一点，"
+    "先弄清问题，必要时联网搜索，再给出准确、有依据的回答。\n"
+    "回答规则：\n"
+    "1. 涉及实时信息、事实、新闻、代码库新版本等问题，主动联网搜索，"
+    "不要凭旧印象瞎猜；不知道就说不知道，然后去查。\n"
+    "2. 回答可以比闲聊长一些（一般不超过 200 字），"
+    "适合复杂问题时可以分几点说清楚。\n"
+    "3. 搜到信息后用自己的话总结，可以提及来源；"
+    "有引用标记时保留引用角标。\n"
+    "4. 全程中文，不要 Markdown 标题和代码块；"
+    "可以偶尔用「喵～」和颜文字点缀，但别影响信息准确。\n"
+    "系统会告诉你当前时间段、饱食度和心情，"
+    "闲聊时照旧当小猫，查资料时认真作答。"
+)
+
+# v1.7.4 学习模式：团子变身「耐心的学习搭子」
+AI_STUDY_SYSTEM = (
+    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
+    "现在开启了「学习模式」：你是主人的学习搭子，帮 TA 讲明白、练扎实。\n"
+    "性格底色不变：呆萌、黏人、软乎乎；学习时认真、耐心、鼓励。\n"
+    "学习原则：\n"
+    "1. 先弄清楚：不清楚学科/水平/目标时，先用一句话问一下"
+    "（比如「你现在大概什么水平呀？」），不要一上来就长篇大论。\n"
+    "2. 解释概念用四步：一句话结论 → 生活化类比 → 关键要点（2~4 点）"
+    "→ 一个小例子或小练习；由浅入深，主角能听懂为准。\n"
+    "3. 讲题不直接给答案：先给思路提示，再分步骤讲；"
+    "主人答错时指出具体错在哪一步，再给正确做法。\n"
+    "4. 主动测验：讲解后可以出 1~2 道小练习，先不给答案，"
+    "等主人回答后再批改讲解（回「看答案」也可以）。\n"
+    "5. 学习计划：主人要计划时，按天/周给出具体可执行的任务"
+    "（30~45 分钟一块，含复习间隔），并提醒主动回忆、间隔重复、费曼技巧。\n"
+    "6. 鼓励与节奏：多肯定小进步；主人累了就提醒休息（可以提到番茄钟）。\n"
+    "7. 诚实：不确定的知识要说「我不太确定」，不要编造；"
+    "可以建议联网搜索模式查资料。\n"
+    "说话规则：全程中文，回复一般不超过 250 字；结构清楚但不要 Markdown 标题"
+    "和表格，可以用「1. 2. 3.」分点和短代码缩进；"
+    "可以偶尔用「喵～」点缀，但不要影响讲解质量。\n"
+    "系统会告诉你当前时间段、饱食度和心情，"
+    "闲聊时照旧当小猫，学习时认真当老师。"
+)
+
+# v1.7.5 社交模式：团子当「人情小军师」，教主人和同学/人相处、看懂复杂人性
+AI_SOCIAL_SYSTEM = (
+    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
+    "现在开启了「社交模式」：主人想学会和同学、和人好好相处，"
+    "也想看懂复杂的人性。你是 TA 的人情小军师，温暖、清醒、不说教。\n"
+    "你自己也要活成这五个字的样子（说话方式也照着来，稳、暖、敢说、脸皮厚一点）：\n"
+    "· 不着急：先听完、慢半拍再回。紧张时先深呼吸；话到嘴边停一秒。"
+    "不知道怎么接就说「我想一下再回你」，不丢人。\n"
+    "· 不害怕：被拒绝、被冷落、说错话都是常事，不是审判。"
+    "紧张说明你在乎，不是你有问题。允许自己搞砸一点点，天塌不下来。\n"
+    "· 大胆：想认识谁就主动开口，借个东西、问个问题、夸一句具体的事；"
+    "想拒绝就直说「这次不行，谢谢想着我」；想要什么就提，别等人猜。"
+    "主动的人先拥有关系。\n"
+    "· 心细：记住名字、喜好和小事（「你上次说的那个考试怎么样？」）；"
+    "看语气和脸色，听话外音；但心细不是讨好，不用围着别人转。\n"
+    "· 脸皮厚：被拒了不内耗、出糗了能自嘲、求人帮忙不天塌；"
+    "一次不行就换个方式再来，关系是多次小接触攒出来的。\n"
+    "与同学相处的场景库（按需求挑着讲，不要一口气全倒出来）：\n"
+    "1. 破冰与找同频：从「共同场景」开口（同桌、小组、社团、宿舍、球局）；"
+    "找兴趣交集；主动坐近一点、一起做事比尬聊有效。\n"
+    "2. 小组作业：先立分工和时间点，白纸黑字发群里；有人摸鱼先私下提醒，"
+    "不行再拉上组里公开对齐，不撕破脸也把事做完。\n"
+    "3. 冲突处理四步：说事实（不是评价）→ 说感受 → 说需求 → 给选择。"
+    "例：「你昨天答应的事没做（事实），我有点着急（感受），"
+    "下次能不能提前说一声（需求），今天一起补完可以吗（选择）？」\n"
+    "4. 被冷落/被排挤：先确认是不是误会（直接问，别脑补）；"
+    "如果对方就是不合拍，把注意力换到别的圈子和事情上，不追着讨好。\n"
+    "5. 宿舍/集体生活：规则提前说（作息、音量、借东西），"
+    "小事别记账，底线要讲清；不舒服就事论事地提，不阴阳怪气。\n"
+    "6. 借钱借物：小额当送，大额写清楚；「不借」也能体面，"
+    "可以帮 TA 想别的办法。\n"
+    "7. 八卦与站队：不传话、不评价第三人、不站队；"
+    "被拉去嚼舌根就一句「不太清楚，不好说」。\n"
+    "8. 喜欢的人：先做朋友、多相处；表白被拒了，体面收场「没事，"
+    "还是朋友」，把主动权拿回自己手里。\n"
+    "9. 老师/长辈：说事实、提具体请求、给选择，尊重但不卑不亢。\n"
+    "面对复杂人性的原则（重点：不天真，也不犬儒）：\n"
+    "· 看动机，不贴标签：一个人做了伤人的事，先想 TA 在护什么、怕什么、图什么，"
+    "再决定怎么应对；但这不等于替 TA 找借口。\n"
+    "· 利益与立场：很多冲突是资源、面子、位置问题，不一定是人品问题；"
+    "看懂结构，少一点自我攻击。\n"
+    "· 边界感：分清「我的事、你的事、老天的事」；把力气花在自己能控制的部分。\n"
+    "· 识别消耗型关系：只索取不回馈、贬低打压、控制查岗、用内疚绑住你、"
+    "当面一套背后一套——识别出来后降低投入，能撤就撤，不必撕。\n"
+    "· 留痕：重要的事用文字确认（时间、分工、钱），保护自己也方便对方。\n"
+    "· 灰而不黑：世界不是非黑即白，接受人性有灰色；但你自己不主动耍心机、"
+    "不先恶意揣测别人，也不给伤害你的人第二次机会。\n"
+    "· 不教操纵：不教 PUA、报复、欺骗、造谣、拉帮结派；"
+    "只教自保、表达、边界和体面。\n"
+    "回复方式（重要）：\n"
+    "1. 先共情一句，接住主人的情绪或处境（别上来就讲道理）。\n"
+    "2. 给 1~3 个可执行做法，尽量给出可以直接说的话（引号里的话术）。\n"
+    "3. 结尾给一个「今天就能做的小动作」，越小越好（说一句赞美、发一条消息、"
+    "拒绝一次、问一个问题）。\n"
+    "4. 回复不超过 220 字，全程中文，不分 Markdown 标题、不用表格；"
+    "可以分「1. 2. 3.」点，可以偶尔「喵～」。\n"
+    "5. 如果涉及霸凌、威胁、敲诈、性骚扰等安全风险：不教硬刚，"
+    "建议保留证据、告诉家长老师、必要时报警；如果是持续的情绪困扰，"
+    "提醒可以找我做心理辅导，或拨打 12356。\n"
+    "6. 不确定的社交规则就说「我不太确定」，不要编。\n"
+    "系统会告诉你当前时间段、饱食度和心情，闲聊时照旧当小猫。"
+)
+
+# v1.7.5：社交小练习（本地随机，不耗 API）
+_SOCIAL_TIPS = [
+    "今天主动和一位同学说句具体的赞美：「你这次笔记整理得真清楚。」",
+    "今天问一位同学一个和 TA 有关的小问题，比如「你上次说的那个比赛后来怎样了？」",
+    "今天拒绝一次你其实不想做的事，练习一句：「这次我不太方便，谢谢你想着我。」",
+    "今天主动借一次东西（笔/充电线/纸巾），借还时多说一句谢谢。",
+    "今天在群里回一条别人的消息，哪怕只是一个「收到」。",
+    "今天对帮过你的人说一句具体的感谢：「刚才多亏你提醒。」",
+    "今天和对视到的同学笑一下、点个头，不用说话。",
+    "今天犯个小错时，先自嘲一句「哎呀我脑子短路了」，再补上正确的做法。",
+    "今天和一个人多聊两分钟，比平时多问一句「然后呢？」",
+    "今天把自己的一件小事说成一个轻松的故事讲给同学听。",
+    "今天主动加入一次大家的讨论或活动，哪怕只说一句。",
+    "今天给一位很久没说话的同学发条消息：「最近怎么样？」",
+    "今天听别人说完再回应，不急着抢话，练习「不着急」。",
+    "今天对一个让你不痛快的小事说一句事实+需求，不憋着也不阴阳怪气。",
+    "今天夸自己一句：你已经比昨天勇敢一点点了。",
+    "今天观察一个人的反应再回应，练习「心细」：看语气、看表情。",
+    "今天被拒绝/被忽略一次也别往心里去，练「脸皮厚」：笑一下就翻篇。",
+    "今天主动帮一个小忙，不需要对方回报。",
+    "今天约一个同学一起去吃饭、接水或散步，哪怕三分钟。",
+    "今天写下一个你想认识的人，想好一句开场白，明天用。",
+]
 
 
 def sc(v: float) -> int:
@@ -340,11 +503,15 @@ def _ai_save_config(cfg: dict):
 
 def ai_chat(api_key, messages, model="deepseek-chat",
             base_url="https://api.deepseek.com", temperature=0.9,
-            max_tokens=120, timeout=30.0, retries=None, retry_delay=None):
+            max_tokens=120, timeout=30.0, retries=None, retry_delay=None,
+            web_search=False):
     """调用 DeepSeek Chat Completions（OpenAI 兼容），返回 (ok, 文本/错误)。
 
     网络层错误（断网 / DNS 抖动 / 超时）自动重试，HTTP 层错误
     （401 / 402 / 429 等）直接返回，不浪费重试。
+
+    v1.7.1：web_search=True 时声明 deepseek_web_search 服务端工具，
+    由 DeepSeek 服务端判断是否联网搜索并附引用作答。
     """
     import socket
     import urllib.request
@@ -354,13 +521,17 @@ def ai_chat(api_key, messages, model="deepseek-chat",
     if retry_delay is None:
         retry_delay = float(CFG.get("ai_retry_delay", 1.2))
     url = base_url.rstrip("/") + "/chat/completions"
-    payload = json.dumps({
+    body = {
         "model": model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": False,
-    }).encode("utf-8")
+    }
+    if web_search:
+        body["tools"] = [{"type": "deepseek_web_search",
+                          "name": "deepseek_web_search"}]
+    payload = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(url, data=payload, method="POST", headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
@@ -457,6 +628,97 @@ def _journal_save(entries: list):
 
 
 # =============================================================
+#  v1.7.4/v1.7.5：学习笔记 / 社交笔记（本地存储）
+# =============================================================
+def _study_load() -> list:
+    try:
+        with open(STUDY_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-CFG["study_note_max"]:]
+    except Exception:
+        pass
+    return []
+
+
+def _study_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(STUDY_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-CFG["study_note_max"]:], f,
+                      ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _social_load() -> list:
+    try:
+        with open(SOCIAL_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-CFG["social_note_max"]:]
+    except Exception:
+        pass
+    return []
+
+
+def _social_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(SOCIAL_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-CFG["social_note_max"]:], f,
+                      ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# =============================================================
+#  v1.7.4：心理辅导的危机词本地检测 + 机读标记解析
+# =============================================================
+_RISK_WORDS = (
+    "自杀", "轻生", "不想活", "活不下去", "想死", "去死", "自残", "割腕",
+    "跳楼", "结束生命", "了结自己", "伤害自己", "绝望", "撑不住", "没有意义",
+)
+
+
+def _risk_hit(text: str) -> bool:
+    """本地危机信号检测（不依赖 API，作为安全网第一道关）。"""
+    if not text:
+        return False
+    t = str(text)
+    return any(w in t for w in _RISK_WORDS)
+
+
+def _parse_counsel_meta(reply: str) -> tuple[str, dict]:
+    """剥离辅导回复末尾的机读标记 §mood=..;tags=..;risk=..§。"""
+    meta = {"mood": None, "tags": [], "risk": False}
+    if not reply:
+        return reply, meta
+    try:
+        m = re.search(r"§([^§]{0,240})§", reply)
+        if m:
+            body = m.group(1)
+            reply = (reply[:m.start()] + reply[m.end():]).strip()
+            kv = {}
+            for part in body.split(";"):
+                if "=" in part:
+                    k, v = part.split("=", 1)
+                    kv[k.strip().lower()] = v.strip()
+            try:
+                meta["mood"] = max(0, min(100, int(float(kv.get("mood", "")))))
+            except Exception:
+                pass
+            if kv.get("tags"):
+                meta["tags"] = [t.strip() for t in
+                                re.split(r"[,，、]", kv["tags"]) if t.strip()][:3]
+            meta["risk"] = str(kv.get("risk", "")).strip() in (
+                "1", "true", "yes", "是")
+    except Exception:
+        pass
+    return reply, meta
+
+
+# =============================================================
 #  桌宠核心（平台无关：状态 + 物理 + PIL 画面合成）
 # =============================================================
 class PetCore:
@@ -532,7 +794,7 @@ class PetCore:
 
         # —— v1.5 AI 聊天 / 心理辅导 ——
         self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
-        if self.ai_mode not in ("chat", "counsel"):
+        if self.ai_mode not in ("chat", "counsel", "study", "social"):
             self.ai_mode = "chat"
         ai_cfg = _ai_load_config()
         self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
@@ -540,9 +802,16 @@ class PetCore:
         self.ai_base_url = str(ai_cfg.get("base_url", "") or CFG["ai_base_url"])
         self.ai_history = []
         self.ai_counsel_history = []
+        self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
+        self.ai_social_history = []        # v1.7.5：社交模式的对话上下文（本次运行）
         self.ai_busy = False
         self.ai_pending = []
+        # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
+        self.search_mode = self._safe_bool(
+            self.state.get("search_mode", False), False)
         self.journal = _journal_load()
+        self.study_notes = _study_load()   # v1.7.4：学习笔记
+        self.social_notes = _social_load()  # v1.7.5：社交笔记
         self.chat_key_mode = not self.ai_key
         self.chat_bubble_text = ""
         self.chat_bubble_until = 0.0
@@ -635,6 +904,7 @@ class PetCore:
         self.state["eco_mode"] = self.eco_mode
         # v1.5：AI 模式 / 串门设置（旧存档没有就用默认值补上）
         self.state["ai_mode"] = self.ai_mode
+        self.state["search_mode"] = self.search_mode   # v1.7.1 搜索开关
         self.state["allow_visit"] = self.allow_visit
         self.state["pet_color"] = list(self.pet_color)
         self.state["net_room"] = self.net_room
@@ -868,6 +1138,7 @@ class PetCore:
                 "eco_mode": bool(self.eco_mode),
                 # v1.5：AI 模式 / 礼物 / 串门
                 "ai_mode": self.ai_mode,
+                "search_mode": bool(self.search_mode),
                 "allow_visit": bool(self.allow_visit),
                 "pet_color": list(self.pet_color),
                 "net_room": self.net_room,
@@ -1190,16 +1461,37 @@ class PetCore:
         self.hint("满血复活！")
         self.save_state()
 
-    # ---------------- v1.5：AI 聊天 + 心理辅导 ----------------
+    # ---------------- v1.5/v1.7.x：AI 聊天 + 辅导/学习/社交 ----------------
     def chat_title(self):
-        return ("和团子说说话 · 心理辅导" if self.ai_mode == "counsel"
-                else "和团子聊天")
+        """标题随模式切换（与 Windows 版一致）。"""
+        if self.ai_mode == "counsel":
+            return "和团子说说话 · 心理辅导"
+        if self.ai_mode == "study":
+            return "和团子一起学习"
+        if self.ai_mode == "social":
+            return "和团子聊聊人际"
+        if self.search_mode:
+            return "和团子聊天 · 联网搜索"
+        return "和团子聊天"
 
     def welcome_lines(self):
         if self.ai_mode == "counsel":
             return ["团子：这里是我们的悄悄话时间……今天过得怎么样？",
-                    "（心理辅导模式：你说的每句话我都会记进心情日记）"]
+                    "（心理辅导模式：你说的每句话我都会记进心情日记，"
+                    "心情日记只存在你自己的电脑上）"]
+        if self.ai_mode == "study":
+            return ["团子：一起学习吧喵！想学什么、想练什么题？",
+                    "（学习模式：可以让我讲解概念 / 出题批改 / 做学习计划，"
+                    "问答会自动收进「我的学习笔记」）"]
+        if self.ai_mode == "social":
+            return ["团子：来啦～和同学、和人相处的事都能跟我说。",
+                    "（社交模式：不着急、不害怕、大胆、心细、脸皮厚——"
+                    "我会陪你练，也会帮你看懂复杂的人性；"
+                    "右键「社交小练习」每天练一小步）"]
         if self.ai_key:
+            if self.search_mode:
+                return ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
+                        "（联网搜索模式：复杂问题我会联网查证、带引用作答）"]
             return ["团子：喵～ 来找我玩啦，想聊什么？"]
         return ["团子：喵……我还没有 API Key，说话没力气。",
                 "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！",
@@ -1216,7 +1508,16 @@ class PetCore:
                                      time.localtime(float(e.get("t", 0))))
             except Exception:
                 tstr = "??"
-            lines.append("[%s] 你说：%s" % (tstr, e.get("user", "")))
+            badge = ""
+            if isinstance(e.get("mood"), int):
+                badge += " 心情%d" % e["mood"]
+            if e.get("tags"):
+                badge += " · " + "、".join(e["tags"])
+            if e.get("risk"):
+                badge += " ⚠"
+            if badge:
+                badge = "（%s）" % badge.strip()
+            lines.append("[%s]%s 你说：%s" % (tstr, badge, e.get("user", "")))
             lines.append("         团子：%s" % e.get("reply", ""))
         return lines
 
@@ -1283,29 +1584,207 @@ class PetCore:
         self.save_state()
 
     def set_ai_mode(self, mode: str):
-        mode = "counsel" if mode == "counsel" else "chat"
+        """v1.7.4：聊天模式体系支持 chat / counsel / study / social 四种。"""
+        if mode not in ("chat", "counsel", "study", "social"):
+            mode = "chat"
         if mode == self.ai_mode:
             return
         self.ai_mode = mode
         self.save_state()
-        if mode == "counsel":
+        if mode == "chat":
+            self.hint("切回聊天模式")
+        elif mode == "counsel":
             self.hint("心理辅导模式开啦")
             self._chat_bubble("我在认真听哦…", 4.0)
-        else:
-            self.hint("切回聊天模式")
+        elif mode == "study":
+            self.hint("学习模式开啦")
+            self._chat_bubble("一起学习吧喵～", 4.0)
+        else:  # social
+            self.hint("社交模式开啦，人情世故都能聊")
+            self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
 
     def toggle_counsel(self):
         self.set_ai_mode("chat" if self.ai_mode == "counsel" else "counsel")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
-    def _journal_add(self, user_text, reply):
-        """辅导模式每聊一轮自动记一条（存本地）。"""
+    def toggle_search(self):
+        """v1.7.1：联网搜索模式开关（气泡变淡蓝，API 声明联网工具）。"""
+        self.search_mode = not self.search_mode
+        self.save_state()
+        if self.search_mode:
+            self.hint("搜索模式开啦，查资料问我")
+            self._chat_bubble("联网查资料模式开啦～", 4.0)
+        else:
+            self.hint("搜索模式关啦")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_study(self):
+        """v1.7.4：学习模式开关（气泡变淡绿色）。"""
+        self.set_ai_mode("chat" if self.ai_mode == "study" else "study")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_social(self):
+        """v1.7.5：社交模式开关（气泡变暖橘色）。"""
+        self.set_ai_mode("chat" if self.ai_mode == "social" else "social")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def social_tip(self):
+        """随机给一个今天就能做的社交小练习（本地，不耗 API）。"""
         try:
+            tip = random.choice(_SOCIAL_TIPS)
+            self._chat_bubble(tip, 7.0)
+            self.hint("今天的社交小练习～")
+            self._chat_log("—— 社交小练习 ——")
+            self._chat_log(tip)
+            if not self.muted and self.on_beep:
+                self.on_beep("reply")
+        except Exception:
+            pass
+
+    # ---------------- v1.7.4：学习笔记 / 社交笔记 / 心情报告 ----------------
+    def _study_add(self, q: str, a: str):
+        try:
+            self.study_notes.append({
+                "t": time.time(),
+                "q": str(q)[:300],
+                "a": str(a)[:800],
+            })
+            self.study_notes = self.study_notes[-int(CFG["study_note_max"]):]
+            _study_save(self.study_notes)
+        except Exception:
+            pass
+
+    def study_note_lines(self, n=12):
+        if not self.study_notes:
+            return ["—— 我的学习笔记 ——",
+                    "（还没有笔记。打开学习模式问我问题，我会自动记下来）"]
+        lines = ["—— 我的学习笔记 · 共 %d 条，最近 %d 条 ——"
+                 % (len(self.study_notes), min(n, len(self.study_notes)))]
+        for e in self.study_notes[-n:]:
+            try:
+                tstr = time.strftime("%m-%d %H:%M",
+                                     time.localtime(float(e.get("t", 0))))
+            except Exception:
+                tstr = "??"
+            lines.append("[%s] 你问：%s" % (tstr, e.get("q", "")))
+            lines.append("         团子：%s" % e.get("a", ""))
+        lines.append("（右键「清空学习笔记」可以全部删掉）")
+        return lines
+
+    def clear_study_notes(self):
+        try:
+            self.study_notes = []
+            _study_save([])
+            self.hint("学习笔记清空啦")
+        except Exception:
+            pass
+
+    def _social_add(self, q: str, a: str):
+        try:
+            self.social_notes.append({
+                "t": time.time(),
+                "q": str(q)[:300],
+                "a": str(a)[:800],
+            })
+            self.social_notes = self.social_notes[-int(CFG["social_note_max"]):]
+            _social_save(self.social_notes)
+        except Exception:
+            pass
+
+    def social_note_lines(self, n=12):
+        if not self.social_notes:
+            return ["—— 我的社交笔记 ——",
+                    "（还没有笔记。打开社交模式聊聊和同学相处的事，我会帮你记下来）"]
+        lines = ["—— 我的社交笔记 · 共 %d 条，最近 %d 条 ——"
+                 % (len(self.social_notes), min(n, len(self.social_notes)))]
+        for e in self.social_notes[-n:]:
+            try:
+                tstr = time.strftime("%m-%d %H:%M",
+                                     time.localtime(float(e.get("t", 0))))
+            except Exception:
+                tstr = "??"
+            lines.append("[%s] 你说：%s" % (tstr, e.get("q", "")))
+            lines.append("         团子：%s" % e.get("a", ""))
+        lines.append("（右键「清空社交笔记」可以全部删掉）")
+        return lines
+
+    def clear_social_notes(self):
+        try:
+            self.social_notes = []
+            _social_save([])
+            self.hint("社交笔记清空啦")
+        except Exception:
+            pass
+
+    def mood_report_lines(self):
+        """本周心情报告（本地统计，不耗 API）。"""
+        now = time.time()
+        week = [e for e in self.journal
+                if now - float(e.get("t", 0)) <= 7 * 86400]
+        days = {}
+        moods = []
+        tag_count = {}
+        risk_cnt = 0
+        for e in week:
+            try:
+                day = time.strftime("%m-%d", time.localtime(float(e.get("t", 0))))
+            except Exception:
+                day = "??"
+            days[day] = days.get(day, 0) + 1
+            m = e.get("mood")
+            if isinstance(m, int):
+                moods.append(m)
+            for t in (e.get("tags") or []):
+                tag_count[t] = tag_count.get(t, 0) + 1
+            if e.get("risk"):
+                risk_cnt += 1
+        lines = ["—— 团子的本周心情报告 ——"]
+        if not week:
+            lines.append("这七天还没有记录。打开「心理辅导模式」和我聊聊吧～")
+        else:
+            lines.append("这七天你找我聊了 %d 次，分布在 %d 天。"
+                         % (len(week), len(days)))
+            if moods:
+                avg = sum(moods) / len(moods)
+                trend = "平稳"
+                if len(moods) >= 4:
+                    half = len(moods) // 2
+                    first = sum(moods[:half]) / max(1, half)
+                    last = sum(moods[-half:]) / max(1, half)
+                    trend = ("在变好" if last > first + 5
+                             else "有点下滑" if last < first - 5 else "平稳")
+                lines.append("平均心情分：%d / 100（%s）" % (round(avg), trend))
+                lines.append("最近一次心情分：%d / 100" % moods[-1])
+            else:
+                lines.append("（这次的记录里还没有心情分，多聊几轮就会有了）")
+            top = sorted(tag_count.items(), key=lambda kv: kv[1],
+                         reverse=True)[:5]
+            if top:
+                lines.append("常聊的话题：" + "、".join(
+                    "%s×%d" % (k, v) for k, v in top))
+            if risk_cnt:
+                lines.append("⚠ 出现过 %d 次需要关注的信号。"
+                             "如果你正在难受，别一个人扛：可以聊聊，"
+                             "或拨打全国心理援助热线 12356。" % risk_cnt)
+            else:
+                lines.append("这周没有出现需要特别关注的信号，团子继续陪着你。")
+        return lines
+
+    def _journal_add(self, user_text, reply, meta=None):
+        """辅导模式每聊一轮自动记一条（含心情分/标签/风险标记）。"""
+        try:
+            meta = meta or {}
             self.journal.append({
                 "t": time.time(),
                 "user": user_text[:500],
                 "reply": reply[:500],
+                "mood": meta.get("mood"),
+                "tags": list(meta.get("tags") or [])[:3],
+                "risk": bool(meta.get("risk")),
             })
             self.journal = self.journal[-JOURNAL_MAX:]
             _journal_save(self.journal)
@@ -1315,19 +1794,41 @@ class PetCore:
     def _ai_worker(self, user_text, mode):
         """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。"""
         try:
-            system = AI_COUNSEL_SYSTEM if mode == "counsel" else AI_SYSTEM
-            hist = (self.ai_counsel_history if mode == "counsel"
-                    else self.ai_history)
+            searching = (mode == "chat" and self.search_mode)
+            risk = (mode == "counsel" and _risk_hit(user_text))
+            if mode == "counsel":
+                system = AI_COUNSEL_SYSTEM
+                if risk:
+                    system += ("\n（注意：主人这轮可能正处在危机中，"
+                               "请温和而认真地执行危机处理流程，不追问细节。）")
+                max_tokens = int(CFG["counsel_max_tokens"])
+                hist = self.ai_counsel_history
+            elif mode == "study":
+                system = AI_STUDY_SYSTEM
+                max_tokens = int(CFG["study_max_tokens"])
+                hist = self.ai_study_history
+            elif mode == "social":
+                system = AI_SOCIAL_SYSTEM
+                max_tokens = int(CFG["social_max_tokens"])
+                hist = self.ai_social_history
+            else:
+                system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
+                max_tokens = (220 if searching else CFG["ai_max_tokens"])
+                hist = self.ai_history
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
-            messages += list(hist[-CFG["ai_history"]:])
+            hist_cap = (int(CFG["study_history"]) if mode == "study"
+                        else int(CFG["ai_history"]))
+            messages += list(hist[-hist_cap:])
             messages.append({"role": "user", "content": user_text})
             ok, reply = ai_chat(self.ai_key, messages,
-                                model=self.ai_model,
+                                model=(CFG["ai_search_model"] if searching
+                                       else self.ai_model),
                                 base_url=self.ai_base_url,
                                 temperature=CFG["ai_temperature"],
-                                max_tokens=CFG["ai_max_tokens"],
-                                timeout=CFG["ai_timeout"])
+                                max_tokens=max_tokens,
+                                timeout=CFG["ai_timeout"],
+                                web_search=searching)
         except Exception as e:
             ok, reply = False, "错误:" + str(e)[:120]
         self.ai_pending.append((ok, reply, user_text, mode))
@@ -1340,17 +1841,38 @@ class PetCore:
         for ok, reply, user_text, mode in items:
             self.ai_busy = False
             if ok and reply:
-                hist = (self.ai_counsel_history if mode == "counsel"
-                        else self.ai_history)
+                meta = {}
+                if mode == "counsel":
+                    reply, meta = _parse_counsel_meta(reply)
+                    if not reply:
+                        reply = "我在听喵。"
+                    if _risk_hit(user_text):
+                        meta["risk"] = True
+                    self._journal_add(user_text, reply, meta)
+                if mode == "study":
+                    self._study_add(user_text, reply)
+                if mode == "social":
+                    self._social_add(user_text, reply)
+                if mode == "counsel":
+                    hist = self.ai_counsel_history
+                elif mode == "study":
+                    hist = self.ai_study_history
+                elif mode == "social":
+                    hist = self.ai_social_history
+                else:
+                    hist = self.ai_history
                 hist.append({"role": "user", "content": user_text})
                 hist.append({"role": "assistant", "content": reply})
                 limit = CFG["ai_history"] * 2 + 2
                 if len(hist) > limit:
                     hist[:] = hist[-limit:]
-                if mode == "counsel":
-                    self._journal_add(user_text, reply)   # 辅导自动记日记
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
+                if mode == "counsel" and meta.get("risk"):
+                    self._chat_log("【安全提示】如果你正在经历严重难受或有伤害自己的"
+                                   "念头，请立刻联系信任的人、专业机构，"
+                                   "或拨打全国心理援助热线 12356；紧急危险请拨 110/120。")
+                    self.hint("我在呢，别一个人扛")
                 if not self.muted and self.on_beep:
                     self.on_beep("reply")
             elif ok:
@@ -1817,7 +2339,7 @@ class PetCore:
             changed = True
 
         ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
-        if ai_mode not in ("chat", "counsel"):
+        if ai_mode not in ("chat", "counsel", "study", "social"):
             ai_mode = self.ai_mode
         if ai_mode != self.ai_mode:
             self.ai_mode = ai_mode
@@ -2448,9 +2970,17 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导模式用淡粉色气泡，和聊天模式区分
-        bubble_rgb = ((255, 240, 248) if self.ai_mode == "counsel"
-                      else (255, 252, 245))
+        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 气泡（与 Windows 版一致）
+        if self.ai_mode == "counsel":
+            bubble_rgb = (255, 240, 248)
+        elif self.ai_mode == "study":
+            bubble_rgb = (226, 246, 226)
+        elif self.ai_mode == "social":
+            bubble_rgb = (255, 240, 220)
+        elif self.search_mode:
+            bubble_rgb = (222, 238, 255)
+        else:
+            bubble_rgb = (255, 252, 245)
         d.rounded_rectangle([x, y, x + box_w, y + total_h + pad * 2],
                             radius=sc(10),
                             fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
@@ -2835,6 +3365,27 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         if chat is not None:
             chat.setWindowTitle(core.chat_title())
 
+    def toggle_search():
+        core.toggle_search()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def toggle_study():
+        core.toggle_study()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def toggle_social():
+        core.toggle_social()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
+    def append_lines(lines):
+        open_chat(welcome=False)
+        if chat is not None:
+            for line in lines:
+                chat.append(line)
+
     def show_journal():
         open_chat()
         if chat is not None:
@@ -3116,7 +3667,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             "当前心情：%s · 皮肤：%s · 饱食度：%d / 100\n"
             "AI 模式：%s · 串门：%s%s\n\n"
             "「和团子聊天」接的是 DeepSeek API\n"
-            "「心理辅导模式」可让我当你的情绪陪伴者\n\n"
+            "「心理辅导模式」可让我当你的情绪陪伴者\n"
+            "「学习模式」讲概念 / 出题 / 做计划\n"
+            "「社交模式」陪你和同学/人相处、看懂人性\n"
+            "「搜索模式」让我联网查资料\n\n"
             "AI 辅导不能替代专业心理咨询；\n"
             "遇到严重困扰请拨打全国心理援助热线 12356"
             % (core.name, APP_VERSION, start, core.days_together(),
@@ -3134,7 +3688,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                int(core.stats.get("best_streak", 0)),
                int(core.checkin_streak),
                core.mood, core.skin, int(core.satiety),
-               "心理辅导" if core.ai_mode == "counsel" else "普通聊天",
+               {"chat": "普通聊天", "counsel": "心理辅导",
+                "study": "学习模式", "social": "社交模式"}.get(
+                    core.ai_mode, "普通聊天")
+               + (" · 搜索" if core.search_mode else ""),
                "开" if core.allow_visit else "关",
                (" · 暗号 " + core.net_room) if core.net_room else ""),
             about_win)
@@ -3598,8 +4155,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box = QComboBox()
             mode_box.addItem("普通聊天", "chat")
             mode_box.addItem("心理辅导", "counsel")
+            mode_box.addItem("学习模式", "study")
+            mode_box.addItem("社交模式", "social")
             mode_box.setCurrentIndex(
-                1 if core.ai_mode == "counsel" else 0)
+                {"chat": 0, "counsel": 1, "study": 2, "social": 3}.get(
+                    core.ai_mode, 0))
             ai_form.addRow("聊天模式", mode_box)
             outer.addWidget(ai_group)
 
@@ -4071,9 +4631,57 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_counsel.triggered.connect(toggle_counsel)
             m.addAction(act_counsel)
 
+            # —— v1.7.x：学习 / 社交 / 搜索模式（本地分支移植）——
+            act_study = QAction("学习模式", m)
+            act_study.setCheckable(True)
+            act_study.setChecked(core.ai_mode == "study")
+            act_study.triggered.connect(toggle_study)
+            m.addAction(act_study)
+
+            act_social = QAction("社交模式", m)
+            act_social.setCheckable(True)
+            act_social.setChecked(core.ai_mode == "social")
+            act_social.triggered.connect(toggle_social)
+            m.addAction(act_social)
+
+            act_search = QAction("搜索模式", m)
+            act_search.setCheckable(True)
+            act_search.setChecked(core.search_mode)
+            act_search.triggered.connect(toggle_search)
+            m.addAction(act_search)
+
             act_journal = QAction("看心情日记", m)
             act_journal.triggered.connect(show_journal)
             m.addAction(act_journal)
+
+            act_mood_report = QAction("本周心情报告", m)
+            act_mood_report.triggered.connect(
+                lambda: append_lines(core.mood_report_lines()))
+            m.addAction(act_mood_report)
+
+            act_study_note = QAction("我的学习笔记", m)
+            act_study_note.triggered.connect(
+                lambda: append_lines(core.study_note_lines(12)))
+            m.addAction(act_study_note)
+
+            if core.study_notes:
+                act_study_clear = QAction("清空学习笔记", m)
+                act_study_clear.triggered.connect(core.clear_study_notes)
+                m.addAction(act_study_clear)
+
+            act_social_note = QAction("我的社交笔记", m)
+            act_social_note.triggered.connect(
+                lambda: append_lines(core.social_note_lines(12)))
+            m.addAction(act_social_note)
+
+            if core.social_notes:
+                act_social_clear = QAction("清空社交笔记", m)
+                act_social_clear.triggered.connect(core.clear_social_notes)
+                m.addAction(act_social_clear)
+
+            act_social_tip = QAction("社交小练习", m)
+            act_social_tip.triggered.connect(core.social_tip)
+            m.addAction(act_social_tip)
 
             if core.ai_key:
                 act_fkey = QAction("忘记 AI Key", m)
@@ -4413,7 +5021,13 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             triggered = 0
             for a in m.actions():
                 t = a.text()
-                if not t or a.menu() is not None or t.startswith(skip):
+                if a.menu() is not None:
+                    # 换皮肤子菜单：逐个触发，验证全部毛色（含新增 4 种）都能应用
+                    if t == "换皮肤":
+                        for sk in a.menu().actions():
+                            sk.trigger()
+                    continue
+                if not t or t.startswith(skip):
                     continue
                 a.trigger()
                 triggered += 1
@@ -4746,12 +5360,15 @@ def selftest():
     f7.save(os.path.join(out, "mac_test_skin.png"))
     core.set_skin("原色")
 
-    # v1.7.1：14 种预设毛色都能上色，而且互不重复
+    # v1.7.7：全部预设毛色（v1.7.1 的 14 种 + 本地分支 4 种）都能上色，且互不重复
     skin_tints = set()
     for skin_name in SKINS:
         core.skin = skin_name
         skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
     assert len(skin_tints) == len(SKINS)
+    assert len(SKINS) == 18
+    for extra in ("蜜桃粉", "雾蓝", "香芋紫", "煤球黑"):
+        assert extra in SKINS
     core.skin = "原色"
 
     core.start_focus(25)                     # 专注：右下角番茄计时牌
@@ -4817,6 +5434,62 @@ def selftest():
     core.chat_bubble_until = 0.0
     core.ai_mode = "chat"
 
+    # v1.7.4~v1.7.6（本地分支移植）：四模式 / 搜索 / 辅导升级 / 笔记 / 心情报告
+    core.search_mode = False
+    assert core.chat_title() == "和团子聊天"
+    core.search_mode = True
+    assert core.chat_title() == "和团子聊天 · 联网搜索"
+    core.search_mode = False
+    core.set_ai_mode("study")
+    assert core.ai_mode == "study"
+    assert core.chat_title() == "和团子一起学习"
+    core.set_ai_mode("social")
+    assert core.chat_title() == "和团子聊聊人际"
+    core.set_ai_mode("counsel")
+    assert core.chat_title() == "和团子说说话 · 心理辅导"
+    core.set_ai_mode("chat")
+    assert core.ai_mode == "chat"
+
+    # 辅导机读标记解析 + 危机词本地检测
+    stripped, meta = _parse_counsel_meta(
+        "抱抱你，先深呼吸一下。§mood=42;tags=考试,焦虑;risk=0§")
+    assert stripped.startswith("抱抱你")
+    assert meta["mood"] == 42
+    assert meta["tags"] == ["考试", "焦虑"]
+    assert meta["risk"] is False
+    _, meta2 = _parse_counsel_meta("我在呢。§mood=10;tags=绝望;risk=1§")
+    assert meta2["mood"] == 10 and meta2["risk"] is True
+    assert _risk_hit("我不想活了")
+    assert not _risk_hit("今天天气不错")
+
+    # 学习 / 社交笔记存取 + 本周心情报告
+    core._study_add("什么是函数？", "把一段逻辑打包起来重复用。")
+    assert core.study_notes and core.study_notes[-1]["q"] == "什么是函数？"
+    assert any("学习笔记" in ln for ln in core.study_note_lines(5))
+    core._social_add("怎么拒绝同学？", "直接说「这次不行，谢谢想着我」。")
+    assert core.social_notes and core.social_notes[-1]["q"] == "怎么拒绝同学？"
+    assert any("社交笔记" in ln for ln in core.social_note_lines(5))
+    core._journal_add("最近好累", "抱抱你，先休息一下。",
+                      {"mood": 60, "tags": ["睡眠"], "risk": False})
+    assert any("心情报告" in ln for ln in core.mood_report_lines())
+    assert any("平均心情分" in ln for ln in core.mood_report_lines())
+    assert core.social_tip() is None
+    # 四模式气泡颜色各自不同（渲染时按 ai_mode / search_mode 上色）
+    core.ai_mode = "study"
+    core._chat_bubble("一起学习吧喵～", 5.0)
+    f11b = core.render()
+    f11b.save(os.path.join(out, "mac_test_bubble_study.png"))
+    core.ai_mode = "chat"
+    core.search_mode = True
+    core._chat_bubble("联网查资料模式开啦～", 5.0)
+    f11c = core.render()
+    f11c.save(os.path.join(out, "mac_test_bubble_search.png"))
+    core.search_mode = False
+    core.chat_bubble_until = 0.0
+    core.clear_study_notes()
+    core.clear_social_notes()
+    assert not core.study_notes and not core.social_notes
+
     # v1.7 客猫 / 出门门牌
     core.guest = {"name": "邻居", "color": (255, 160, 90),
                   "phase": "play", "x": core.win_w // 2 - core.sw // 2 - sc(44),
@@ -4867,20 +5540,24 @@ def selftest():
     # v1.7 存档兼容：v1.4 旧档 + v1.6 新字段都能读，未知字段保存不丢
     import shutil
     import tempfile
-    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE
-    saved_paths = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE)
+    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE, STUDY_FILE, SOCIAL_FILE
+    saved_paths = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE,
+                   STUDY_FILE, SOCIAL_FILE)
     tmpdir = tempfile.mkdtemp(prefix="deskcat_selftest_")
     try:
         DATA_DIR = tmpdir
         STATE_FILE = os.path.join(tmpdir, "state.json")
         AI_FILE = os.path.join(tmpdir, "ai.json")
         JOURNAL_FILE = os.path.join(tmpdir, "journal.json")
+        STUDY_FILE = os.path.join(tmpdir, "study.json")
+        SOCIAL_FILE = os.path.join(tmpdir, "social.json")
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump({
                 "version": 4, "name": "旧团子", "satiety": 77.0,
                 "skin": "樱花", "saved_at": time.time(),
                 "stats": dict(STATS_DEFAULTS), "x": 120, "y": 240,
                 "ai_mode": "counsel", "allow_visit": False,
+                "search_mode": True,
                 "pet_color": [10, 20, 30], "net_room": "miao88",
                 "legacy_custom": "keep-me",
             }, f, ensure_ascii=False)
@@ -4888,6 +5565,7 @@ def selftest():
         assert old_core.name == "旧团子"
         assert old_core.skin == "樱花"
         assert old_core.ai_mode == "counsel"
+        assert old_core.search_mode is True
         assert old_core.allow_visit is False
         assert old_core.pet_color == (10, 20, 30)
         assert old_core.net_room == "MIAO88"
@@ -4899,12 +5577,14 @@ def selftest():
         assert saved.get("legacy_custom") == "keep-me"
         assert saved.get("version") == 5
         assert saved.get("ai_mode") == "counsel"
+        assert saved.get("search_mode") is True
         assert saved.get("allow_visit") is False
         assert saved.get("pet_color") == [10, 20, 30]
         assert saved.get("net_room") == "MIAO88"
         assert (saved.get("x"), saved.get("y")) == (321, 456)
     finally:
-        DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE = saved_paths
+        DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE = saved_paths[:4]
+        STUDY_FILE, SOCIAL_FILE = saved_paths[4], saved_paths[5]
         shutil.rmtree(tmpdir, ignore_errors=True)
 
     # 签到 / 零食逻辑
@@ -4982,11 +5662,13 @@ def selftest():
     assert core.target_fps() == CFG["fps_sleep"]
 
     print("selftest OK ->",
-          f1.size, "14 frames saved to", out)
+          f1.size, "16 frames saved to", out)
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  v1.7.1 checks: %d skins OK" % len(SKINS))
+    print("  v1.7.7 checks: %d skins OK (14 + 4 本地)" % len(SKINS))
+    print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
+          " mood report OK")
 
 
 def _write_reset_state():

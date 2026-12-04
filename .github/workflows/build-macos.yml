@@ -1,15 +1,12 @@
 name: Build macOS App
 
-# 没有 Mac 也能出包：推送到 GitHub 后，这里会自动用云端 Mac 构建 .app
-# 构建完成后在 Actions 运行记录的 Artifacts 里下载 zip
+# 云端 Mac 构建：在仓库 Actions 页手动点「Run workflow」即可产出 .app
 on:
-  push:
-    branches: [main, master]
-  workflow_dispatch:        # 也可以在网页上手动点「Run workflow」
+  workflow_dispatch:
 
 jobs:
   build-macos:
-    runs-on: macos-14       # Apple Silicon (arm64) 构建机
+    runs-on: macos-14       # Apple Silicon (arm64) 构建机，M1/M2/M3 通用
     timeout-minutes: 30
 
     steps:
@@ -23,18 +20,15 @@ jobs:
 
       - name: 打包 + 临时签名
         env:
-          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名并配好 secrets
+          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名
           MAKE_DMG: "1"
         run: |
           bash build_mac.sh
 
       # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
-      # 需要在仓库 Settings → Secrets 里配置：
-      #   MAC_CERT_P12_BASE64  (.p12 证书的 base64)
-      #   MAC_CERT_PASSWORD    (.p12 密码)
-      #   KEYCHAIN_PASSWORD    随便设一个临时密码
-      #   APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD
-      # 然后把上面的 SIGN_IDENTITY 改成证书名，并取消下面步骤的注释：
+      # 在仓库 Settings → Secrets 配置 MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD /
+      # KEYCHAIN_PASSWORD / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD，
+      # 把 SIGN_IDENTITY 改成证书名并取消下面步骤的注释：
       #
       # - name: 导入签名证书
       #   env:

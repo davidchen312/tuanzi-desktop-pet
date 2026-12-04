@@ -404,7 +404,9 @@ CMD_SOCIAL = 20                     # v1.7.5：社交模式开关
 CMD_SOCIAL_NOTE = 21                # v1.7.5：我的社交笔记
 CMD_SOCIAL_TIP = 22                 # v1.7.5：社交小练习
 CMD_SOCIAL_CLEAR = 23               # v1.7.5：清空社交笔记
-CMD_DRAW, CMD_GIFT = 22, 23         # v1.5：给团子画礼物 / 团子的礼物舱
+CMD_DRAW, CMD_GIFT = 24, 25         # v1.5：给团子画礼物 / 团子的礼物舱
+# 注意：v1.7.5 社交模式占用了 22/23（社交小练习/清空社交笔记），
+# 礼物命令因此挪到 24/25，避免菜单点击错位
 CMD_VISIT = 100                     # v1.5：串门子菜单（100~111 邻居项）
 CMD_VISIT_REFRESH, CMD_VISIT_ALLOW = 200, 201
 CMD_HOME, CMD_SENDGUEST = 202, 203

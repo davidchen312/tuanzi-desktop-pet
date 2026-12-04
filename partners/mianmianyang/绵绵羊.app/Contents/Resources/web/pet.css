@@ -1,0 +1,629 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif;
+}
+
+/* 网页兜底模式：给它一块柔和的粉色背景 */
+body.browser {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(120% 90% at 50% 18%, #FFFDFB 0%, #FDF0F5 45%, #F1E4FB 100%);
+}
+
+#stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+#stage.dragging { cursor: grabbing; }
+
+body.browser #stage {
+  flex: 0 0 auto;
+  width: min(88vw, 460px, 72vh);
+  height: auto;
+  aspect-ratio: 260 / 320;
+  filter: drop-shadow(0 16px 26px rgba(150, 105, 140, 0.18));
+}
+
+#petSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* 咩～ 气泡 */
+.bubble {
+  position: absolute;
+  top: 26px;
+  right: 2px;
+  padding: 6px 12px 7px;
+  background: #FFFDFF;
+  border: 1.8px solid #E8C3D6;
+  border-radius: 15px;
+  color: #7A48C4;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 0 5px 12px rgba(138, 90, 160, 0.18);
+  transform: scale(0.2) translateY(6px);
+  transform-origin: 20% 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease;
+}
+
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  bottom: -7px;
+  width: 11px;
+  height: 11px;
+  background: #FFFDFF;
+  border-right: 1.8px solid #E8C3D6;
+  border-bottom: 1.8px solid #E8C3D6;
+  transform: rotate(45deg);
+  border-bottom-right-radius: 3px;
+}
+
+.bubble.show {
+  transform: scale(1) translateY(0);
+  opacity: 1;
+}
+
+/* 定格截图时不要过渡动画 */
+html[data-freeze] .bubble,
+html[data-freeze] .heart {
+  transition: none !important;
+  animation-duration: 0.001s !important;
+}
+
+/* 摸摸头的爱心 */
+#hearts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.heart {
+  position: absolute;
+  font-size: 16px;
+  line-height: 1;
+  color: #FF8FB5;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);
+  animation: heartFloat 1s ease-out forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes heartFloat {
+  0%   { transform: translate(-50%, 0) scale(0.5) rotate(-8deg); opacity: 0; }
+  18%  { transform: translate(-50%, -8px) scale(1.12) rotate(4deg); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx, 0px)), -62px) scale(0.75) rotate(10deg); opacity: 0; }
+}
+
+/* 声音解锁提示 */
+#soundHint {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  display: none;
+  border: 1.5px solid #E8C3D6;
+  background: rgba(255, 253, 255, 0.94);
+  color: #9A6BB8;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  box-shadow: 0 3px 9px rgba(140, 100, 150, 0.16);
+}
+
+#soundHint.show { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble { transition-duration: 0.01s; }
+}
+
+/* 脚下的状态条：饱食度 / 清洁度 */
+#statusBar {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  width: 176px;
+  padding: 5px 9px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 11px;
+  background: rgba(255, 252, 248, 0.92);
+  border: 1px solid rgba(232, 199, 219, 0.9);
+  box-shadow: 0 3px 8px rgba(140, 100, 130, 0.14);
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 10px;
+}
+
+.meter .ico {
+  display: inline-block;
+  width: 12px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+.hunger .ico { color: #C88A33; }
+.clean .ico { color: #47A88C; }
+
+.meter .track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #F3E7EE;
+  overflow: hidden;
+}
+
+.meter .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: 3px;
+  transition: width 0.3s linear, opacity 0.3s ease;
+}
+
+.hunger .fill {
+  background: linear-gradient(90deg, #FFD27A, #FFA24D);
+}
+
+.clean .fill {
+  background: linear-gradient(90deg, #A8E8D2, #63C9AB);
+}
+
+/* 脏了以后，清洁条变成 4 个可点亮的格子 */
+.pips {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.pips i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #F3E7EE;
+  border: 1px solid #D9C3CE;
+  box-sizing: border-box;
+}
+
+.pips i.on {
+  background: #63C9AB;
+  border-color: #54B79A;
+}
+
+body.needs-dirty .clean .pips { display: flex; }
+body.needs-dirty .clean .fill { opacity: 0; }
+
+body.needs-hungry .hunger .track {
+  background: #FFE1CE;
+  box-shadow: 0 0 0 2px rgba(255, 159, 67, 0.16);
+}
+
+body.needs-hungry .hunger .ico { color: #E2573B; }
+body.needs-dirty .clean .ico { color: #9A7B5C; }
+
+body.needs-dirty .clean .track {
+  background: #F1E7DE;
+}
+
+body.needs-hungry #hungerIcon {
+  animation: iconBounce 0.9s ease-in-out infinite;
+}
+
+body.needs-dirty #cleanIcon {
+  animation: iconWiggle 1.2s ease-in-out infinite;
+}
+
+@keyframes iconBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes iconWiggle {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(8deg); }
+}
+
+/* 污渍淡入淡出 */
+#dirt {
+  transition: opacity 0.5s ease;
+}
+
+/* 固定截图 / 网页兜底时状态条也一起定格 */
+html[data-freeze] .meter .fill {
+  transition: none !important;
+}
+
+html[data-freeze] .meter .ico {
+  animation: none !important;
+}
+
+/* 脸的颜色：饿/脏 → 紫，想玩 → 红 */
+.face-tint {
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+#faceBase {
+  transition: stroke 0.45s ease;
+}
+
+body.face-purple #faceBase { stroke: #B98BE0; }
+body.face-red #faceBase { stroke: #E86E83; }
+
+html[data-freeze] .face-tint,
+html[data-freeze] #faceBase {
+  transition: none !important;
+}
+
+/* 饿的时候掉在旁边的食物、脏的时候出现的肥皂 */
+#items {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: clamp(24px, 11vw, 36px);
+  line-height: 1;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 5px rgba(120, 80, 100, 0.18));
+  transition: opacity 0.25s ease;
+  animation: itemPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.item.soap {
+  font-size: clamp(28px, 13vw, 42px);
+}
+
+.item.dragging {
+  cursor: grabbing;
+  z-index: 7;
+  animation: none;
+  transform: translate(-50%, -50%) scale(1.12) rotate(-6deg);
+}
+
+.item.gone {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+  pointer-events: none;
+}
+
+@keyframes itemPop {
+  0%   { transform: translate(-50%, -50%) scale(0.2) rotate(-18deg); opacity: 0; }
+  70%  { transform: translate(-50%, -50%) scale(1.08) rotate(4deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1) rotate(0); opacity: 1; }
+}
+
+html[data-freeze] .item {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 礼物盒：紫 / 棕 / 金，三种颜色 */
+.item.gift {
+  width: clamp(30px, 12vw, 40px);
+  height: clamp(27px, 10.5vw, 35px);
+  cursor: pointer;
+  animation: giftDrop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.gift-purple { --box: #B98BE8; --lid: #9A63D8; --ribbon: #FFF0D4; }
+.gift-brown  { --box: #C09062; --lid: #8A5A3B; --ribbon: #FFE8C4; }
+.gift-gold   { --box: #F4C75A; --lid: #D6A22B; --ribbon: #FFF9E8; }
+
+.gift .gbox {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  top: 9px;
+  bottom: 0;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--lid), var(--box));
+  box-shadow: inset 0 -3px 0 rgba(90, 50, 70, 0.12), 0 2px 5px rgba(120, 80, 100, 0.2);
+}
+
+.gift .glid {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 7px;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--lid);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.gift .gribbon {
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  bottom: 0;
+  width: 5px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--ribbon);
+  opacity: 0.92;
+}
+
+.gift .gbow {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 16px;
+  height: 9px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 60%, var(--ribbon) 0 2.5px, transparent 2.6px);
+}
+
+.gift .gbow::before,
+.gift .gbow::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  width: 9px;
+  height: 7px;
+  border: 2px solid var(--ribbon);
+  border-radius: 60%;
+}
+
+.gift .gbow::before { left: -7px; transform: rotate(-24deg); }
+.gift .gbow::after  { right: -7px; transform: rotate(24deg); }
+
+.gift.open {
+  animation: giftOpen 0.34s ease-out forwards;
+}
+
+@keyframes giftDrop {
+  0%   { transform: translate(-50%, -50%) translateY(-28px) scale(0.5) rotate(-12deg); opacity: 0; }
+  65%  { transform: translate(-50%, -50%) translateY(4px) scale(1.06) rotate(3deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) translateY(0) scale(1) rotate(0); opacity: 1; }
+}
+
+@keyframes giftOpen {
+  0%   { transform: translate(-50%, -50%) scale(1) rotate(0); opacity: 1; }
+  45%  { transform: translate(-50%, -50%) scale(1.18) rotate(5deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(0.25) rotate(-12deg); opacity: 0; }
+}
+
+/* 打开礼物盒后掉出来的玩具 */
+.toy {
+  position: absolute;
+  z-index: 9;
+  transform: translate(-50%, -50%);
+  font-size: clamp(30px, 14vw, 46px);
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 5px 6px rgba(120, 80, 100, 0.22));
+  animation: toyPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
+             toyFloat 2.6s ease-in-out 0.55s forwards;
+}
+
+@keyframes toyPop {
+  0%   { transform: translate(-50%, -50%) scale(0) rotate(-16deg); opacity: 0; }
+  70%  { transform: translate(-50%, -50%) scale(1.16) rotate(5deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1) rotate(0); opacity: 1; }
+}
+
+@keyframes toyFloat {
+  0%   { transform: translate(-50%, -50%) translateY(0) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) translateY(-26px) scale(0.88); opacity: 0; }
+}
+
+.toy .toy-svg {
+  display: block;
+  width: 1.15em;
+  height: auto;
+  overflow: visible;
+}
+
+html[data-freeze] .toy {
+  animation: none !important;
+}
+
+/* 迪斯科：墨镜 + 彩灯 */
+#sunglasses,
+#discoLights {
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.disco-bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bulbPulse 0.55s ease-in-out infinite alternate;
+}
+
+.disco-bulb:nth-child(2) { animation-delay: 0.08s; }
+.disco-bulb:nth-child(3) { animation-delay: 0.16s; }
+.disco-bulb:nth-child(4) { animation-delay: 0.24s; }
+.disco-bulb:nth-child(5) { animation-delay: 0.32s; }
+
+.disco-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: glowPulse 0.9s ease-in-out infinite alternate;
+}
+
+.disco-rays {
+  animation: raysPulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes bulbPulse {
+  from { opacity: 0.45; transform: scale(0.8); }
+  to   { opacity: 1; transform: scale(1.18); }
+}
+
+@keyframes glowPulse {
+  from { opacity: 0.35; transform: scale(0.92); }
+  to   { opacity: 0.9; transform: scale(1.08); }
+}
+
+@keyframes raysPulse {
+  from { opacity: 0.22; }
+  to   { opacity: 0.7; }
+}
+
+html[data-freeze] .disco-bulb,
+html[data-freeze] .disco-glow,
+html[data-freeze] .disco-rays,
+html[data-freeze] #sunglasses,
+html[data-freeze] #discoLights {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 芒果：从背上摘一个递给用户 */
+#mangoA, #mangoB, #mangoC {
+  transition: opacity 0.4s ease;
+}
+
+html[data-freeze] #mangoA,
+html[data-freeze] #mangoB,
+html[data-freeze] #mangoC {
+  transition: none !important;
+}
+
+.item.mango-offer {
+  width: 48px;
+  height: 58px;
+  left: 12%;
+  top: 62%;
+  cursor: pointer;
+  z-index: 12;
+  animation: mangoOfferIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.item.mango-offer svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 6px 7px rgba(150, 95, 40, 0.22));
+  animation: mangoBreathe 1.6s ease-in-out infinite alternate;
+}
+
+.item.mango-offer::after {
+  content: "收下";
+  position: absolute;
+  left: 50%;
+  bottom: -13px;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(232, 199, 219, 0.9);
+  color: #9A6A3A;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.item.mango-offer.taken {
+  pointer-events: none;
+  animation: mangoTaken 0.55s ease-in forwards;
+}
+
+.item.mango-offer.gone {
+  pointer-events: none;
+  animation: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+}
+
+@keyframes mangoOfferIn {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5) rotate(-14deg); }
+  62%  { opacity: 1; transform: translate(-50%, -50%) scale(1.1) rotate(3deg); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+}
+
+@keyframes mangoBreathe {
+  from { transform: translateY(0) rotate(-2deg); }
+  to   { transform: translateY(-3px) rotate(2deg); }
+}
+
+@keyframes mangoTaken {
+  0%   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  35%  { opacity: 1; transform: translate(-50%, -80%) scale(1.15) rotate(-8deg); }
+  100% { opacity: 0; transform: translate(-50%, -180%) scale(0.35) rotate(10deg); }
+}
+
+html[data-freeze] .mango-offer,
+html[data-freeze] .mango-offer svg {
+  animation: none !important;
+}
+
+/* 点击分身：两只并排时的气泡 */
+.clone-bubble {
+  right: 2px;
+}
+
+body.clone-scene #bubble,
+body.visit-scene #bubble {
+  left: 2px;
+  right: auto;
+}
+
+body.clone-scene #bubbleClone.show {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+html[data-freeze] #bubbleClone {
+  transition: none !important;
+}
+
+/* 睡觉时状态条图标不跳动 */
+body.sleeping #hungerIcon,
+body.sleeping #cleanIcon {
+  animation: none !important;
+}

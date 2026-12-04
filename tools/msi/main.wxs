@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="团子桌宠" Language="2052" Version="1.6.4"
+  <Product Id="*" Name="团子桌宠" Language="2052" Version="1.7.6"
            Manufacturer="TuanziPet" Codepage="936"
            UpgradeCode="7C4D5F1E-9B2A-4C6D-8E3F-1A2B3C4D5E6F">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Platform="x64" InstallPrivileges="limited"
-             Description="团子 · 桌面猫猫桌宠 v1.6.4" Comments="每用户安装，无需管理员权限" />
+             Description="团子 · 桌面猫猫桌宠 v1.7.6" Comments="每用户安装，无需管理员权限" />
     <MajorUpgrade DowngradeErrorMessage="本机已安装更新版本。" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="app.ico" />
@@ -24,6 +24,18 @@
       </Component>
       <Component Id="Readme" Guid="*">
         <File Id="ReadmeTxt" Source="使用说明.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="BuddyXl" Guid="*">
+        <File Id="BuddyXlExe" Source="小绿.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="BuddyDh" Guid="*">
+        <File Id="BuddyDhExe" Source="大虎.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="BuddyXm" Guid="*">
+        <File Id="BuddyXmExe" Source="小耄.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="BuddyHouse" Guid="*">
+        <File Id="BuddyHouseBat" Source="伙伴小屋.bat" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
@@ -50,8 +62,13 @@
 
     <Feature Id="MainFeature" Title="团子桌宠" Level="1">
       <ComponentGroupRef Id="InternalGroup" />
+      <ComponentGroupRef Id="PartnersGroup" />
       <ComponentRef Id="MainExe" />
       <ComponentRef Id="Readme" />
+      <ComponentRef Id="BuddyXl" />
+      <ComponentRef Id="BuddyDh" />
+      <ComponentRef Id="BuddyXm" />
+      <ComponentRef Id="BuddyHouse" />
       <ComponentRef Id="DesktopShortcut" />
       <ComponentRef Id="MenuShortcut" />
     </Feature>
