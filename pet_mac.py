@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.5
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.6
 =============================================================
   玩法
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
@@ -15,6 +15,7 @@
     · 心情系统：根据饱食度与互动频率，团子会切换 开心 / 平静 /
       委屈 / 饿慌 四种心情，染上不同色调、偶尔冒出心情气泡
     · 随机小动作：静置时会自顾自眨眼、伸懒腰、左右张望
+    · 换皮肤（v1.7.6）：右键「皮肤」选色，色调渲染换肤（浓很多）
     · 摸一摸（v1.2）：眯眼、冒爱心、打呼噜；悬停久了也会轻轻冒爱心
     · 猛拽惊吓（v1.2）：拖得太快会吓一跳，冒「！！」+ 发抖 + 惊吓音
     · 连击彩蛋（v1.2）：1.1 秒内连点越弹越高，10 连击星星庆祝
@@ -123,7 +124,7 @@ CFG = {
 APP_NAME = "DeskCatPet"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 
-DATA_DIR = os.path.join(
+DATA_DIR = os.environ.get("DESKCAT_DATA") or os.path.join(
     os.path.expanduser("~"), "Library", "Application Support", APP_NAME)
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 AI_FILE = os.path.join(DATA_DIR, "ai.json")          # v1.4：AI Key / 模型配置
@@ -330,6 +331,18 @@ _SOCIAL_TIPS = [
     "今天约一个同学一起去吃饭、接水或散步，哪怕三分钟。",
     "今天写下一个你想认识的人，想好一句开场白，明天用。",
 ]
+
+# v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
+SKIN_OPTIONS = [
+    ("原味",   (1.00, 1.00, 1.00)),
+    ("蜜桃粉", (1.32, 0.66, 0.82)),
+    ("抹茶绿", (0.55, 1.25, 0.60)),
+    ("雾蓝",   (0.55, 0.80, 1.30)),
+    ("香芋紫", (1.12, 0.74, 1.20)),
+    ("焦糖棕", (1.30, 0.72, 0.42)),
+    ("煤球黑", (0.16, 0.15, 0.18)),
+]
+_SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
 
 
 def sc(v: float) -> int:
@@ -697,6 +710,10 @@ class PetCore:
             self.ai_mode = "chat"
         # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
         self.search_mode = bool(self.state.get("search_mode", False))
+        # v1.7.6：皮肤（强色调倍率，跨重启记住）
+        self.skin = str(self.state.get("skin", "原味"))
+        if self.skin not in _SKIN_BY_NAME:
+            self.skin = "原味"
         self.journal = _journal_load()     # 心情日记
         self.study_notes = _study_load()   # v1.7.4：学习笔记
         self.social_notes = _social_load()  # v1.7.5：社交笔记
@@ -818,6 +835,7 @@ class PetCore:
                 "saved_at": time.time(),
                 "ai_mode": self.ai_mode,
                 "search_mode": self.search_mode,
+                "skin": self.skin,
                 "allow_visit": self.allow_visit,
                 "pet_color": list(self.pet_color),
                 "net_room": self.net_room,
@@ -1385,6 +1403,16 @@ class PetCore:
         except Exception:
             pass
 
+    def set_skin(self, name: str):
+        """v1.7.6：换皮肤（强色调倍率渲染）。"""
+        if name not in _SKIN_BY_NAME:
+            return
+        self.skin = name
+        self.save_state()
+        self.hint("新皮肤「%s」穿上啦" % name)
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
     def _ai_worker(self, user_text, mode):
         """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。"""
         try:
@@ -1911,6 +1939,9 @@ class PetCore:
         if scared_s > 0:
             add = 0.08 * scared_s
             tint = (tint[0] + add, tint[1] + add, tint[2] + add)
+        # —— v1.7.6：皮肤色调（强倍率，乘在心情色之上，浓很多）——
+        sk = _SKIN_BY_NAME.get(self.skin, (1.0, 1.0, 1.0))
+        tint = (tint[0] * sk[0], tint[1] * sk[1], tint[2] * sk[2])
         # 量化到 0.02，避免色调缓存无限增长
         tint = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2))
         sprite = self._sprite(sx, sy, tint)
@@ -3015,6 +3046,20 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mood_info = QAction("心情：%s" % core.mood, m)
             mood_info.setEnabled(False)
             m.addAction(mood_info)
+
+            # —— v1.7.6：皮肤子菜单 ——
+            skin_menu = QMenu("皮肤", m)
+            for name, _rgb in SKIN_OPTIONS:
+                act_skin = QAction(name, skin_menu)
+                act_skin.setCheckable(True)
+                act_skin.setChecked(core.skin == name)
+
+                def apply_skin(checked=False, n=name):
+                    core.set_skin(n)
+
+                act_skin.triggered.connect(apply_skin)
+                skin_menu.addAction(act_skin)
+            m.addMenu(skin_menu)
             m.addSeparator()
 
             act_sound = QAction("提示音", m)
@@ -3078,7 +3123,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         layout = QVBoxLayout(about_win)
                         layout.setContentsMargins(14, 12, 14, 12)
                         label = QLabel(
-                            "团子 · 桌面小猫  v1.7.5\n\n"
+                            "团子 · 桌面小猫  v1.7.6\n\n"
                             "一只从表情包里掉出来、赖在你桌面上不走的糯米团子小猫。\n\n"
                             "性格：呆萌 · 黏人 · 小傲娇 · 容易满足\n"
                             "喜欢：被点、被喂、被溜达、陪你聊天\n"

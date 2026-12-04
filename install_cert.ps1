@@ -13,7 +13,7 @@ if (-not $isAdmin) {
     if ($LASTEXITCODE -eq 0) {
         Write-Host ''
         Write-Host '证书已安装到【本地计算机 -> 受信任人】。' -ForegroundColor Green
-        Write-Host '现在双击 TuanziPet-1.7.5-x64.msix 即可安装团子桌宠（v1.7.5，社交模式 / 心理咨询 / 学习模式 / 伙伴家族）。'
+        Write-Host '现在双击 TuanziPet-1.7.6-x64.msix 即可安装团子桌宠（v1.7.6，换皮肤 / 社交模式 / 心理咨询 / 学习模式 / 伙伴家族）。'
     } else {
         Write-Host '证书安装失败，请截图本窗口发给我。' -ForegroundColor Red
     }

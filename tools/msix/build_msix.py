@@ -34,7 +34,7 @@ KEY_ALIAS = os.environ.get(
     "TUANZIPET_KEY_ALIAS", "te-6d2ec007-6ae9-4e52-b79a-53865f09c1b7")
 CERT_THUMB = os.environ.get("TUANZIPET_CERT_THUMB",
                             "E5B796A37A2405AD2CF1B81C4F55BA00EEA0F591")
-VERSION = "1.7.5"
+VERSION = "1.7.6"
 ARCH = "x64"
 OUT_DEFAULT = os.path.join(ROOT, "TuanziPet-%s-%s.msix" % (VERSION, ARCH))
 

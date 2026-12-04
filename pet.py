@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.7.5
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.7.6
 =============================================================
   v1.2.1 改用「目录版」打包（exe + _internal 文件夹，两者必须
   放在一起），不再解压到系统临时目录，兼容被安全软件拦截的机器。
@@ -30,6 +30,7 @@
       本周报告 + 危机本地安全网（12356）
     · 学习模式（v1.7.4）：讲解概念 / 出题批改 / 学习计划 + 番茄钟
       + 自动保存学习笔记（study.json）
+    · 换皮肤（v1.7.6）：右键「皮肤」选色，色调渲染换肤
     · 饱食度和位置自动存档，关掉再开会接着“饿”
 
   运行
@@ -411,6 +412,19 @@ CMD_ROOM, CMD_ROOM_OFF = 204, 205   # v1.6：串门暗号 / 退出暗号房间
 CMD_PARTNER_XL, CMD_PARTNER_DH = 300, 301   # v1.7：伙伴——叫小绿 / 叫大虎出来
 CMD_PARTNER_XM = 303                # v1.7.2：伙伴——叫小耄出来
 CMD_PARTNER_CLOSE = 302             # v1.7：伙伴——伙伴们都回家
+CMD_SKIN = 310                      # v1.7.6：换皮肤（310~319 皮肤项）
+
+# v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
+SKIN_OPTIONS = [
+    ("原味",   (1.00, 1.00, 1.00)),
+    ("蜜桃粉", (1.32, 0.66, 0.82)),
+    ("抹茶绿", (0.55, 1.25, 0.60)),
+    ("雾蓝",   (0.55, 0.80, 1.30)),
+    ("香芋紫", (1.12, 0.74, 1.20)),
+    ("焦糖棕", (1.30, 0.72, 0.42)),
+    ("煤球黑", (0.16, 0.15, 0.18)),
+]
+_SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
 
 # 心情气泡里偶尔冒出来的台词（和角色设定集对应）
 MOOD_LINES = {
@@ -1191,6 +1205,10 @@ class PetApp:
                                                     or (255, 150, 90)))
         except Exception:
             self.pet_color = (255, 150, 90)
+        # —— v1.7.6：皮肤（强色调倍率，跨重启记住）——
+        self.skin = str(self.state.get("skin", "原味"))
+        if self.skin not in _SKIN_BY_NAME:
+            self.skin = "原味"
         self.gift_cabin = pet_gift.GiftCabin(DATA_DIR)
         self.net_peers = []
         self.guest = None              # 客猫：{name,color,phase,x,hop,hop_vel,nx,bump}
@@ -1307,6 +1325,7 @@ class PetApp:
                     "stats": self.stats,
                     "ai_mode": self.ai_mode,
                     "search_mode": self.search_mode,
+                    "skin": self.skin,
                     "allow_visit": self.allow_visit,
                     "pet_color": list(self.pet_color),
                     "net_room": self.net_room,
@@ -1598,6 +1617,13 @@ class PetApp:
             item("饱食度：%d / 100%s" % (int(self.satiety), "（饿坏了）" if hungry else ""),
                  900, MF_STRING | MF_GRAYED)
             item("心情：%s" % self.mood, 901, MF_STRING | MF_GRAYED)
+            # —— v1.7.6：皮肤子菜单 ——
+            sub_skin = _user32.CreatePopupMenu()
+            for i, (name, _rgb) in enumerate(SKIN_OPTIONS):
+                _user32.AppendMenuW(sub_skin, MF_STRING |
+                                    (MF_CHECKED if self.skin == name else 0),
+                                    CMD_SKIN + i, name)
+            _user32.AppendMenuW(m, MF_POPUP, sub_skin, "皮肤")
             item("已摸 %d 次 · 最高连击 %d" % (self.stats["pets"], self.stats["max_combo"]),
                  902, MF_STRING | MF_GRAYED)
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
@@ -1666,6 +1692,13 @@ class PetApp:
             self._launch_partner("xiaomao")
         elif cmd == CMD_PARTNER_CLOSE:
             self._close_partners()
+        elif CMD_SKIN <= cmd < CMD_SKIN + len(SKIN_OPTIONS):
+            idx = cmd - CMD_SKIN
+            self.skin = SKIN_OPTIONS[idx][0]
+            self._save_state()
+            self._hint("新皮肤「%s」穿上啦" % self.skin)
+            if not self.muted:
+                play_beep("reply")
         elif CMD_VISIT <= cmd < CMD_VISIT + 12:
             idx = cmd - CMD_VISIT
             if idx < len(self.net_peers):
@@ -1736,7 +1769,7 @@ class PetApp:
                 "「本周心情报告」看看这一周的心情曲线\n"
                 "「搜索模式」让我联网查资料（气泡会变淡蓝）\n"
                 "「和团子聊天」接的是 DeepSeek API\n"
-                "「伙伴」菜单可以叫小绿、大虎和小耄出来玩\n\n"
+                "「伙伴」菜单可以叫小绿、大虎和小耄出来玩\n"                "「皮肤」菜单可以给我换颜色\n\n"
                 "AI 辅导不能替代专业心理咨询；\n"
                 "遇到严重困扰请拨打全国心理援助热线 12356"
             ) % (self.mood, int(self.satiety))
@@ -1754,7 +1787,7 @@ class PetApp:
             m = int((s["online_sec"] % 3600) // 60)
             study_min = int(s["study_sec"] // 60)
             text = (
-                "团子的小账本  v1.7.5\n\n"
+                "团子的小账本  v1.7.6\n\n"
                 "被你点过      %d 次\n"
                 "喂过饭        %d 次\n"
                 "被逗过        %d 次\n"
@@ -2435,7 +2468,7 @@ class PetApp:
                     tag_count[t] = tag_count.get(t, 0) + 1
                 if e.get("risk"):
                     risk_cnt += 1
-            lines = ["团子的本周心情报告  v1.7.5", ""]
+            lines = ["团子的本周心情报告  v1.7.6", ""]
             if not week:
                 lines.append("这七天还没有记录。打开「心理辅导模式」和我聊聊吧～")
             else:
@@ -3515,6 +3548,9 @@ class PetApp:
         if scared_s > 0:
             add = 0.08 * scared_s
             tint = (tint[0] + add, tint[1] + add, tint[2] + add)
+        # —— v1.7.6：皮肤色调（强倍率，乘在心情色之上，浓很多）——
+        sk = _SKIN_BY_NAME.get(self.skin, (1.0, 1.0, 1.0))
+        tint = (tint[0] * sk[0], tint[1] * sk[1], tint[2] * sk[2])
         # 量化到 0.02，避免色调缓存无限增长
         tint = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2))
         sprite = self._sprite(sx, sy, tint)
