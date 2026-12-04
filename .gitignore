@@ -5,22 +5,40 @@ __pycache__/
 # PyInstaller 构建产物
 build/
 dist/
-*.spec
 _internal/
+伙伴_internal/
 团子桌宠.exe
+小绿.exe
+大虎.exe
+小耄.exe
+团子桌宠_安装包/
 
-# Mac 打包工作目录（由 tuanzi_mac.zip 解压而来，不入库）
+# 安装包产物（源码在仓库，二进制发行包不入库）
+*.msix
+*.msi
+*.zip
+*.pptx
+*.wixobj
+*.wixpdb
+
+# MSIX 工具链（下载与密钥不入库，见 tools/msix/README.md）
+tools/msix/keys/
+tools/msix/sdktools/
+tools/msix/jsign-*.jar
+
+# Mac 打包工作目录（源码以根目录 pet_mac.py / build_mac.sh 为准）
 tuanzi_mac/
 
 # 历史/临时产物
-团子桌宠_安装包Windows.zip
 _diag.bat
 *.log
 _dump.json
 uitest_*.png
 mac_test_*.png
+partners/tests/.tmp/
+partners/tests/shots/
 
-# MSI �����м����
-*.wixobj
-*.wixpdb
-
+# macOS 绵绵羊构建产物与 AppleDouble 资源叉文件
+partners/mianmianyang/绵绵羊.app/
+._*
+**/._*

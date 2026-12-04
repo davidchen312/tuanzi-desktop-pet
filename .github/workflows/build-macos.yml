@@ -1,0 +1,71 @@
+name: Build macOS App
+
+# 没有 Mac 也能出包：推送到 GitHub 后，这里会自动用云端 Mac 构建 .app
+# 构建完成后在 Actions 运行记录的 Artifacts 里下载 zip
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:        # 也可以在网页上手动点「Run workflow」
+
+jobs:
+  build-macos:
+    runs-on: macos-14       # Apple Silicon (arm64) 构建机
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 打包 + 临时签名
+        env:
+          SIGN_IDENTITY: "-"     # 临时签名；有开发者证书时改成证书名并配好 secrets
+          MAKE_DMG: "1"
+        run: |
+          bash build_mac.sh
+
+      # ---- 可选：用 Apple Developer 证书正式签名 + 公证 ----
+      # 需要在仓库 Settings → Secrets 里配置：
+      #   MAC_CERT_P12_BASE64  (.p12 证书的 base64)
+      #   MAC_CERT_PASSWORD    (.p12 密码)
+      #   KEYCHAIN_PASSWORD    随便设一个临时密码
+      #   APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD
+      # 然后把上面的 SIGN_IDENTITY 改成证书名，并取消下面步骤的注释：
+      #
+      # - name: 导入签名证书
+      #   env:
+      #     CERT_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+      #     CERT_PWD: ${{ secrets.MAC_CERT_PASSWORD }}
+      #   run: |
+      #     echo "$CERT_B64" | base64 -d > cert.p12
+      #     security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     security default-keychain -s build.keychain
+      #     security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
+      #     security set-key-partition-list -S apple-tool:,apple: \
+      #       -s -k "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+      #     rm cert.p12
+
+      - name: 压缩产物
+        run: |
+          cd dist
+          ditto -c -k --keepParent "团子桌宠.app" TuanziPet-macOS-arm64.zip
+          ls -lh
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuanziPet-macOS
+          path: |
+            dist/TuanziPet-macOS-arm64.zip
+            dist/*.dmg
+          if-no-files-found: error
+
+      - name: 显示签名状态
+        run: |
+          codesign -dv --verbose=4 "dist/团子桌宠.app" 2>&1 || true
+          spctl -a -vv "dist/团子桌宠.app" 2>&1 || true

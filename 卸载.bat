@@ -27,6 +27,9 @@ if exist "%DEST%\团子桌宠.exe" (
     rd /s /q "%DEST%\_internal" >nul 2>nul
     echo  [OK] 程序已删除
 )
+if exist "%DEST%\小绿.exe" del /f /q "%DEST%\小绿.exe" >nul 2>nul
+if exist "%DEST%\大虎.exe" del /f /q "%DEST%\大虎.exe" >nul 2>nul
+if exist "%DEST%\伙伴_internal" rd /s /q "%DEST%\伙伴_internal" >nul 2>nul
 
 echo.
 set /p ANS=  连存档（饱食度记录）一起删掉吗？[y/N]:

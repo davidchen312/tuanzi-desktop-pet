@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>beep-check</title></head>
+<body>
+<pre id="out">pending</pre>
+<script src="../web/audio.js"></script>
+<script>
+(async function () {
+  try {
+    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Offline) throw new Error('no OfflineAudioContext');
+    var rate = 44100;
+    var ctx = new Offline(1, Math.floor(rate * 1.0), rate);
+    var start = 0.05;
+    var end = SheepAudio.scheduleBeep(ctx, start, { level: 0.9 });
+    var buf = await ctx.startRendering();
+    var data = buf.getChannelData(0);
+    var peak = 0, sum = 0, first = -1, last = -1, nan = false;
+    for (var i = 0; i < data.length; i++) {
+      var v = data[i];
+      if (!isFinite(v)) nan = true;
+      var a = Math.abs(v);
+      if (a > peak) peak = a;
+      sum += v * v;
+      if (a > 0.01) { if (first < 0) first = i; last = i; }
+    }
+    var rms = Math.sqrt(sum / data.length);
+    var voiced = (last - first + 1) / rate;
+    var result = {
+      ok: peak > 0.05 && rms > 0.003 && voiced > 0.3 && voiced < 0.7 && !nan,
+      peak: +peak.toFixed(4),
+      rms: +rms.toFixed(4),
+      voiced: +voiced.toFixed(3),
+      scheduledEnd: +end.toFixed(3),
+      nan: nan
+    };
+    document.getElementById('out').textContent = JSON.stringify(result);
+    document.title = result.ok ? 'BEEP-OK' : 'BEEP-FAIL';
+  } catch (e) {
+    document.getElementById('out').textContent = JSON.stringify({ ok: false, error: String(e) });
+    document.title = 'BEEP-FAIL';
+  }
+})();
+</script>
+</body>
+</html>

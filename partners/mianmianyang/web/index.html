@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>绵绵 · 小绵羊</title>
+<link rel="stylesheet" href="pet.css">
+</head>
+<body>
+<div id="stage">
+  <svg id="petSvg" viewBox="0 0 260 320" role="img" aria-label="一只站着的小绵羊，卷毛、浅粉色脸、紫色大眼睛，背上驮着三个芒果">
+    <defs>
+      <radialGradient id="wool" gradientUnits="userSpaceOnUse" cx="112" cy="150" r="140">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="0.5" stop-color="#FFFAF2"/>
+        <stop offset="1" stop-color="#EFDDC9"/>
+      </radialGradient>
+      <radialGradient id="woolHead" gradientUnits="userSpaceOnUse" cx="92" cy="64" r="100">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="0.62" stop-color="#FFFAF2"/>
+        <stop offset="1" stop-color="#F1E0CE"/>
+      </radialGradient>
+      <linearGradient id="face" x1="0" y1="0" x2="0.25" y2="1">
+        <stop offset="0" stop-color="#FFEFF3"/>
+        <stop offset="0.55" stop-color="#FFDCE6"/>
+        <stop offset="1" stop-color="#FFC4D4"/>
+      </linearGradient>
+      <linearGradient id="facePurpleGrad" x1="0" y1="0" x2="0.25" y2="1">
+        <stop offset="0" stop-color="#DCC0FA"/>
+        <stop offset="0.55" stop-color="#C59BEF"/>
+        <stop offset="1" stop-color="#A56BDE"/>
+      </linearGradient>
+      <linearGradient id="faceRedGrad" x1="0" y1="0" x2="0.25" y2="1">
+        <stop offset="0" stop-color="#FFB3BC"/>
+        <stop offset="0.55" stop-color="#FF8496"/>
+        <stop offset="1" stop-color="#EC566C"/>
+      </linearGradient>
+      <radialGradient id="iris" cx="0.34" cy="0.28" r="0.92">
+        <stop offset="0" stop-color="#B78FF2"/>
+        <stop offset="0.38" stop-color="#8A5AD2"/>
+        <stop offset="0.78" stop-color="#6734AE"/>
+        <stop offset="1" stop-color="#4A2079"/>
+      </radialGradient>
+      <linearGradient id="mango" x1="0.1" y1="0" x2="0.5" y2="1">
+        <stop offset="0" stop-color="#FFE28A"/>
+        <stop offset="0.42" stop-color="#FFC14F"/>
+        <stop offset="1" stop-color="#FF8B36"/>
+      </linearGradient>
+      <linearGradient id="leg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFDF8"/>
+        <stop offset="1" stop-color="#F5E6D7"/>
+      </linearGradient>
+      <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+        <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#8A5A3B" flood-opacity="0.16"/>
+      </filter>
+      <filter id="blur3" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="3"/>
+      </filter>
+      <filter id="blur5" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="5"/>
+      </filter>
+      <radialGradient id="discoGlowGrad" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#FF5C8A" stop-opacity="0.6"/>
+        <stop offset="0.55" stop-color="#FF7AA2" stop-opacity="0.22"/>
+        <stop offset="1" stop-color="#FF5C8A" stop-opacity="0"/>
+      </radialGradient>
+      <filter id="neon" x="-80%" y="-80%" width="260%" height="260%">
+        <feGaussianBlur stdDeviation="2.4" result="b"/>
+        <feMerge>
+          <feMergeNode in="b"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+      <path id="faceShape" d="M 64 118
+                 C 64 96 80 82 102 82
+                 C 124 82 140 96 140 118
+                 C 140 142 125 160 102 160
+                 C 79 160 64 142 64 118 Z"/>
+      <clipPath id="eyeClipL"><circle cx="84" cy="114" r="13.6"/></clipPath>
+      <clipPath id="eyeClipR"><circle cx="124" cy="114" r="13.6"/></clipPath>
+
+      <!-- 卷毛螺旋：从中心向外绕三圈 -->
+      <g id="curlShape" stroke="#E6CFB9" stroke-width="2.4" fill="none" stroke-linecap="round">
+        <path d="M -1 0 A 3 3 0 0 1 5 0 A 5 5 0 0 0 -5 0 A 7 7 0 0 1 9 0"/>
+      </g>
+      <g id="curlGlow" stroke="#FFFFFF" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.9">
+        <path d="M -3 -3 A 4 4 0 0 1 3 -4"/>
+      </g>
+    </defs>
+
+    <!-- 地面阴影 -->
+    <ellipse id="groundShadow" cx="138" cy="283" rx="84" ry="9" fill="#7A4B33" opacity="0.17" filter="url(#blur3)"/>
+
+    <g id="petScene">
+    <g id="pet">
+      <!-- 尾巴（身体后面，从右侧露出） -->
+      <g id="tail">
+        <circle cx="218" cy="196" r="9.5" fill="url(#wool)"/>
+        <circle cx="227" cy="205" r="7" fill="url(#wool)"/>
+        <circle cx="215" cy="206" r="6" fill="url(#wool)"/>
+        <use href="#curlShape" transform="translate(219 201) scale(0.55)"/>
+      </g>
+
+      <!-- 后腿 -->
+      <g id="legsBack">
+        <g id="legBackL" class="leg">
+          <rect x="156" y="228" width="19" height="48" rx="9.5" fill="url(#leg)" stroke="#E7D4C1" stroke-width="1.6"/>
+          <rect x="156" y="263" width="19" height="14" rx="7" fill="#D2AE94"/>
+        </g>
+        <g id="legBackR" class="leg">
+          <rect x="184" y="230" width="18" height="46" rx="9" fill="url(#leg)" stroke="#E7D4C1" stroke-width="1.6"/>
+          <rect x="184" y="263" width="18" height="14" rx="7" fill="#D2AE94"/>
+        </g>
+      </g>
+
+      <!-- 身体：卷毛云 + 芒果 -->
+      <g id="body">
+        <g id="woolBody" filter="url(#soft)">
+          <path d="M 70 198
+                   C 60 186 62 172 72 164
+                   C 68 148 82 136 96 141
+                   C 100 126 118 124 127 136
+                   C 138 126 156 130 159 144
+                   C 174 138 190 146 191 160
+                   C 205 158 216 170 212 184
+                   C 222 192 220 208 208 214
+                   C 212 228 200 240 186 238
+                   C 180 250 162 254 150 246
+                   C 138 256 116 256 106 246
+                   C 90 254 72 244 70 228
+                   C 58 222 58 206 70 198 Z"
+                fill="url(#wool)" stroke="#E7D3BF" stroke-width="2"/>
+          <!-- 底部体积感 -->
+          <path d="M 74 214 C 86 242 130 252 164 246 C 190 241 206 228 212 212
+                   C 206 236 188 248 158 251 C 128 255 94 246 74 214 Z"
+                fill="#E9D5C1" opacity="0.5" filter="url(#blur5)"/>
+          <!-- 卷毛纹理 -->
+          <g opacity="0.72">
+            <use href="#curlShape" transform="translate(86 178) scale(0.68) rotate(-8)"/>
+            <use href="#curlShape" transform="translate(106 166) scale(0.55) rotate(12)"/>
+            <use href="#curlShape" transform="translate(130 172) scale(0.75) rotate(-4)"/>
+            <use href="#curlShape" transform="translate(154 182) scale(0.6) rotate(16)"/>
+            <use href="#curlShape" transform="translate(180 192) scale(0.7) rotate(-10)"/>
+            <use href="#curlShape" transform="translate(198 206) scale(0.5) rotate(6)"/>
+            <use href="#curlShape" transform="translate(78 200) scale(0.55) rotate(8)"/>
+            <use href="#curlShape" transform="translate(96 214) scale(0.78) rotate(-12)"/>
+            <use href="#curlShape" transform="translate(124 228) scale(0.55) rotate(6)"/>
+            <use href="#curlShape" transform="translate(152 222) scale(0.6) rotate(-6)"/>
+            <use href="#curlShape" transform="translate(176 218) scale(0.5) rotate(10)"/>
+            <use href="#curlShape" transform="translate(88 232) scale(0.5) rotate(0)"/>
+            <use href="#curlShape" transform="translate(138 202) scale(0.5) rotate(4)"/>
+          </g>
+          <g opacity="0.8">
+            <use href="#curlGlow" transform="translate(94 174) scale(0.8)"/>
+            <use href="#curlGlow" transform="translate(140 170) scale(0.9)"/>
+            <use href="#curlGlow" transform="translate(104 222) scale(0.8)"/>
+            <use href="#curlGlow" transform="translate(166 208) scale(0.8)"/>
+          </g>
+        </g>
+
+        <!-- 三个芒果躺在背上 -->
+        <g id="mangoes">
+          <g id="mangoA" transform="translate(158 164)">
+            <g transform="rotate(-18) scale(0.92)">
+              <path d="M 0 -21 C 8 -20 14 -13 14 -4 C 14 6 9 15 2 20 C -1 22 -4 21 -6 19 C -12 13 -15 5 -15 -3 C -15 -12 -8 -20 0 -21 Z"
+                    fill="url(#mango)" stroke="#E07A2C" stroke-width="1.4"/>
+              <path d="M -11 -2 C -9 7 -5 13 1 16 C -5 17 -11 10 -11 -2 Z" fill="#E06E28" opacity="0.4"/>
+              <path d="M -6 -9 C -4 0 -3 8 1 14" stroke="#E06E28" stroke-width="1.1" fill="none" opacity="0.3"/>
+              <ellipse cx="-5" cy="-8" rx="4" ry="8" transform="rotate(-22 -5 -8)" fill="#FFF6CE" opacity="0.6"/>
+              <path d="M 1 -20 C 4 -27 12 -28 16 -24 C 13 -17 6 -15 1 -20 Z" fill="#7FC77F" stroke="#4E9A55" stroke-width="1.2"/>
+              <path d="M 0 -20 L 2 -24" stroke="#8A5A3B" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="7" cy="9" r="3" fill="#FF9DB9" opacity="0.4"/>
+            </g>
+          </g>
+          <g id="mangoB" transform="translate(197 160)">
+            <g transform="rotate(20) scale(0.85)">
+              <path d="M 0 -21 C 8 -20 14 -13 14 -4 C 14 6 9 15 2 20 C -1 22 -4 21 -6 19 C -12 13 -15 5 -15 -3 C -15 -12 -8 -20 0 -21 Z"
+                    fill="url(#mango)" stroke="#E07A2C" stroke-width="1.4"/>
+              <path d="M -11 -2 C -9 7 -5 13 1 16 C -5 17 -11 10 -11 -2 Z" fill="#E06E28" opacity="0.4"/>
+              <path d="M -6 -9 C -4 0 -3 8 1 14" stroke="#E06E28" stroke-width="1.1" fill="none" opacity="0.3"/>
+              <ellipse cx="-5" cy="-8" rx="4" ry="8" transform="rotate(-22 -5 -8)" fill="#FFF6CE" opacity="0.6"/>
+              <path d="M 1 -20 C 4 -27 12 -28 16 -24 C 13 -17 6 -15 1 -20 Z" fill="#7FC77F" stroke="#4E9A55" stroke-width="1.2"/>
+              <path d="M 0 -20 L 2 -24" stroke="#8A5A3B" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="7" cy="9" r="3" fill="#FF9DB9" opacity="0.4"/>
+            </g>
+          </g>
+          <g id="mangoC" transform="translate(182 130)">
+            <g transform="rotate(-6) scale(0.95)">
+              <path d="M 0 -21 C 8 -20 14 -13 14 -4 C 14 6 9 15 2 20 C -1 22 -4 21 -6 19 C -12 13 -15 5 -15 -3 C -15 -12 -8 -20 0 -21 Z"
+                    fill="url(#mango)" stroke="#E07A2C" stroke-width="1.4"/>
+              <path d="M -11 -2 C -9 7 -5 13 1 16 C -5 17 -11 10 -11 -2 Z" fill="#E06E28" opacity="0.4"/>
+              <path d="M -6 -9 C -4 0 -3 8 1 14" stroke="#E06E28" stroke-width="1.1" fill="none" opacity="0.3"/>
+              <ellipse cx="-5" cy="-8" rx="4" ry="8" transform="rotate(-22 -5 -8)" fill="#FFF6CE" opacity="0.6"/>
+              <path d="M 1 -20 C 4 -27 12 -28 16 -24 C 13 -17 6 -15 1 -20 Z" fill="#7FC77F" stroke="#4E9A55" stroke-width="1.2"/>
+              <path d="M 0 -20 L 2 -24" stroke="#8A5A3B" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="7" cy="9" r="3" fill="#FF9DB9" opacity="0.4"/>
+            </g>
+          </g>
+        </g>
+
+        <!-- 芒果根部的羊毛，让它们像被毛托住 -->
+        <g id="tufts" fill="url(#wool)">
+          <circle cx="150" cy="178" r="13"/>
+          <circle cx="172" cy="182" r="15"/>
+          <circle cx="194" cy="180" r="14"/>
+          <circle cx="210" cy="188" r="11"/>
+        </g>
+      </g>
+
+      <!-- 前腿 -->
+      <g id="legsFront">
+        <g id="legFrontL" class="leg">
+          <rect x="86" y="226" width="20" height="52" rx="10" fill="url(#leg)" stroke="#E7D4C1" stroke-width="1.6"/>
+          <rect x="86" y="264" width="20" height="14" rx="7" fill="#D2AE94"/>
+        </g>
+        <g id="legFrontR" class="leg">
+          <rect x="113" y="230" width="18" height="48" rx="9" fill="url(#leg)" stroke="#E7D4C1" stroke-width="1.6"/>
+          <rect x="113" y="264" width="18" height="14" rx="7" fill="#D2AE94"/>
+        </g>
+      </g>
+
+      <!-- 头 -->
+      <g id="head">
+        <!-- 头顶羊毛云 -->
+        <g id="headWool" filter="url(#soft)">
+          <path d="M 50 120
+                   C 42 108 44 94 56 90
+                   C 50 78 60 66 74 68
+                   C 78 58 94 54 104 62
+                   C 112 52 130 56 134 68
+                   C 146 64 158 74 156 86
+                   C 166 92 168 106 158 114
+                   C 160 122 150 130 140 124
+                   C 132 132 116 130 108 122
+                   C 96 130 78 130 70 120
+                   C 60 128 52 126 50 120 Z"
+                fill="url(#woolHead)"/>
+          <circle cx="54" cy="108" r="10" fill="url(#woolHead)"/>
+          <circle cx="64" cy="88" r="9" fill="url(#woolHead)"/>
+          <circle cx="80" cy="74" r="9" fill="url(#woolHead)"/>
+          <circle cx="100" cy="70" r="9" fill="url(#woolHead)"/>
+          <circle cx="118" cy="74" r="9" fill="url(#woolHead)"/>
+          <circle cx="134" cy="82" r="9" fill="url(#woolHead)"/>
+          <circle cx="148" cy="96" r="9" fill="url(#woolHead)"/>
+          <circle cx="156" cy="112" r="10" fill="url(#woolHead)"/>
+          <use href="#curlShape" transform="translate(84 82) scale(0.6) rotate(-6)" opacity="0.7"/>
+          <use href="#curlShape" transform="translate(110 76) scale(0.55) rotate(14)" opacity="0.65"/>
+          <use href="#curlShape" transform="translate(136 88) scale(0.5) rotate(-10)" opacity="0.65"/>
+          <use href="#curlShape" transform="translate(60 102) scale(0.5) rotate(20)" opacity="0.6"/>
+        </g>
+
+        <!-- 脸颊羊毛（在耳朵后面） -->
+        <g id="cheekWool">
+          <circle cx="61" cy="134" r="11" fill="url(#woolHead)"/>
+          <circle cx="143" cy="134" r="11" fill="url(#woolHead)"/>
+          <circle cx="54" cy="122" r="8" fill="url(#woolHead)"/>
+          <circle cx="150" cy="122" r="8" fill="url(#woolHead)"/>
+          <use href="#curlShape" transform="translate(58 134) scale(0.45) rotate(10)"/>
+          <use href="#curlShape" transform="translate(146 134) scale(0.45) rotate(-10)"/>
+        </g>
+
+        <!-- 耳朵：垂在两侧 -->
+        <g id="earL" transform="rotate(-52 50 127)">
+          <ellipse cx="50" cy="127" rx="17" ry="10" fill="#F8BCCB" stroke="#E999B0" stroke-width="1.5"/>
+          <ellipse cx="53" cy="128" rx="9.5" ry="5.4" fill="#EE9EB4"/>
+        </g>
+        <g id="earR" transform="rotate(52 156 125)">
+          <ellipse cx="156" cy="125" rx="17" ry="10" fill="#F8BCCB" stroke="#E999B0" stroke-width="1.5"/>
+          <ellipse cx="153" cy="126" rx="9.5" ry="5.4" fill="#EE9EB4"/>
+        </g>
+
+        <!-- 脸：底色 + 饿/脏（紫）与想玩（红）的淡入层 -->
+        <use id="faceBase" href="#faceShape" fill="url(#face)" stroke="#F1AFC3" stroke-width="1.8"/>
+        <use id="facePurple" class="face-tint" href="#faceShape" fill="url(#facePurpleGrad)" style="opacity:0"/>
+        <use id="faceRed" class="face-tint" href="#faceShape" fill="url(#faceRedGrad)" style="opacity:0"/>
+
+        <!-- 额前碎毛 -->
+        <g id="fringe">
+          <path d="M 61 97
+                   C 60 82 74 74 86 78
+                   C 90 69 102 66 110 73
+                   C 118 65 132 69 134 79
+                   C 142 81 146 90 140 95
+                   C 133 100 123 98 116 95
+                   C 108 101 95 101 86 96
+                   C 78 100 66 100 61 97 Z"
+                fill="url(#woolHead)" stroke="#F3E3D3" stroke-width="0.8"/>
+          <circle cx="72" cy="88" r="6" fill="url(#woolHead)"/>
+          <circle cx="91" cy="84" r="6.5" fill="url(#woolHead)"/>
+          <circle cx="111" cy="84" r="6.5" fill="url(#woolHead)"/>
+          <circle cx="129" cy="89" r="6" fill="url(#woolHead)"/>
+          <use href="#curlShape" transform="translate(100 84) scale(0.5) rotate(-16)"/>
+        </g>
+
+        <!-- 腮红 -->
+        <g id="blushes" opacity="0.5">
+          <ellipse id="blushL" cx="70" cy="136" rx="9.5" ry="5.6" fill="#FF9DB9" filter="url(#blur3)"/>
+          <ellipse id="blushR" cx="134" cy="136" rx="9.5" ry="5.6" fill="#FF9DB9" filter="url(#blur3)"/>
+        </g>
+
+        <!-- 豆豆眼 -->
+        <g id="eyeL" class="eye" data-cx="84" data-cy="114">
+          <circle cx="84" cy="114" r="14" fill="#F6D9E3"/>
+          <circle cx="84" cy="114" r="13.2" fill="url(#iris)"/>
+          <circle cx="84" cy="114" r="13.2" fill="none" stroke="#4A2079" stroke-width="1.2" opacity="0.9"/>
+          <ellipse cx="78.5" cy="107.5" rx="4.6" ry="3.8" transform="rotate(-28 78.5 107.5)" fill="#FFFFFF" opacity="0.95"/>
+          <circle cx="89" cy="120" r="2.4" fill="#FFFFFF" opacity="0.65"/>
+          <path d="M 74 121 A 11 11 0 0 0 93 119" stroke="#C9A6F2" stroke-width="1.6" fill="none" opacity="0.55" stroke-linecap="round"/>
+          <g clip-path="url(#eyeClipL)">
+            <g class="lid">
+              <rect x="69" y="99" width="30" height="30" fill="#FFD2DF"/>
+              <path class="lash" d="M 70 128 C 77 133 91 133 98 128" stroke="#C97B93" stroke-width="2" fill="none" opacity="0"/>
+            </g>
+          </g>
+        </g>
+
+        <g id="eyeR" class="eye" data-cx="124" data-cy="114">
+          <circle cx="124" cy="114" r="14" fill="#F6D9E3"/>
+          <circle cx="124" cy="114" r="13.2" fill="url(#iris)"/>
+          <circle cx="124" cy="114" r="13.2" fill="none" stroke="#4A2079" stroke-width="1.2" opacity="0.9"/>
+          <ellipse cx="118.5" cy="107.5" rx="4.6" ry="3.8" transform="rotate(-28 118.5 107.5)" fill="#FFFFFF" opacity="0.95"/>
+          <circle cx="129" cy="120" r="2.4" fill="#FFFFFF" opacity="0.65"/>
+          <path d="M 114 121 A 11 11 0 0 0 133 119" stroke="#C9A6F2" stroke-width="1.6" fill="none" opacity="0.55" stroke-linecap="round"/>
+          <g clip-path="url(#eyeClipR)">
+            <g class="lid">
+              <rect x="109" y="99" width="30" height="30" fill="#FFD2DF"/>
+              <path class="lash" d="M 110 128 C 117 133 131 133 138 128" stroke="#C97B93" stroke-width="2" fill="none" opacity="0"/>
+            </g>
+          </g>
+        </g>
+
+        <!-- 鼻子和嘴 -->
+        <path d="M 96 132 C 99 129 105 129 108 132 C 107 137 105 139 102 139 C 99 139 97 137 96 132 Z" fill="#E58BA4"/>
+        <g id="mouthLine" fill="none" stroke="#C97B93" stroke-width="1.8" stroke-linecap="round">
+          <path d="M 94 145 C 97 150 100 150 102 146 C 104 150 107 150 110 145"/>
+        </g>
+        <g id="mouthOpen" opacity="0">
+          <ellipse cx="102" cy="148" rx="6.2" ry="7.4" fill="#A94A63"/>
+          <ellipse cx="102" cy="152" rx="4.2" ry="3.4" fill="#E8839C"/>
+        </g>
+
+        <!-- 迪斯科墨镜 -->
+        <g id="sunglasses" style="opacity:0">
+          <path d="M 63 113 C 63 104 70 100 84 101 C 98 102 102 108 102 115 C 102 123 95 129 84 129 C 72 129 63 123 63 113 Z"
+                fill="#251A30" stroke="#0F0915" stroke-width="2"/>
+          <path d="M 106 115 C 106 108 110 102 124 101 C 138 100 145 104 145 113 C 145 123 136 129 124 129 C 113 129 106 123 106 115 Z"
+                fill="#251A30" stroke="#0F0915" stroke-width="2"/>
+          <path d="M 102 109 C 104 107 106 107 108 109" fill="none" stroke="#0F0915" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M 63 109 L 54 107 M 145 109 L 154 107" fill="none" stroke="#0F0915" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M 71 107 C 77 104 84 104 89 107" fill="none" stroke="#A986C2" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+          <path d="M 113 107 C 119 104 126 104 131 107" fill="none" stroke="#A986C2" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+        </g>
+
+        <!-- 头顶迷红彩灯 -->
+        <g id="discoLights" style="opacity:0">
+          <ellipse class="disco-glow" cx="102" cy="52" rx="74" ry="36" fill="url(#discoGlowGrad)"/>
+          <path d="M 50 64 Q 102 28 154 64" fill="none" stroke="#6F3F5F" stroke-width="2" stroke-linecap="round"/>
+          <g class="disco-rays" stroke="#FF7AA2" stroke-width="1.4" stroke-linecap="round" opacity="0.55">
+            <path d="M 62 56 L 48 38"/>
+            <path d="M 82 46 L 76 28"/>
+            <path d="M 102 42 L 102 22"/>
+            <path d="M 122 46 L 128 28"/>
+            <path d="M 142 56 L 156 38"/>
+          </g>
+          <g class="disco-bulbs" filter="url(#neon)">
+            <circle class="disco-bulb" cx="62" cy="58" r="4.6" fill="#FF4D6D"/>
+            <circle class="disco-bulb" cx="82" cy="48" r="4.8" fill="#FF7AA2"/>
+            <circle class="disco-bulb" cx="102" cy="44" r="5" fill="#FFB347"/>
+            <circle class="disco-bulb" cx="122" cy="48" r="4.8" fill="#FF5C8A"/>
+            <circle class="disco-bulb" cx="142" cy="58" r="4.6" fill="#C77DFF"/>
+          </g>
+        </g>
+      </g>
+
+      <!-- 才艺表演的茶杯 -->
+      <g id="teaCup" style="opacity:0">
+        <g id="teaCupShake" transform="translate(105 205)">
+          <ellipse cx="0" cy="27" rx="25" ry="6" fill="#E5C6AB" opacity="0.85"/>
+          <path d="M -16 -14 L 16 -14 L 12 20 C 8 25 -8 25 -12 20 Z" fill="#FFF9F2" stroke="#C9A184" stroke-width="1.6"/>
+          <path d="M 16 -8 C 26 -8 26 10 11 10" fill="none" stroke="#C9A184" stroke-width="3"/>
+          <ellipse cx="0" cy="-13" rx="14" ry="4.5" fill="#B96B3F"/>
+          <path d="M -13 -16 C -10 -8 -7 5 -8 16" stroke="#FFFFFF" stroke-width="2" opacity="0.55" fill="none" stroke-linecap="round"/>
+          <path d="M -8 -25 C -13 -31 -3 -34 -7 -40" fill="none" stroke="#C9A184" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/>
+          <path d="M 5 -25 C 0 -31 10 -34 6 -40" fill="none" stroke="#C9A184" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/>
+        </g>
+      </g>
+
+      <!-- 脏脏的污渍（平时透明） -->
+      <g id="dirt" style="opacity:0">
+        <g filter="url(#blur3)">
+          <ellipse cx="80" cy="142" rx="12" ry="6.5" fill="#A98263" opacity="0.4" transform="rotate(-16 80 142)"/>
+          <ellipse cx="132" cy="101" rx="11" ry="6" fill="#A98263" opacity="0.36" transform="rotate(22 132 101)"/>
+          <ellipse cx="111" cy="157" rx="9" ry="4.5" fill="#8E9A6B" opacity="0.32" transform="rotate(-8 111 157)"/>
+          <ellipse cx="154" cy="121" rx="9" ry="5.5" fill="#A98263" opacity="0.34" transform="rotate(30 154 121)"/>
+          <ellipse cx="86" cy="192" rx="18" ry="10" fill="#A98263" opacity="0.42" transform="rotate(-18 86 192)"/>
+          <ellipse cx="122" cy="208" rx="15" ry="9" fill="#8E9A6B" opacity="0.34" transform="rotate(14 122 208)"/>
+          <ellipse cx="160" cy="214" rx="17" ry="9" fill="#A98263" opacity="0.4" transform="rotate(-10 160 214)"/>
+          <ellipse cx="196" cy="190" rx="13" ry="8" fill="#A98263" opacity="0.38" transform="rotate(20 196 190)"/>
+          <ellipse cx="104" cy="238" rx="13" ry="7" fill="#8E9A6B" opacity="0.34" transform="rotate(-6 104 238)"/>
+          <ellipse cx="96" cy="252" rx="8" ry="5" fill="#A98263" opacity="0.34"/>
+          <ellipse cx="70" cy="177" rx="10" ry="6" fill="#A98263" opacity="0.32" transform="rotate(28 70 177)"/>
+          <ellipse cx="186" cy="220" rx="10" ry="6" fill="#8E9A6B" opacity="0.3" transform="rotate(-16 186 220)"/>
+          <ellipse cx="144" cy="236" rx="11" ry="6" fill="#A98263" opacity="0.3" transform="rotate(8 144 236)"/>
+        </g>
+        <g fill="none" stroke="#A98263" stroke-linecap="round" opacity="0.28">
+          <path d="M 92 198 C 97 207 95 214 90 219" stroke-width="2.6"/>
+          <path d="M 158 208 C 162 216 160 222 156 226" stroke-width="2.2"/>
+          <path d="M 128 246 C 130 251 128 254 125 256" stroke-width="2.2"/>
+        </g>
+        <g fill="#7E624C" opacity="0.32">
+          <circle cx="88" cy="188" r="1.2"/>
+          <circle cx="128" cy="204" r="1.1"/>
+          <circle cx="164" cy="210" r="1.2"/>
+          <circle cx="194" cy="184" r="1"/>
+          <circle cx="98" cy="246" r="1.1"/>
+        </g>
+      </g>
+    </g>
+    </g>
+    <g id="cloneLayer"></g>
+  </svg>
+
+  <div id="items" aria-hidden="true"></div>
+
+  <div id="statusBar" role="status" aria-label="绵绵的状态">
+    <div class="meter hunger" title="饱食度：每 10 分钟会饿，点一下喂饱">
+      <span class="ico" id="hungerIcon">饱</span>
+      <span class="track"><span class="fill" id="hungerFill"></span></span>
+    </div>
+    <div class="meter clean" title="清洁度：每 30 分钟会脏，连续点 4 下擦干净">
+      <span class="ico" id="cleanIcon">净</span>
+      <span class="track">
+        <span class="fill" id="cleanFill"></span>
+        <span class="pips" id="cleanPips"><i></i><i></i><i></i><i></i></span>
+      </span>
+    </div>
+  </div>
+
+  <div id="bubble" class="bubble" aria-hidden="true"><span id="bubbleText">咩～</span></div>
+  <div id="bubbleClone" class="bubble clone-bubble" aria-hidden="true"><span id="bubbleCloneText">你好我是绵绵羊</span></div>
+  <div id="hearts" aria-hidden="true"></div>
+  <button id="soundHint" type="button" title="点一下开启声音">🔈 点我开声音</button>
+</div>
+<script src="needs.js"></script>
+<script src="audio.js"></script>
+<script src="pet.js"></script>
+<script src="sync.js"></script>
+</body>
+</html>

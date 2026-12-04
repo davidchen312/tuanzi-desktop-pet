@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>needs-check</title></head>
+<body>
+<pre id="out">pending</pre>
+<script src="../web/needs.js"></script>
+<script>
+(function () {
+  var Needs = window.SheepNeeds.Needs;
+  var results = [];
+  var failures = 0;
+
+  function check(name, cond, detail) {
+    results.push({ name: name, ok: !!cond, detail: detail == null ? null : detail });
+    if (!cond) failures++;
+  }
+  function near(a, b) { return Math.abs(a - b) < 1e-6; }
+  function make() { return new Needs({ now: 0 }); }
+
+  try {
+    /* 1. 初始状态 */
+    var n = make();
+    var r = n.update(0);
+    check('初始饱食 100%', near(r.hunger, 1));
+    check('初始清洁 100%', near(r.clean, 1));
+    check('初始不饿不脏', !r.hungry && !r.dirty);
+
+    /* 2. 10 分钟饿 */
+    r = n.update(599999);
+    check('10 分钟前不饿', !n.hungry);
+    r = n.update(600000);
+    check('第 10 分钟饿', r.hungryStarted && n.hungry, { hs: r.hungryStarted, nh: n.hungry, h: r.hunger });
+    var fed = n.click(600000);
+    check('饿的时候点一下 = 喂', fed.action === 'fed');
+    check('喂完不饿', !n.hungry && near(n.hungerFraction(600000), 1));
+    r = n.update(1200000);
+    check('再等 10 分钟又饿', r.hungryStarted && n.hungry, { hs: r.hungryStarted, nh: n.hungry, h: r.hunger });
+
+    /* 3. 30 分钟脏 + 连点 4 下 */
+    var d = new Needs({ now: 0, hungerMs: 24 * 60 * 60 * 1000 });
+    r = d.update(1799999);
+    check('30 分钟前不脏', !d.dirty);
+    r = d.update(1800000);
+    check('第 30 分钟变脏', r.dirtyStarted && d.dirty);
+
+    var c1 = d.click(1800000);
+    var c2 = d.click(1800600);
+    var c3 = d.click(1801200);
+    check('第 1 下', c1.action === 'cleaning' && c1.clicks === 1, c1);
+    check('第 2 下', c2.action === 'cleaning' && c2.clicks === 2);
+    check('第 3 下', c3.action === 'cleaning' && c3.clicks === 3 && c3.remaining === 1);
+    var c4 = d.click(1801800);
+    check('第 4 下变干净', c4.action === 'cleaned');
+    check('干净后状态', !d.dirty && near(d.cleanFraction(1801800), 1));
+
+    /* 4. 中断后重新数 4 下 */
+    var e = new Needs({ now: 0, hungerMs: 24 * 60 * 60 * 1000 });
+    e.update(1800000);
+    e.click(1800000);
+    e.click(1800500);
+    e.click(1801000);
+    var reset = e.click(1805000); // 间隔 4 秒 > 2.2 秒，重新计数
+    check('停太久后重新计数', reset.action === 'cleaning' && reset.clicks === 1);
+
+    /* 5. 每 5 分钟想玩 */
+    var p = make();
+    r = p.update(299999);
+    check('5 分钟前不催', !r.playDue);
+    r = p.update(300000);
+    check('第 5 分钟想玩', r.playDue);
+    r = p.update(300001);
+    check('同一次请求不重复', !r.playDue);
+    r = p.update(600000);
+    check('第 10 分钟再想玩', r.playDue);
+
+    /* 6. 进度条线性 */
+    var bar = make();
+    var half = bar.update(300000);
+    check('10 分钟过半时饱食 50%', near(half.hunger, 0.5));
+    var cleanHalf = bar.update(900000);
+    check('30 分钟过半时清洁 50%', near(cleanHalf.clean, 0.5));
+
+  } catch (err) {
+    check('无异常', false, String(err));
+  }
+
+  var out = { ok: failures === 0, failures: failures, checks: results };
+  document.getElementById('out').textContent = JSON.stringify(out);
+  document.title = out.ok ? 'NEEDS-OK' : 'NEEDS-FAIL';
+})();
+</script>
+</body>
+</html>

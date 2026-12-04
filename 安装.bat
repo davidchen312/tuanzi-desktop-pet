@@ -35,6 +35,12 @@ echo  正在复制文件...
 copy /y "%~dp0团子桌宠.exe" "%DEST%\团子桌宠.exe" >nul
 rd /s /q "%DEST%\_internal" >nul 2>nul
 xcopy /e /i /y /q "%~dp0_internal" "%DEST%\_internal" >nul
+if exist "%~dp0小绿.exe" copy /y "%~dp0小绿.exe" "%DEST%\小绿.exe" >nul
+if exist "%~dp0大虎.exe" copy /y "%~dp0大虎.exe" "%DEST%\大虎.exe" >nul
+if exist "%~dp0伙伴_internal" (
+    rd /s /q "%DEST%\伙伴_internal" >nul 2>nul
+    xcopy /e /i /y /q "%~dp0伙伴_internal" "%DEST%\伙伴_internal" >nul
+)
 if not exist "%DEST%\团子桌宠.exe" (
     echo  [x] 复制失败，请检查磁盘权限。
     echo.

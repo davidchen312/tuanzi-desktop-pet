@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
+</style></head><body>
+<svg viewBox="0 0 1024 1024" width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFF7FB"/><stop offset="1" stop-color="#EADCFF"/>
+    </linearGradient>
+    <radialGradient id="wool" gradientUnits="userSpaceOnUse" cx="420" cy="330" r="520">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.65" stop-color="#FFFAF3"/><stop offset="1" stop-color="#F0DFCC"/>
+    </radialGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#FFEFF3"/><stop offset="0.6" stop-color="#FFDCE6"/><stop offset="1" stop-color="#FFC4D4"/>
+    </linearGradient>
+    <radialGradient id="iris" cx="0.34" cy="0.28" r="0.95">
+      <stop offset="0" stop-color="#B78FF2"/><stop offset="0.4" stop-color="#8A5AD2"/><stop offset="0.8" stop-color="#6734AE"/><stop offset="1" stop-color="#4A2079"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#8A5A3B" flood-opacity="0.18"/></filter>
+    <filter id="blur"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="210" fill="url(#bg)"/>
+  <g filter="url(#soft)">
+    <circle cx="512" cy="470" r="330" fill="url(#wool)"/>
+    <circle cx="250" cy="500" r="150" fill="url(#wool)"/>
+    <circle cx="774" cy="500" r="150" fill="url(#wool)"/>
+    <circle cx="512" cy="190" r="150" fill="url(#wool)"/>
+    <circle cx="330" cy="260" r="120" fill="url(#wool)"/>
+    <circle cx="694" cy="260" r="120" fill="url(#wool)"/>
+  </g>
+  <!-- ears -->
+  <g transform="rotate(-40 300 640)">
+    <ellipse cx="300" cy="640" rx="118" ry="66" fill="#F8BCCB" stroke="#E999B0" stroke-width="10"/>
+    <ellipse cx="325" cy="648" rx="64" ry="34" fill="#EE9EB4"/>
+  </g>
+  <g transform="rotate(40 724 640)">
+    <ellipse cx="724" cy="640" rx="118" ry="66" fill="#F8BCCB" stroke="#E999B0" stroke-width="10"/>
+    <ellipse cx="700" cy="648" rx="64" ry="34" fill="#EE9EB4"/>
+  </g>
+  <!-- face -->
+  <ellipse cx="512" cy="610" rx="244" ry="262" fill="url(#face)" stroke="#F1AFC3" stroke-width="10"/>
+  <!-- fringe -->
+  <path d="M 282 470 C 282 352 372 300 448 326 C 476 280 552 268 592 312 C 650 280 730 316 726 380 C 764 400 770 466 726 492 C 700 508 654 500 630 480 C 600 520 532 524 494 494 C 458 522 390 518 362 492 C 328 512 296 500 282 470 Z" fill="url(#wool)" stroke="#F2E1D0" stroke-width="6"/>
+  <!-- blush -->
+  <ellipse cx="330" cy="680" rx="62" ry="36" fill="#FF9DB9" opacity="0.45" filter="url(#blur)"/>
+  <ellipse cx="694" cy="680" rx="62" ry="36" fill="#FF9DB9" opacity="0.45" filter="url(#blur)"/>
+  <!-- eyes -->
+  <g>
+    <circle cx="414" cy="592" r="80" fill="#F6D9E3"/>
+    <circle cx="414" cy="592" r="75" fill="url(#iris)"/>
+    <circle cx="414" cy="592" r="75" fill="none" stroke="#4A2079" stroke-width="7"/>
+    <ellipse cx="385" cy="556" rx="26" ry="21" transform="rotate(-28 385 556)" fill="#FFFFFF" opacity="0.96"/>
+    <circle cx="446" cy="628" r="13" fill="#FFFFFF" opacity="0.7"/>
+  </g>
+  <g>
+    <circle cx="610" cy="592" r="80" fill="#F6D9E3"/>
+    <circle cx="610" cy="592" r="75" fill="url(#iris)"/>
+    <circle cx="610" cy="592" r="75" fill="none" stroke="#4A2079" stroke-width="7"/>
+    <ellipse cx="581" cy="556" rx="26" ry="21" transform="rotate(-28 581 556)" fill="#FFFFFF" opacity="0.96"/>
+    <circle cx="642" cy="628" r="13" fill="#FFFFFF" opacity="0.7"/>
+  </g>
+  <!-- nose + mouth -->
+  <path d="M 472 700 C 492 682 532 682 552 700 C 546 726 532 740 512 740 C 492 740 478 726 472 700 Z" fill="#E58BA4"/>
+  <path d="M 462 770 C 482 800 502 802 512 786 C 522 802 542 800 562 770" fill="none" stroke="#C97B93" stroke-width="12" stroke-linecap="round"/>
+
+</svg>
+</body></html>

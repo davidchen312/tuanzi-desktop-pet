@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>integration-check</title>
+<style>iframe{border:0;width:260px;height:300px}</style>
+</head>
+<body>
+<iframe id="pet" src="../web/index.html?bg=0&play=0&sleep=0"></iframe>
+<pre id="out">pending</pre>
+<script>
+(async function () {
+  var frame = document.getElementById('pet');
+  var results = [];
+  var failures = 0;
+  function check(name, cond, detail) {
+    results.push({ name: name, ok: !!cond, detail: detail == null ? null : detail });
+    if (!cond) failures++;
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function waitFor(fn, timeout) {
+    var end = performance.now() + timeout;
+    while (performance.now() < end) {
+      if (fn()) return true;
+      await wait(50);
+    }
+    return false;
+  }
+
+  try {
+    await new Promise(function (r) { frame.addEventListener('load', r, { once: true }); });
+    var ready = await waitFor(function () { return frame.contentWindow && frame.contentWindow.__sheep; }, 5000);
+    if (!ready) throw new Error('桌宠页面未就绪');
+
+    var w = frame.contentWindow;
+    var doc = frame.contentDocument;
+    var S = function () { return w.__sheep.ready(); };
+    var paint = function () {
+      w.__sheep.render(w.performance.now() - w.__sheep.state.loadAt);
+    };
+    function pointerAt(target, type, x, y) {
+      var ev = new w.PointerEvent(type, {
+        bubbles: true, cancelable: true, clientX: x, clientY: y,
+        pointerId: 1, pointerType: 'mouse', isPrimary: true
+      });
+      target.dispatchEvent(ev);
+    }
+    function openGiftBox(gift) {
+      var r = gift.getBoundingClientRect();
+      pointerAt(gift, 'pointerdown', r.left + r.width / 2, r.top + r.height / 2);
+      pointerAt(w, 'pointerup', r.left + r.width / 2, r.top + r.height / 2);
+    }
+
+    /* 饿了 → 点一下喂饱 */
+    var alertsBeforeHungry = S().alerts;
+    w.__sheep.makeHungry();
+    await wait(120);
+    paint();
+    check('饿了', S().needs.hungry);
+    check('饿了脸变紫', doc.body.classList.contains('face-purple') && parseFloat(doc.getElementById('facePurple').style.opacity) > 0.5);
+    check('饿了会滴滴滴', S().alerts > alertsBeforeHungry);
+    w.__sheep.pat();
+    await wait(120);
+    paint();
+    check('点一下喂饱', !S().needs.hungry);
+    check('饱食条回满', parseFloat(doc.getElementById('hungerFill').style.width) > 99, doc.getElementById('hungerFill').style.width);
+    check('喂饱后恢复粉脸', parseFloat(doc.getElementById('facePurple').style.opacity) === 0);
+    check('喂食后开心跳舞', S().dancing);
+
+    var feedGift = doc.querySelector('.item.gift:not(.gone):not(.open)');
+    check('喂食掉礼物盒', !!feedGift);
+    check('礼物盒颜色是紫/棕/金', feedGift && /gift-(purple|brown|gold)/.test(feedGift.className));
+    var toysBefore = doc.querySelectorAll('.toy').length;
+    if (feedGift) openGiftBox(feedGift);
+    await wait(420);
+    paint();
+    check('喂食礼物盒开出 1 个玩具', doc.querySelectorAll('.toy').length === toysBefore + 1);
+    check('打开的礼物盒消失', !doc.querySelector('.item.gift:not(.gone):not(.open)'));
+
+    /* 脏了 → 连续点 4 下干净 */
+    var alertsBeforeDirty = S().alerts;
+    w.__sheep.makeDirty();
+    await wait(120);
+    paint();
+    check('脏了', S().needs.dirty);
+    check('脏了脸变紫', doc.body.classList.contains('face-purple'));
+    check('脏 class', doc.body.classList.contains('needs-dirty'));
+    check('脏了会滴滴滴', S().alerts > alertsBeforeDirty);
+    for (var i = 0; i < 4; i++) {
+      w.__sheep.pat();
+      await wait(140);
+    }
+    await wait(120);
+    check('连续 4 下干净', !S().needs.dirty);
+
+    var bathGift = doc.querySelector('.item.gift:not(.gone):not(.open)');
+    check('洗澡掉礼物盒', !!bathGift);
+    toysBefore = doc.querySelectorAll('.toy').length;
+    if (bathGift) openGiftBox(bathGift);
+    await wait(420);
+    paint();
+    check('洗澡礼物盒开出 1 个玩具', doc.querySelectorAll('.toy').length === toysBefore + 1);
+
+    /* 擦到一半：进度点 */
+    w.__sheep.makeDirty();
+    await wait(120);
+    w.__sheep.pat();
+    await wait(120);
+    w.__sheep.pat();
+    await wait(120);
+    check('擦 2 下', S().needs.cleanClicks === 2);
+    check('2 个进度点', doc.querySelectorAll('#cleanPips i.on').length === 2);
+
+    /* 想玩：气泡 + 红脸（红优先于紫） */
+    var alertsBeforePlay = S().alerts;
+    w.__sheep.requestPlay();
+    paint();
+    await wait(120);
+    paint();
+    var bubble = doc.getElementById('bubble');
+    check('想玩气泡', doc.getElementById('bubbleText').textContent === '能陪我玩吗？' && bubble.classList.contains('show'), { text: doc.getElementById('bubbleText').textContent, shown: bubble.classList.contains('show') });
+    check('想玩脸变红', doc.body.classList.contains('face-red') && parseFloat(doc.getElementById('faceRed').style.opacity) > 0.5);
+    check('红脸优先于紫脸', parseFloat(doc.getElementById('facePurple').style.opacity) === 0);
+    check('想玩会滴滴滴', S().alerts > alertsBeforePlay);
+
+
+    /* 拖食物到脸上 → 饱食 100 */
+    w.__sheep.resetNeeds();
+    paint();
+    w.__sheep.makeHungry();
+    await wait(160);
+    paint();
+    check('饿时出现食物', doc.querySelectorAll('.item.food:not(.gone)').length >= 2);
+    var food = doc.querySelector('.item.food');
+    var foodRect = food.getBoundingClientRect();
+    var faceRect = doc.getElementById('faceBase').getBoundingClientRect();
+    pointerAt(food, 'pointerdown', foodRect.left + foodRect.width / 2, foodRect.top + foodRect.height / 2);
+    pointerAt(w, 'pointermove', faceRect.left + faceRect.width / 2, faceRect.top + faceRect.height / 2);
+    pointerAt(w, 'pointerup', faceRect.left + faceRect.width / 2, faceRect.top + faceRect.height / 2);
+    await wait(400);
+    paint();
+    check('拖食物到脸上吃饱', !S().needs.hungry);
+    check('食物消失', doc.querySelectorAll('.item.food:not(.gone)').length === 0);
+
+    /* 用肥皂在身上擦 4 下 → 清洁 100 */
+    w.__sheep.resetNeeds();
+    paint();
+    w.__sheep.makeDirty();
+    await wait(160);
+    paint();
+    var soap = doc.querySelector('.item.soap');
+    check('脏时出现肥皂', !!soap);
+    var soapRect = soap.getBoundingClientRect();
+    var face2 = doc.getElementById('faceBase').getBoundingClientRect();
+    var body2 = doc.getElementById('body').getBoundingClientRect();
+    var pa = { x: face2.left + face2.width / 2, y: face2.top + face2.height / 2 };
+    var pb = { x: body2.left + body2.width / 2, y: body2.top + body2.height / 2 };
+    pointerAt(soap, 'pointerdown', soapRect.left + soapRect.width / 2, soapRect.top + soapRect.height / 2);
+    pointerAt(w, 'pointermove', pa.x, pa.y);
+    pointerAt(w, 'pointermove', pb.x, pb.y);
+    pointerAt(w, 'pointermove', pa.x, pa.y);
+    pointerAt(w, 'pointermove', pb.x, pb.y);
+    pointerAt(w, 'pointerup', pb.x, pb.y);
+    await wait(200);
+    paint();
+    check('肥皂擦干净', !S().needs.dirty);
+    check('肥皂消失', !doc.querySelector('.item.soap:not(.gone)'));
+
+    /* 迪斯科：右键菜单触发（这里直接调用宿主事件），持续 10 秒 */
+    w.sheepHost.event('disco');
+    await wait(150);
+    paint();
+    check('迪斯科开始', S().discoing);
+    check('墨镜戴上', parseFloat(doc.getElementById('sunglasses').style.opacity) > 0.5);
+    check('头顶彩灯亮起', parseFloat(doc.getElementById('discoLights').style.opacity) > 0.5);
+    await wait(10250);
+    paint();
+    check('迪斯科 10 秒后结束', !S().discoing);
+    check('墨镜收起', parseFloat(doc.getElementById('sunglasses').style.opacity) === 0);
+    check('彩灯熄灭', parseFloat(doc.getElementById('discoLights').style.opacity) === 0);
+
+    /* 芒果：右键菜单触发，背上少一个，递到面前；点「收下」后回来 */
+    w.sheepHost.event('giveMango');
+    await wait(160);
+    paint();
+    check('递来一个芒果', !!doc.querySelector('.mango-offer'));
+    check('背上少一个芒果', doc.getElementById('mangoB').style.opacity === '0');
+    check('芒果气泡', doc.getElementById('bubbleText').textContent === '给你一个芒果～');
+    var mango = doc.querySelector('.mango-offer');
+    var mr = mango.getBoundingClientRect();
+    pointerAt(mango, 'pointerdown', mr.left + mr.width / 2, mr.top + mr.height / 2);
+    await wait(150);
+    paint();
+    check('点一下收下芒果', S().mangoOffer === false);
+    check('背上芒果回来了', doc.getElementById('mangoB').style.opacity === '1');
+    check('收下后的气泡', doc.getElementById('bubbleText').textContent === '收下啦，谢谢绵绵！');
+    await wait(700);
+    check('收下的芒果已收起', !doc.querySelector('.mango-offer'));
+
+    /* 点击本体：出现一模一样的分身，打招呼后拥抱，10 秒后消失 */
+    w.__sheep.pat();
+    await wait(220);
+    paint();
+    check('点击出现分身', S().cloneScene);
+    check('分身图层已生成', doc.getElementById('cloneLayer').children.length === 1);
+    check('分身气泡', doc.getElementById('bubbleCloneText').textContent === '你好我是绵绵羊' && doc.getElementById('bubbleClone').classList.contains('show'));
+    check('本体先打招呼', doc.getElementById('bubbleText').textContent === '你好呀～');
+    await wait(10250);
+    paint();
+    check('十秒后分身消失', !S().cloneScene && doc.getElementById('cloneLayer').children.length === 0);
+
+    /* 串门：朋友家的状态推过来，家里的小羊和客人在窗口里见面 */
+    w.sheepHost.event('visitHost', {
+      name: '朋友的绵绵',
+      state: { hunger: 0.4, clean: 0.8, hungry: true, dirty: false, playRemaining: 0, message: null }
+    });
+    await wait(220);
+    paint();
+    check('串门开始', S().visitActive);
+    check('客人图层已生成', doc.getElementById('cloneLayer').children.length === 1);
+    check('客人饿了脸变紫', parseFloat(doc.querySelector('#cloneLayer #facePurple').style.opacity) > 0.5);
+    check('主人欢迎气泡', doc.getElementById('bubbleText').textContent === '欢迎来串门～');
+    check('客人打招呼', doc.getElementById('bubbleCloneText').textContent === '我来串门啦～');
+    w.sheepHost.event('visitEnd');
+    await wait(160);
+    paint();
+    check('结束串门客人离开', !S().visitActive && doc.getElementById('cloneLayer').children.length === 0);
+
+    /* 作息：睡觉时闭眼、暂停需求；起床恢复 */
+    w.sheepHost.event('sleepNow');
+    await wait(2400);
+    paint();
+    check('睡觉状态', S().sleeping && doc.body.classList.contains('sleeping'));
+    check('睡觉闭眼', (doc.querySelector('#eyeL .lid').getAttribute('transform') || '') === 'translate(0 0)');
+    check('Zzz 气泡', doc.getElementById('bubbleText').textContent === 'Zzz…');
+    var sleepHunger = S().needs.hunger;
+    await wait(1200);
+    paint();
+    check('睡觉时需求暂停', Math.abs(S().needs.hunger - sleepHunger) < 0.001);
+    w.sheepHost.event('wakeNow');
+    await wait(160);
+    paint();
+    check('起床后恢复', !S().sleeping && !doc.body.classList.contains('sleeping'));
+
+    /* 才艺表演：抱头 → 站起 → 扭屁股 → 跳 → 摇茶 → 音乐 */
+    w.sheepHost.event('talentShow');
+    await wait(220);
+    paint();
+    check('才艺表演开始', S().talentActive);
+    check('开场气泡', doc.getElementById('bubbleText').textContent === '看我的才艺！');
+    await wait(8000);
+    paint();
+    check('茶杯出现', parseFloat(doc.getElementById('teaCup').style.opacity) > 0.5);
+    await wait(4300);
+    paint();
+    check('才艺表演结束', !S().talentActive);
+
+  } catch (err) {
+    check('无异常', false, String(err));
+  }
+
+  var out = { ok: failures === 0, failures: failures, checks: results };
+  document.getElementById('out').textContent = JSON.stringify(out);
+  document.title = out.ok ? 'INTEGRATION-OK' : 'INTEGRATION-FAIL';
+})();
+</script>
+</body>
+</html>
