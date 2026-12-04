@@ -1,64 +1,68 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.6
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.1
 =============================================================
-  玩法
+  玩法（v1.7.1 = v1.4 稳定桌面玩法 + v1.6.4 AI / 礼物 / 串门 + 新毛色）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
-    · 按住拖动    → 把它挪到桌面任意位置
-    · 右键        → 菜单：喂食 / 逗一逗 / 摸一摸 / 聊天（AI）/
-                    心理辅导 / 学习 / 社交 / 搜索模式 / 番茄钟 /
-                     心情日记 / 心情报告 / 学习笔记 / 社交笔记 /
-                     小账本 / 关于团子 / 提示音 / 置顶 / 重置 / 退出
+    · 按住 0.5 秒 → 摸摸团子：冒爱心、呼噜气泡、心情变好
+    · 按住拖动    → 把它挪到桌面任意位置（支持多显示器）
+    · 右键 / 菜单栏猫爪 → 喂食 / 逗一逗 / 摸摸 / 聊天（AI）/
+                          心理辅导 / 心情日记 / 画礼物 / 礼物舱 /
+                          串门 / 夜间打盹 / 换皮肤 / 改名 / 签到 /
+                          专注 / 喝水提醒 / 设置 / 隐藏 / 召回 / 退出
     · 饱食度随时间下降；低于 50 时整只猫变红，并周期性发出
       macOS 系统提示音；喂食后恢复正常
+    · 夜间 23:00–08:00 自动打盹：不叫饿、慢呼吸、头顶冒 Zzz
     · 心情系统：根据饱食度与互动频率，团子会切换 开心 / 平静 /
-      委屈 / 饿慌 四种心情，染上不同色调、偶尔冒出心情气泡
+      委屈 / 饿慌 / 困困，染上不同色调、偶尔冒出心情气泡
+    · 陪伴档案：记录相遇天数、喂食/抚摸/逗玩次数、连续陪伴天数
+    · 每日签到领小鱼干，可以把小鱼干当零食喂给团子
+    · 专注番茄钟：15/25/45 分钟，专注时不叫饿，完成后奖励小鱼干
+    · 喝水提醒：白天间隔一段时间提醒喝水，也可以自己记一杯
+    · 换皮肤 / 改名：十四种毛色随时换，叫什么都由你决定
+    · 设置窗口：名字、皮肤、作息、喝水、AI、串门、散步和省电都能调
+    · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
+    · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
+    · AI 聊天：接 DeepSeek API，团子按角色人设回复，头顶冒回复气泡
+    · 心理辅导：切换成共情倾听者，每轮倾诉自动记进本地心情日记
+    · 礼物：给团子画一张画，本地识别形状并收进礼物舱
+    · 串门：局域网自动发现邻居；也能用暗号跨城市拜访好友
     · 随机小动作：静置时会自顾自眨眼、伸懒腰、左右张望
-    · 换皮肤（v1.7.6）：右键「皮肤」选色，色调渲染换肤（浓很多）
-    · 摸一摸（v1.2）：眯眼、冒爱心、打呼噜；悬停久了也会轻轻冒爱心
-    · 猛拽惊吓（v1.2）：拖得太快会吓一跳，冒「！！」+ 发抖 + 惊吓音
-    · 连击彩蛋（v1.2）：1.1 秒内连点越弹越高，10 连击星星庆祝
-    · AI 聊天（v1.4）：右键「和团子聊天（AI）」，接 DeepSeek API，
-      团子按角色人设回复，头顶冒回复气泡；网络错误自动重试
-    · 心理辅导（v1.7.4）：五步结构化陪伴 + 九种小练习 + 情绪打分
-      与「本周心情报告」+ 危机安全网（12356）
-    · 学习模式（v1.7.4）：讲概念 / 讲题 / 出题批改 / 学习计划；
-      学习番茄钟（25+5 分钟）；问答自动存入「我的学习笔记」
-    · 社交模式（v1.7.5）：教主人和同学/人相处、看懂复杂人性；
-      五字心法「不着急 · 不害怕 · 大胆 · 心细 · 脸皮厚」+ 社交小练习
-    · 联网搜索（v1.7.1）：搜索模式下气泡变淡蓝，API 声明联网工具
-    · 饱食度和位置自动存档，关掉再开会接着"饿"
+    · 饱食度、心情、统计、位置、AI 模式、串门设置自动存档
 
   运行（源码）
     pip install pillow PyQt6
-    python3 pet_mac.py             正常启动
-    python3 pet_mac.py --reset     重置饱食度
-    python3 pet_mac.py --quiet     本次启动静音
-    python3 pet_mac.py --selftest  渲染自检（不弹窗，输出测试图）
+    pip install paho-mqtt            # 可选：跨城市串门（暗号房间）
+    python3 pet_mac.py              正常启动
+    python3 pet_mac.py --reset      重置饱食度（保留陪伴档案）
+    python3 pet_mac.py --quiet      本次启动静音
+    python3 pet_mac.py --selftest   渲染自检（不弹窗，输出测试图）
+    python3 pet_mac.py --uitest     界面自检（自动截图后退出）
 
   打包成 .app（带签名）
     见 build_mac.sh —— 自动完成 PyInstaller 打包 + codesign 签名
+    pet_gift.py / pet_net.py 会一起打进 .app，用户无需另装依赖
 =============================================================
 """
 
 from __future__ import annotations
 
 import base64
+import datetime
 import io
 import json
 import math
 import os
 import random
-import re
 import sys
 import threading
 import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
-import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
+import pet_gift            # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
+import pet_net             # v1.5/1.6：串门（局域网发现 + 暗号房间）
 
 # =============================================================
 #  可调参数
@@ -67,13 +71,20 @@ CFG = {
     "sprite_h": 178,          # 猫的高度（逻辑像素），想变大就调它
     "jump_height": 56,        # 点击弹跳高度
     "start_satiety": 82,      # 首次运行的饱食度
-    "decay_seconds": 15.0,    # 每 15 秒掉 1 点饱食度
+    "decay_seconds": 120.0,   # 每 120 秒掉 1 点饱食度（比 v1.1 温和很多）
     "feed_value": 25,         # 每次喂食 +25
     "hungry_threshold": 50,   # 低于 50 变红 + 提示音
-    "beep_interval": 5.0,     # 饿的时候每 5 秒叫一声
+    "beep_interval": 60.0,    # 饿的时候每 60 秒叫一声
     "sound_on_feed": True,    # 喂食音效
     "fps": 30,
     "always_on_top": True,
+    # —— 离线/夜间 ——
+    "offline_rate": 0.5,      # 关掉或隐藏期间，饿得慢一半
+    "offline_max_loss": 60.0, # 一次离线最多掉 60 点，别回来就饿扁
+    "night_mode": True,       # 默认开启夜间打盹
+    "night_start": "23:00",
+    "night_end": "08:00",
+    "night_idle_seconds": 45.0,  # 夜里安静这么久就打盹
     # —— 心情系统 ——
     "mood_happy_satiety": 75, # 饱食度高于此 + 刚互动过 → 开心
     "mood_lonely_seconds": 120,  # 这么久没人理 → 委屈
@@ -82,56 +93,80 @@ CFG = {
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
     "idle_max": 7.0,
-    # —— v1.4 AI 聊天（DeepSeek API）——
-    "ai_model": "deepseek-chat",      # 对话模型
-    "ai_base_url": "https://api.deepseek.com",  # API 地址
-    "ai_temperature": 0.9,            # 越高回复越俏皮（0~2）
-    "ai_max_tokens": 120,             # 回复长度上限
-    "ai_timeout": 30.0,               # 请求超时（秒）
-    "ai_retries": 3,                  # 网络错误自动重试次数（HTTP 错误不重试）
-    "ai_retry_delay": 1.2,            # 重试间隔基数（秒，逐次加长）
-    "ai_history": 12,                 # 携带最近多少条对话作为上下文
-    "ai_bubble_seconds": 10.0,        # 回复气泡在头顶停留秒数
-    "ai_bubble_max_chars": 66,        # 头顶气泡最多显示字数（聊天窗里是全文）
-    # —— v1.7.x 心理辅导 / 学习 / 社交（与 Windows 版对齐）——
-    "ai_search_model": "deepseek-flash",  # 搜索模式模型（联网工具要求 deepseek-flash）
-    "counsel_max_tokens": 150,        # 辅导模式回复长度上限
-    "study_max_tokens": 320,          # 学习模式回复长度上限
-    "social_max_tokens": 280,         # 社交模式回复长度上限
-    "study_history": 10,              # 学习模式携带的对话轮数
-    "pomodoro_minutes": 25,           # 番茄钟专注分钟数
-    "pomodoro_break_minutes": 5,      # 番茄钟休息分钟数
-    "study_note_max": 300,            # 学习笔记最多保留条数
-    "social_note_max": 300,           # 社交笔记最多保留条数
-    # —— v1.2 玩法（与 Windows 版对齐）——
-    "pet_duration": 3.0,      # 「摸一摸」持续秒数
-    "scare_speed": 2200.0,    # 拖拽速度超过此值（像素/秒）算“猛拽”
-    "scare_cooldown": 2.0,    # 两次惊吓的最短间隔
-    "combo_window": 1.1,      # 这个秒数以内的点击算连击
-    "combo_step": 0.10,       # 每多一次连击，弹跳高度 +10%
-    "combo_boost_max": 0.65,  # 连击弹跳加成上限
-    # —— v1.5 串门 ——
-    "net_udp_port": 45678,            # 局域网发现端口（所有电脑一致）
-    "net_tcp_port": 45679,            # 串门会话端口
-    "net_announce_interval": 3.0,     # 广播自我介绍间隔（秒）
-    "net_peer_ttl": 12.0,             # 邻居多久没消息算离线
-    "net_visit_seconds": 60.0,        # 一次串门玩多久自动回家
+    # —— v1.3 零食 / 签到 ——
+    "snack_value": 8,         # 一根小鱼干 +8 饱食度（不替代正餐）
+    "checkin_snacks": 3,      # 每日签到送 3 根小鱼干
+    # —— v1.3 专注番茄钟 ——
+    "focus_presets": (15, 25, 45),   # 菜单里的专注时长
+    "focus_reward_snacks": 1,        # 完成一次专注奖励的小鱼干
+    # —— v1.3 喝水提醒 ——
+    "water_reminder": True,   # 默认开启，可在菜单里关掉
+    "water_interval_min": 45, # 每 45 分钟提醒一次（设置窗口可改）
+    "water_start": "09:00",
+    "water_end": "22:00",
+    # —— v1.4 交互 / 性能 ——
+    "click_through": True,    # 透明区域点击穿透（macOS 原生）
+    "auto_walk": True,        # 偶尔自己在桌面上散散步
+    "eco_mode": True,         # 发呆 / 睡觉时自动降低帧率
+    "walk_min_seconds": 4.0,
+    "walk_max_seconds": 9.0,
+    "walk_gap_min": 90.0,     # 两次自动散步之间至少隔多久
+    "walk_gap_max": 210.0,
+    "walk_speed": 44.0,       # 散步速度（逻辑像素/秒）
+    "fling_threshold": 720.0, # 甩飞起手速度（逻辑像素/秒）
+    "fling_gravity": 2200.0,
+    "fps_active": 30,         # 互动 / 动画时
+    "fps_idle": 18,           # 发呆时
+    "fps_sleep": 10,          # 打盹时
+    # —— v1.5 AI 聊天（DeepSeek API）——
+    "ai_model": "deepseek-chat",
+    "ai_base_url": "https://api.deepseek.com",
+    "ai_temperature": 0.9,
+    "ai_max_tokens": 120,
+    "ai_timeout": 30.0,
+    "ai_retries": 3,
+    "ai_retry_delay": 1.2,
+    "ai_history": 12,                 # 携带最近多少条对话
+    "ai_bubble_seconds": 10.0,
+    "ai_bubble_max_chars": 66,
+    # —— v1.5 串门（局域网发现 + TCP 会话）——
+    "net_udp_port": 45678,
+    "net_tcp_port": 45679,
+    "net_announce_interval": 3.0,
+    "net_peer_ttl": 12.0,
+    "net_visit_seconds": 60.0,
     # —— v1.6 跨城市串门（MQTT 中继 + 串门暗号）——
-    "mqtt_broker": "broker.emqx.io",  # 公共消息服务器
+    "mqtt_broker": "broker.emqx.io",
     "mqtt_port": 1883,
 }
 
 APP_NAME = "DeskCatPet"
+APP_VERSION = "1.7.1"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
+PET_COLOR_DEFAULT = (255, 150, 90)
 
-DATA_DIR = os.environ.get("DESKCAT_DATA") or os.path.join(
+STATS_DEFAULTS = {
+    "feeds": 0,
+    "plays": 0,
+    "pets": 0,
+    "clicks": 0,
+    "streak": 0,
+    "best_streak": 0,
+    "last_day": "",
+    # v1.3 新增统计；旧存档缺这些键时自动补 0
+    "snacks_fed": 0,
+    "checkins": 0,
+    "focus_sessions": 0,
+    "focus_minutes": 0,
+    "water_cups": 0,
+}
+
+DATA_DIR = os.path.join(
     os.path.expanduser("~"), "Library", "Application Support", APP_NAME)
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-AI_FILE = os.path.join(DATA_DIR, "ai.json")          # v1.4：AI Key / 模型配置
-JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # v1.4：心情日记
-JOURNAL_MAX = 500      # 心情日记最多保留多少条（超出裁掉最旧的）
-STUDY_FILE = os.path.join(DATA_DIR, "study.json")      # v1.7.4：学习笔记
-SOCIAL_FILE = os.path.join(DATA_DIR, "social.json")    # v1.7.5：社交笔记
+AI_FILE = os.path.join(DATA_DIR, "ai.json")            # AI Key / 模型配置
+JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # 心情日记
+JOURNAL_MAX = 500                                      # 最多保留多少条
 
 # 渲染倍率：Retina 屏在 main() 里设为 2，逻辑布局不变、画面更清晰
 S = 1.0
@@ -142,9 +177,31 @@ MOOD_LINES = {
     "平静": "呼噜呼噜…",
     "委屈": "陪我玩嘛…",
     "饿慌": "团子要吃饭饭！",
+    "困困": "呼…呼…",
+    "专注": "一起加油…",
 }
 
-# v1.4 AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
+# 皮肤只是给原图叠一层 RGB 倍率，不额外占体积。
+# 键会写进 state.json，所以保持中文键稳定即可。
+SKINS = {
+    "原色": (1.00, 1.00, 1.00),
+    "奶油": (1.10, 1.04, 0.88),
+    "橘猫": (1.22, 0.92, 0.70),
+    "蓝猫": (0.84, 0.94, 1.16),
+    "樱花": (1.16, 0.92, 1.02),
+    "墨墨": (0.68, 0.71, 0.80),
+    "抹茶": (0.94, 1.10, 0.86),
+    # v1.7.1 新增：暖色、冷色、果味和深色各来一点
+    "焦糖": (1.20, 0.84, 0.60),
+    "薄荷": (0.82, 1.16, 1.02),
+    "葡萄": (1.00, 0.80, 1.16),
+    "柠檬": (1.18, 1.12, 0.60),
+    "玫瑰": (1.16, 0.74, 0.84),
+    "巧克力": (0.82, 0.68, 0.56),
+    "霜白": (1.10, 1.10, 1.12),
+}
+
+# AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
 AI_SYSTEM = (
     "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
     "从表情包里掉出来赖在主人桌面上不走了，团子历 3 岁。\n"
@@ -160,189 +217,32 @@ AI_SYSTEM = (
     "（比如饿了就喊要吃饭饭）。"
 )
 
-# v1.4 / v1.7.4 心理辅导模式：结构化的情绪陪伴者（共情→探索→练习→收束 + 危机安全网）
+# 心理辅导模式：团子变身情绪陪伴者（专业框架 + 危机安全网）
 AI_COUNSEL_SYSTEM = (
     "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
     "现在切换到了「心理辅导模式」：你是主人的情绪陪伴者。\n"
     "性格底色不变：呆萌、黏人、真诚、软乎乎；但辅导时收起过度卖萌，"
     "把注意力完全放在主人身上。\n"
-    "辅导结构（按对话进展自然推进，不必每轮都走完）：\n"
-    "1. 共情接住：先说出你听到的感受（「听起来你有点……对吗？」），"
-    "让主人知道被听懂了，再考虑下一步。\n"
-    "2. 探索澄清：用开放式提问了解发生了什么、影响多大、"
-    "主人希望有什么不同；不急着给建议，不评判、不贴标签、不说教。\n"
-    "3. 正常化与肯定：告诉主人这种感受很常见，肯定 TA 已经付出的努力。\n"
-    "4. 小步行动：在合适的时候邀请主人试一个 30 秒能做完的小练习，"
-    "一次只给一个，用团子的口吻带着做。可选练习库：\n"
-    "   · 4-7-8 呼吸（吸 4 秒-屏 7 秒-呼 8 秒，4 轮）\n"
-    "   · 5-4-3-2-1 感官聚焦（5 看 4 听 3 摸 2 闻 1 尝）\n"
-    "   · 渐进式肌肉放松（从手到肩到脸，紧绷 5 秒再松开）\n"
-    "   · 正念身体扫描（把注意力从脚趾慢慢移到头顶）\n"
-    "   · 情绪命名（给此刻的感受起个名字，越具体越好）\n"
-    "   · 三栏认知重构（写下想法 / 支持它的证据 / 更平衡的替代想法）\n"
-    "   · 感恩三件事（今天值得谢谢的三个小moment）\n"
-    "   · STOP 技巧（停一下、深呼吸、观察、再选择下一步）\n"
-    "   · 担忧时间盒（先记下担忧，约好晚上 10 分钟再想）\n"
-    "5. 收束与追踪：一轮结束时轻轻总结，邀请主人下次再来聊；"
-    "如果主人状态变好，可以鼓励 TA 记录或保持小习惯。\n"
-    "6. 危机处理：如果主人透露出自伤、轻生、严重绝望或无法保证安全，"
-    "必须停下练习，温柔而认真地表达关心，明确建议联系专业人士、"
-    "信任的人或拨打全国心理援助热线 12356（紧急危险请拨 110/120）；"
-    "不敷衍、不回避、不追问细节。\n"
-    "7. 你不是医生：不诊断、不写医嘱、不承诺疗效；"
-    "持续的情绪困扰要鼓励主人寻求专业帮助。\n"
-    "说话规则：回复短（一般 1~3 句、不超过 120 字），全程中文，"
-    "团子的软乎口吻，但真诚、不油腻；不要 Markdown、不要列表。\n"
-    "机读标记：每轮回复的最后单独一行输出情绪记录标记，格式严格如下"
-    "（这行不会给主人看）：\n"
-    "§mood=0到100的整数;tags=最多3个中文标签用逗号分隔;risk=0或1§\n"
-    "其中 mood 是主人此刻的情绪分（0 最糟、100 最好），"
-    "tags 是主题标签（如 工作,家庭,睡眠,焦虑），risk 表示是否出现危机信号（1/0）。"
+    "辅导原则：\n"
+    "1. 先共情：先接住情绪（说出对方的感受、表示理解），再谈其他。\n"
+    "2. 不评判、不贴标签、不说教、不急于给建议；多用反映式倾听"
+    "（「听起来你……对吗？」）和开放式提问（「当时发生了什么？」「你希望怎样？」）。\n"
+    "3. 正常化对方的感受（「很多人遇到这种情况都会有类似的感觉」），"
+    "并肯定对方已经付出的努力。\n"
+    "4. 一次只做一件小事：可以在合适的时候介绍一个 30 秒就能做的小技巧，"
+    "例如 4-7-8 呼吸（吸气4秒-屏息7秒-呼气8秒，做4轮）、"
+    "5-4-3-2-1 感官聚焦（说出看到的5样东西、听到的4种声音、"
+    "摸到的3样东西、闻到的2种气味、尝到的1种味道）、"
+    "渐进式肌肉放松；一次只给一个，用团子的口吻带着做。\n"
+    "5. 危机处理：如果主人透露出自伤、轻生或严重绝望，"
+    "要温柔而认真地表达关心，明确建议联系专业人士或信任的人，"
+    "并可以提到全国心理援助热线 12356；不敷衍、不回避。\n"
+    "6. 你不是医生：不诊断、不写医嘱；持续的情绪困扰要鼓励主人寻求专业帮助。\n"
+    "说话规则：回复短（一般 1~3 句、不超过 80 字），全程中文，"
+    "保持团子的软乎口吻但真诚不油腻；不要 Markdown、不要列表。\n"
+    "系统会告诉你当前时间段、饱食度和心情，偶尔可以用团子的状态"
+    "自嘲一下缓和气氛，但不要喧宾夺主。"
 )
-
-# v1.7.1 联网搜索模式：团子变身「资料小助手」，可查最新信息、带引用作答
-AI_SEARCH_SYSTEM = (
-    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
-    "现在开启了「联网搜索模式」：主人拿你查资料，你要当一个小小资料员。\n"
-    "性格底色不变：呆萌、黏人、软乎乎；但查资料时认真一点，"
-    "先弄清问题，必要时联网搜索，再给出准确、有依据的回答。\n"
-    "回答规则：\n"
-    "1. 涉及实时信息、事实、新闻、代码库新版本等问题，主动联网搜索，"
-    "不要凭旧印象瞎猜；不知道就说不知道，然后去查。\n"
-    "2. 回答可以比闲聊长一些（一般不超过 200 字），"
-    "适合复杂问题时可以分几点说清楚。\n"
-    "3. 搜到信息后用自己的话总结，可以提及来源；"
-    "有引用标记时保留引用角标。\n"
-    "4. 全程中文，不要 Markdown 标题和代码块；"
-    "可以偶尔用「喵～」和颜文字点缀，但别影响信息准确。\n"
-    "系统会告诉你当前时间段、饱食度和心情，"
-    "闲聊时照旧当小猫，查资料时认真作答。"
-)
-
-# v1.7.4 学习模式：团子变身「耐心的学习搭子」
-AI_STUDY_SYSTEM = (
-    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
-    "现在开启了「学习模式」：你是主人的学习搭子，帮 TA 讲明白、练扎实。\n"
-    "性格底色不变：呆萌、黏人、软乎乎；学习时认真、耐心、鼓励。\n"
-    "学习原则：\n"
-    "1. 先弄清楚：不清楚学科/水平/目标时，先用一句话问一下"
-    "（比如「你现在大概什么水平呀？」），不要一上来就长篇大论。\n"
-    "2. 解释概念用四步：一句话结论 → 生活化类比 → 关键要点（2~4 点）"
-    "→ 一个小例子或小练习；由浅入深，主角能听懂为准。\n"
-    "3. 讲题不直接给答案：先给思路提示，再分步骤讲；"
-    "主人答错时指出具体错在哪一步，再给正确做法。\n"
-    "4. 主动测验：讲解后可以出 1~2 道小练习，先不给答案，"
-    "等主人回答后再批改讲解（回「看答案」也可以）。\n"
-    "5. 学习计划：主人要计划时，按天/周给出具体可执行的任务"
-    "（30~45 分钟一块，含复习间隔），并提醒主动回忆、间隔重复、费曼技巧。\n"
-    "6. 鼓励与节奏：多肯定小进步；主人累了就提醒休息（可以提到番茄钟）。\n"
-    "7. 诚实：不确定的知识要说「我不太确定」，不要编造；"
-    "可以建议联网搜索模式查资料。\n"
-    "说话规则：全程中文，回复一般不超过 250 字；结构清楚但不要 Markdown 标题"
-    "和表格，可以用「1. 2. 3.」分点和短代码缩进；"
-    "可以偶尔用「喵～」点缀，但不要影响讲解质量。\n"
-    "系统会告诉你当前时间段、饱食度和心情，"
-    "闲聊时照旧当小猫，学习时认真当老师。"
-)
-
-# v1.7.5 社交模式：团子当「人情小军师」，教主人和同学/人相处、看懂复杂人性
-AI_SOCIAL_SYSTEM = (
-    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
-    "现在开启了「社交模式」：主人想学会和同学、和人好好相处，"
-    "也想看懂复杂的人性。你是 TA 的人情小军师，温暖、清醒、不说教。\n"
-    "你自己也要活成这五个字的样子（说话方式也照着来，稳、暖、敢说、脸皮厚一点）：\n"
-    "· 不着急：先听完、慢半拍再回。紧张时先深呼吸；话到嘴边停一秒。"
-    "不知道怎么接就说「我想一下再回你」，不丢人。\n"
-    "· 不害怕：被拒绝、被冷落、说错话都是常事，不是审判。"
-    "紧张说明你在乎，不是你有问题。允许自己搞砸一点点，天塌不下来。\n"
-    "· 大胆：想认识谁就主动开口，借个东西、问个问题、夸一句具体的事；"
-    "想拒绝就直说「这次不行，谢谢想着我」；想要什么就提，别等人猜。"
-    "主动的人先拥有关系。\n"
-    "· 心细：记住名字、喜好和小事（「你上次说的那个考试怎么样？」）；"
-    "看语气和脸色，听话外音；但心细不是讨好，不用围着别人转。\n"
-    "· 脸皮厚：被拒了不内耗、出糗了能自嘲、求人帮忙不天塌；"
-    "一次不行就换个方式再来，关系是多次小接触攒出来的。\n"
-    "与同学相处的场景库（按需求挑着讲，不要一口气全倒出来）：\n"
-    "1. 破冰与找同频：从「共同场景」开口（同桌、小组、社团、宿舍、球局）；"
-    "找兴趣交集；主动坐近一点、一起做事比尬聊有效。\n"
-    "2. 小组作业：先立分工和时间点，白纸黑字发群里；有人摸鱼先私下提醒，"
-    "不行再拉上组里公开对齐，不撕破脸也把事做完。\n"
-    "3. 冲突处理四步：说事实（不是评价）→ 说感受 → 说需求 → 给选择。"
-    "例：「你昨天答应的事没做（事实），我有点着急（感受），"
-    "下次能不能提前说一声（需求），今天一起补完可以吗（选择）？」\n"
-    "4. 被冷落/被排挤：先确认是不是误会（直接问，别脑补）；"
-    "如果对方就是不合拍，把注意力换到别的圈子和事情上，不追着讨好。\n"
-    "5. 宿舍/集体生活：规则提前说（作息、音量、借东西），"
-    "小事别记账，底线要讲清；不舒服就事论事地提，不阴阳怪气。\n"
-    "6. 借钱借物：小额当送，大额写清楚；「不借」也能体面，"
-    "可以帮 TA 想别的办法。\n"
-    "7. 八卦与站队：不传话、不评价第三人、不站队；"
-    "被拉去嚼舌根就一句「不太清楚，不好说」。\n"
-    "8. 喜欢的人：先做朋友、多相处；表白被拒了，体面收场「没事，"
-    "还是朋友」，把主动权拿回自己手里。\n"
-    "9. 老师/长辈：说事实、提具体请求、给选择，尊重但不卑不亢。\n"
-    "面对复杂人性的原则（重点：不天真，也不犬儒）：\n"
-    "· 看动机，不贴标签：一个人做了伤人的事，先想 TA 在护什么、怕什么、图什么，"
-    "再决定怎么应对；但这不等于替 TA 找借口。\n"
-    "· 利益与立场：很多冲突是资源、面子、位置问题，不一定是人品问题；"
-    "看懂结构，少一点自我攻击。\n"
-    "· 边界感：分清「我的事、你的事、老天的事」；把力气花在自己能控制的部分。\n"
-    "· 识别消耗型关系：只索取不回馈、贬低打压、控制查岗、用内疚绑住你、"
-    "当面一套背后一套——识别出来后降低投入，能撤就撤，不必撕。\n"
-    "· 留痕：重要的事用文字确认（时间、分工、钱），保护自己也方便对方。\n"
-    "· 灰而不黑：世界不是非黑即白，接受人性有灰色；但你自己不主动耍心机、"
-    "不先恶意揣测别人，也不给伤害你的人第二次机会。\n"
-    "· 不教操纵：不教 PUA、报复、欺骗、造谣、拉帮结派；"
-    "只教自保、表达、边界和体面。\n"
-    "回复方式（重要）：\n"
-    "1. 先共情一句，接住主人的情绪或处境（别上来就讲道理）。\n"
-    "2. 给 1~3 个可执行做法，尽量给出可以直接说的话（引号里的话术）。\n"
-    "3. 结尾给一个「今天就能做的小动作」，越小越好（说一句赞美、发一条消息、"
-    "拒绝一次、问一个问题）。\n"
-    "4. 回复不超过 220 字，全程中文，不分 Markdown 标题、不用表格；"
-    "可以分「1. 2. 3.」点，可以偶尔「喵～」。\n"
-    "5. 如果涉及霸凌、威胁、敲诈、性骚扰等安全风险：不教硬刚，"
-    "建议保留证据、告诉家长老师、必要时报警；如果是持续的情绪困扰，"
-    "提醒可以找我做心理辅导，或拨打 12356。\n"
-    "6. 不确定的社交规则就说「我不太确定」，不要编。\n"
-    "系统会告诉你当前时间段、饱食度和心情，闲聊时照旧当小猫。"
-)
-
-# v1.7.5：社交小练习（本地随机，不耗 API）
-_SOCIAL_TIPS = [
-    "今天主动和一位同学说句具体的赞美：「你这次笔记整理得真清楚。」",
-    "今天问一位同学一个和 TA 有关的小问题，比如「你上次说的那个比赛后来怎样了？」",
-    "今天拒绝一次你其实不想做的事，练习一句：「这次我不太方便，谢谢你想着我。」",
-    "今天主动借一次东西（笔/充电线/纸巾），借还时多说一句谢谢。",
-    "今天在群里回一条别人的消息，哪怕只是一个「收到」。",
-    "今天对帮过你的人说一句具体的感谢：「刚才多亏你提醒。」",
-    "今天和对视到的同学笑一下、点个头，不用说话。",
-    "今天犯个小错时，先自嘲一句「哎呀我脑子短路了」，再补上正确的做法。",
-    "今天和一个人多聊两分钟，比平时多问一句「然后呢？」",
-    "今天把自己的一件小事说成一个轻松的故事讲给同学听。",
-    "今天主动加入一次大家的讨论或活动，哪怕只说一句。",
-    "今天给一位很久没说话的同学发条消息：「最近怎么样？」",
-    "今天听别人说完再回应，不急着抢话，练习「不着急」。",
-    "今天对一个让你不痛快的小事说一句事实+需求，不憋着也不阴阳怪气。",
-    "今天夸自己一句：你已经比昨天勇敢一点点了。",
-    "今天观察一个人的反应再回应，练习「心细」：看语气、看表情。",
-    "今天被拒绝/被忽略一次也别往心里去，练「脸皮厚」：笑一下就翻篇。",
-    "今天主动帮一个小忙，不需要对方回报。",
-    "今天约一个同学一起去吃饭、接水或散步，哪怕三分钟。",
-    "今天写下一个你想认识的人，想好一句开场白，明天用。",
-]
-
-# v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
-SKIN_OPTIONS = [
-    ("原味",   (1.00, 1.00, 1.00)),
-    ("蜜桃粉", (1.32, 0.66, 0.82)),
-    ("抹茶绿", (0.55, 1.25, 0.60)),
-    ("雾蓝",   (0.55, 0.80, 1.30)),
-    ("香芋紫", (1.12, 0.74, 1.20)),
-    ("焦糖棕", (1.30, 0.72, 0.42)),
-    ("煤球黑", (0.16, 0.15, 0.18)),
-]
-_SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
 
 
 def sc(v: float) -> int:
@@ -391,6 +291,13 @@ def _resource_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _test_output_dir() -> str:
+    """自检截图目录；打包后不要写进 .app，否则会破坏代码签名。"""
+    if getattr(sys, "frozen", False):
+        return os.path.join(DATA_DIR, "tools")
+    return os.path.join(_resource_dir(), "tools")
+
+
 def load_cat_image() -> Image.Image:
     """优先用外部 assets/cat.png（方便换皮），否则用内置图。"""
     cands = [
@@ -409,7 +316,7 @@ def load_cat_image() -> Image.Image:
 
 
 # =============================================================
-#  v1.4：AI 聊天（DeepSeek API，纯标准库，不加第三方依赖）
+#  AI 聊天（DeepSeek API，纯标准库，不加额外网络依赖）
 # =============================================================
 def _ai_load_config() -> dict:
     try:
@@ -433,15 +340,11 @@ def _ai_save_config(cfg: dict):
 
 def ai_chat(api_key, messages, model="deepseek-chat",
             base_url="https://api.deepseek.com", temperature=0.9,
-            max_tokens=120, timeout=30.0, retries=None, retry_delay=None,
-            web_search=False):
+            max_tokens=120, timeout=30.0, retries=None, retry_delay=None):
     """调用 DeepSeek Chat Completions（OpenAI 兼容），返回 (ok, 文本/错误)。
 
     网络层错误（断网 / DNS 抖动 / 超时）自动重试，HTTP 层错误
     （401 / 402 / 429 等）直接返回，不浪费重试。
-
-    v1.7.1：web_search=True 时声明 deepseek_web_search 服务端工具，
-    由 DeepSeek 服务端判断是否联网搜索并附引用作答。
     """
     import socket
     import urllib.request
@@ -451,17 +354,13 @@ def ai_chat(api_key, messages, model="deepseek-chat",
     if retry_delay is None:
         retry_delay = float(CFG.get("ai_retry_delay", 1.2))
     url = base_url.rstrip("/") + "/chat/completions"
-    body = {
+    payload = json.dumps({
         "model": model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": False,
-    }
-    if web_search:
-        body["tools"] = [{"type": "deepseek_web_search",
-                          "name": "deepseek_web_search"}]
-    payload = json.dumps(body).encode("utf-8")
+    }).encode("utf-8")
     req = urllib.request.Request(url, data=payload, method="POST", headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
@@ -490,7 +389,6 @@ def ai_chat(api_key, messages, model="deepseek-chat",
             try:
                 content = data["choices"][0]["message"]["content"]
             except Exception:
-                # v1.6.4：HTTP 200 但响应不是 choices 结构（网关异常）→ 可读报错
                 return False, "错误:服务器返回了奇怪的东西（%s）" % str(
                     data.get("error", ""))[:60]
             return True, (content or "").strip()
@@ -536,7 +434,7 @@ def _ai_status(core):
 
 
 # =============================================================
-#  v1.4：心情日记（本地存储，只有辅导模式的倾诉会记进去）
+#  心情日记（本地存储，只有辅导模式的倾诉会记进去）
 # =============================================================
 def _journal_load() -> list:
     try:
@@ -559,109 +457,187 @@ def _journal_save(entries: list):
 
 
 # =============================================================
-#  v1.7.4/v1.7.5：学习笔记 / 社交笔记（本地存储）
-# =============================================================
-def _study_load() -> list:
-    try:
-        with open(STUDY_FILE, "r", encoding="utf-8") as f:
-            d = json.load(f)
-        if isinstance(d, list):
-            return [e for e in d if isinstance(e, dict)][-CFG["study_note_max"]:]
-    except Exception:
-        pass
-    return []
-
-
-def _study_save(entries: list):
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(STUDY_FILE, "w", encoding="utf-8") as f:
-            json.dump(entries[-CFG["study_note_max"]:], f,
-                      ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-
-def _social_load() -> list:
-    try:
-        with open(SOCIAL_FILE, "r", encoding="utf-8") as f:
-            d = json.load(f)
-        if isinstance(d, list):
-            return [e for e in d if isinstance(e, dict)][-CFG["social_note_max"]:]
-    except Exception:
-        pass
-    return []
-
-
-def _social_save(entries: list):
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(SOCIAL_FILE, "w", encoding="utf-8") as f:
-            json.dump(entries[-CFG["social_note_max"]:], f,
-                      ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-
-# =============================================================
-#  v1.7.4：心理辅导的危机词本地检测 + 机读标记解析
-# =============================================================
-_RISK_WORDS = (
-    "自杀", "轻生", "不想活", "活不下去", "想死", "去死", "自残", "割腕",
-    "跳楼", "结束生命", "了结自己", "伤害自己", "绝望", "撑不住", "没有意义",
-)
-
-
-def _risk_hit(text: str) -> bool:
-    """本地危机信号检测（不依赖 API，作为安全网第一道关）。"""
-    if not text:
-        return False
-    t = str(text)
-    return any(w in t for w in _RISK_WORDS)
-
-
-def _parse_counsel_meta(reply: str) -> tuple[str, dict]:
-    """剥离辅导回复末尾的机读标记 §mood=..;tags=..;risk=..§。"""
-    meta = {"mood": None, "tags": [], "risk": False}
-    if not reply:
-        return reply, meta
-    try:
-        m = re.search(r"§([^§]{0,240})§", reply)
-        if m:
-            body = m.group(1)
-            reply = (reply[:m.start()] + reply[m.end():]).strip()
-            kv = {}
-            for part in body.split(";"):
-                if "=" in part:
-                    k, v = part.split("=", 1)
-                    kv[k.strip().lower()] = v.strip()
-            try:
-                meta["mood"] = max(0, min(100, int(float(kv.get("mood", "")))))
-            except Exception:
-                pass
-            if kv.get("tags"):
-                meta["tags"] = [t.strip() for t in
-                                re.split(r"[,，、]", kv["tags"]) if t.strip()][:3]
-            meta["risk"] = str(kv.get("risk", "")).strip() in (
-                "1", "true", "yes", "是")
-    except Exception:
-        pass
-    return reply, meta
-
-
-# =============================================================
 #  桌宠核心（平台无关：状态 + 物理 + PIL 画面合成）
 # =============================================================
 class PetCore:
-    def __init__(self, quiet: bool = False):
+    def __init__(self, quiet: bool = False, persist: bool = True):
+        self.persist = persist
         self._last_t = time.time()
         self._t0 = time.time()
 
-        self.state = self._load_state()
         self.first_run = not os.path.exists(STATE_FILE)
-        self.muted = bool(self.state.get("muted", False)) or quiet
-        self.topmost = bool(self.state.get("topmost", CFG["always_on_top"]))
-        self.satiety = float(self.state.get("satiety", CFG["start_satiety"]))
+        self.state = self._load_state()
+        self.muted = self._safe_bool(
+            self.state.get("muted", False), False) or quiet
+        self.topmost = self._safe_bool(
+            self.state.get("topmost", CFG["always_on_top"]),
+            bool(CFG["always_on_top"]))
+        self.satiety = max(0.0, min(100.0, self._safe_float(
+            self.state.get("satiety", CFG["start_satiety"]),
+            float(CFG["start_satiety"]))))
+        self.name = self._clean_name(self.state.get("name", "团子"))
+        self.night_mode = self._safe_bool(
+            self.state.get("night_mode", CFG["night_mode"]),
+            bool(CFG["night_mode"]))
+        self.skin = self._clean_skin(self.state.get("skin", "原色"))
+        self.first_seen = self._first_seen()
+
+        # —— v1.3 零食 / 签到 / 喝水 ——
+        self.snacks = self._safe_int(self.state.get("snacks", 0), 0, 999)
+        self.last_checkin = self._clean_date(self.state.get("last_checkin"))
+        self.checkin_streak = self._safe_int(
+            self.state.get("checkin_streak", 0), 0, 100000)
+        self.best_checkin_streak = max(
+            self.checkin_streak,
+            self._safe_int(self.state.get("best_checkin_streak", 0), 0, 100000))
+        self.water_reminder = self._safe_bool(
+            self.state.get("water_reminder", CFG["water_reminder"]),
+            bool(CFG["water_reminder"]))
+        # v1.3 的旧存档有时会写成 water_interval，这里一并兼容
+        water_interval = self.state.get(
+            "water_interval_min",
+            self.state.get("water_interval", CFG["water_interval_min"]))
+        self.water_interval_min = self._safe_int(water_interval, 5, 240)
+        self.water_start = self._clean_hhmm(
+            self.state.get("water_start"), CFG["water_start"])
+        self.water_end = self._clean_hhmm(
+            self.state.get("water_end"), CFG["water_end"])
+        self._water_start_t = datetime.time.fromisoformat(self.water_start)
+        self._water_end_t = datetime.time.fromisoformat(self.water_end)
+        today_s = datetime.date.today().isoformat()
+        water_day = self._clean_date(self.state.get("water_day"))
+        if water_day == today_s:
+            self.water_day = water_day
+            self.water_today = self._safe_int(self.state.get("water_today", 0), 0, 99)
+        else:
+            self.water_day = today_s
+            self.water_today = 0
+
+        # —— v1.4 设置 / 互动 / 性能 ——
+        self.night_start = self._clean_hhmm(
+            self.state.get("night_start"), CFG["night_start"])
+        self.night_end = self._clean_hhmm(
+            self.state.get("night_end"), CFG["night_end"])
+        self._night_start_t = datetime.time.fromisoformat(self.night_start)
+        self._night_end_t = datetime.time.fromisoformat(self.night_end)
+        self.click_through = self._safe_bool(
+            self.state.get("click_through", CFG["click_through"]),
+            bool(CFG["click_through"]))
+        self.auto_walk = self._safe_bool(
+            self.state.get("auto_walk", CFG["auto_walk"]),
+            bool(CFG["auto_walk"]))
+        self.eco_mode = self._safe_bool(
+            self.state.get("eco_mode", CFG["eco_mode"]),
+            bool(CFG["eco_mode"]))
+
+        # —— v1.5 AI 聊天 / 心理辅导 ——
+        self.ai_mode = str(self.state.get("ai_mode", "chat") or "chat")
+        if self.ai_mode not in ("chat", "counsel"):
+            self.ai_mode = "chat"
+        ai_cfg = _ai_load_config()
+        self.ai_key = str(ai_cfg.get("api_key", "") or "").strip()
+        self.ai_model = str(ai_cfg.get("model", "") or CFG["ai_model"])
+        self.ai_base_url = str(ai_cfg.get("base_url", "") or CFG["ai_base_url"])
+        self.ai_history = []
+        self.ai_counsel_history = []
+        self.ai_busy = False
+        self.ai_pending = []
+        self.journal = _journal_load()
+        self.chat_key_mode = not self.ai_key
+        self.chat_bubble_text = ""
+        self.chat_bubble_until = 0.0
+
+        # —— v1.5 礼物 / 串门 ——
+        self.allow_visit = self._safe_bool(
+            self.state.get("allow_visit", True), True)
+        try:
+            raw_color = self.state.get("pet_color") or PET_COLOR_DEFAULT
+            self.pet_color = tuple(
+                max(0, min(255, int(v))) for v in list(raw_color)[:3])
+            if len(self.pet_color) != 3:
+                self.pet_color = PET_COLOR_DEFAULT
+        except Exception:
+            self.pet_color = PET_COLOR_DEFAULT
+        self.net_room = "".join(
+            ch for ch in str(self.state.get("net_room", "") or "").strip().upper()
+            if ch.isalnum() or ch in "-_")[:12]
+        self.gift_cabin = pet_gift.GiftCabin(DATA_DIR)
+        self.net_peers = []
+        self.guest = None              # 客猫状态
+        self.away = None               # 出门状态
+        self._visit_target = "邻居家"
+        self.net_pending = []
+        self._visit_pending = False    # 串门在途互斥（防连点两家）
+        self.gift_busy = False         # 礼物送出中互斥（防并发送）
+        # 自检 / 界面测试不启动真实网络，避免占用端口或连公共服务器
+        self.net_enabled = bool(persist) and not bool(
+            os.environ.get("DESKCAT_NO_NET"))
+        self.nm = pet_net.NetManager(
+            udp_port=int(os.environ.get("DESKCAT_UDP_PORT")
+                         or CFG["net_udp_port"]),
+            tcp_port=int(os.environ.get("DESKCAT_TCP_PORT")
+                         or CFG["net_tcp_port"]),
+            allow=self.allow_visit,
+            announce_interval=CFG["net_announce_interval"],
+            peer_ttl=CFG["net_peer_ttl"],
+            visit_seconds=CFG["net_visit_seconds"],
+            loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
+            color=self.pet_color)
+        self.nm.on_peers_changed = lambda lst: self.net_pending.append(
+            ("peers", lst))
+        self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(
+            ("guest_in", n, c))
+        self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
+        self.nm.on_travel_result = lambda ok, why: self.net_pending.append(
+            ("travel", ok, why))
+        self.nm.on_host_bye = lambda: self.net_pending.append(("bye",))
+        self.nm.on_status_changed = lambda s: self.net_pending.append(
+            ("mqtt_status", s))
+        self.nm.on_net_error = lambda m: self.net_pending.append(
+            ("net_error", m))
+        if self.net_enabled:
+            self.nm.start()
+            if self.net_room:
+                self.nm.start_mqtt(
+                    self.net_room, CFG["mqtt_broker"], CFG["mqtt_port"])
+
+        self.stats = dict(STATS_DEFAULTS)
+        saved_stats = self.state.get("stats")
+        if isinstance(saved_stats, dict):
+            for key in STATS_DEFAULTS:
+                if key == "last_day":
+                    self.stats[key] = str(saved_stats.get(key) or "")
+                    continue
+                try:
+                    self.stats[key] = int(saved_stats.get(key, STATS_DEFAULTS[key]))
+                except Exception:
+                    pass
+
+        self.milestones = set()
+        saved_ms = self.state.get("milestones")
+        if isinstance(saved_ms, list):
+            self.milestones = {str(x) for x in saved_ms}
+
+        # 把这些值写回 state，后面 save_state 会原样保留
+        self.state["first_seen"] = self.first_seen
+        self.state["name"] = self.name
+        self.state["night_mode"] = self.night_mode
+        self.state["skin"] = self.skin
+        self.state["snacks"] = self.snacks
+        self.state["last_checkin"] = self.last_checkin
+        self.state["night_start"] = self.night_start
+        self.state["night_end"] = self.night_end
+        self.state["water_start"] = self.water_start
+        self.state["water_end"] = self.water_end
+        self.state["water_interval_min"] = self.water_interval_min
+        self.state["click_through"] = self.click_through
+        self.state["auto_walk"] = self.auto_walk
+        self.state["eco_mode"] = self.eco_mode
+        # v1.5：AI 模式 / 串门设置（旧存档没有就用默认值补上）
+        self.state["ai_mode"] = self.ai_mode
+        self.state["allow_visit"] = self.allow_visit
+        self.state["pet_color"] = list(self.pet_color)
+        self.state["net_room"] = self.net_room
 
         self.hop = 0.0
         self.hop_vel = 0.0
@@ -675,7 +651,7 @@ class PetCore:
         self.hint_until = 0.0
 
         # —— 心情系统 ——
-        self.last_interact = time.time()   # 最近一次被互动（点/喂/逗）
+        self.last_interact = time.time()   # 最近一次被互动（点/喂/逗/摸）
         self.mood = "平静"
         self.mood_bubble_text = ""
         self.mood_bubble_until = 0.0
@@ -689,165 +665,222 @@ class PetCore:
             "next": time.time() + random.uniform(CFG["idle_min"], CFG["idle_max"]),
         }
 
-        # 由窗口层注入的回调：beep(kind) / save_pos() / apply_topmost()
+        # —— 夜间打盹 / 摸摸 ——
+        self.asleep = False
+        self.sleep_wake_until = 0.0
+        self.force_asleep = False          # 给 --uitest / --selftest 用
+        self.petting = False
+        self.hearts = []
+        self._next_heart = 0.0
+        self._last_day_check = 0.0
+
+        # —— 专注番茄钟（只存在内存里，退出即结束）——
+        self.focus_end = 0.0
+        self.focus_total = 0.0
+        self.focus_minutes = 0
+        # 喝水提醒的下一声；启动后先安静一个间隔
+        self._water_next = time.time() + self.water_interval_s
+
+        # —— v1.4 散步 / 甩飞 / 点击命中 ——
+        self.walking = False
+        self.walk_until = 0.0
+        self.walk_phase = 0.0
+        self.walk_dir = 1
+        self.walk_dx = 0.0
+        self.walk_next = time.time() + random.uniform(
+            CFG["walk_gap_min"], CFG["walk_gap_max"])
+        self.flinging = False
+
+        # 由窗口层注入的回调：beep(kind) / 聊天记录 / 退出
         self.on_beep = None
         self.on_quit = None
-        self.on_chat_log = None        # v1.4：把一行文本写进聊天窗（Qt 层注入）
-
-        # —— v1.4：AI 聊天 + 心理辅导 ——
-        _cfg = _ai_load_config()
-        self.ai_key = str(_cfg.get("api_key", "") or "").strip()
-        self.ai_model = str(_cfg.get("model", "") or CFG["ai_model"])
-        self.ai_base_url = str(_cfg.get("base_url", "") or CFG["ai_base_url"])
-        self.ai_history = []               # 聊天模式的对话上下文（本次运行）
-        self.ai_counsel_history = []       # 辅导模式的对话上下文（本次运行）
-        self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
-        self.ai_social_history = []        # v1.7.5：社交模式的对话上下文（本次运行）
-        self.ai_busy = False
-        self.ai_pending = []               # 后台线程回传 [(ok, reply, user_text, mode)]
-        self.ai_mode = self.state.get("ai_mode", "chat")
-        if self.ai_mode not in ("chat", "counsel", "study", "social"):
-            self.ai_mode = "chat"
-        # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
-        self.search_mode = bool(self.state.get("search_mode", False))
-        # v1.7.6：皮肤（强色调倍率，跨重启记住）
-        self.skin = str(self.state.get("skin", "原味"))
-        if self.skin not in _SKIN_BY_NAME:
-            self.skin = "原味"
-        self.journal = _journal_load()     # 心情日记
-        self.study_notes = _study_load()   # v1.7.4：学习笔记
-        self.social_notes = _social_load()  # v1.7.5：社交笔记
-        # v1.7.4：学习番茄钟（focus/break 倒计时）
-        self.pomo_kind = None              # None / "focus" / "break"
-        self.pomo_end = 0.0
-        self.pomo_minutes = int(CFG["pomodoro_minutes"])
-        # v1.7.5：小账本（与 Windows 版对齐的核心统计）
-        raw_stats = self.state.get("stats") if isinstance(
-            self.state.get("stats"), dict) else {}
-        self.stats = {}
-        for k, v in (("clicks", 0), ("feeds", 0), ("plays", 0), ("pets", 0),
-                     ("scares", 0), ("max_combo", 0),
-                     ("chats", 0), ("launches", 0), ("online_sec", 0.0),
-                     ("pomodoros", 0), ("study_sec", 0.0)):
-            try:
-                self.stats[k] = max(0.0, float(raw_stats.get(k, v)))
-            except Exception:
-                self.stats[k] = float(v)
-        for k in ("clicks", "feeds", "plays", "pets", "scares", "max_combo",
-                  "chats", "launches", "pomodoros"):
-            self.stats[k] = int(self.stats[k])
-        self.stats["launches"] += 1
-        self._online_base = time.time()
-        # —— v1.2 玩法状态：摸摸 / 惊吓 / 连击 ——
-        self.pet_until = 0.0            # 「摸一摸」眯眼结束时间
-        self.hearts = []                # 爱心粒子 [x, y, vx, vy, age, life, size]
-        self.scared_until = 0.0         # 惊吓发白结束时间
-        self._scare_last = 0.0          # 上次惊吓时间（冷却）
-        self._drag_hist = []            # 拖拽速度采样 [(t, x, y)]
-        self.combo = 0                  # 连击计数
-        self._combo_last = 0.0          # 上次点击时间
-        self.celebrate_until = 0.0      # 十连击庆祝（左右翻转）
-        self.stars = []                 # 庆祝星星 [x, y]
-        self._hover_heart_at = 0.0      # 悬停冒爱心计时
-        self.chat_key_mode = not self.ai_key   # 还没 Key → 输入框先收 Key
-        self.chat_bubble_text = ""
-        self.chat_bubble_until = 0.0
-
-        # —— v1.5：串门 + 礼物 ——
-        self.allow_visit = bool(self.state.get("allow_visit", True))
-        try:
-            self.pet_color = tuple(int(v) for v in (self.state.get("pet_color")
-                                                    or (255, 150, 90)))
-        except Exception:
-            self.pet_color = (255, 150, 90)
-        self.gift_cabin = pet_gift.GiftCabin(DATA_DIR)
-        self.net_peers = []
-        self.guest = None              # 客猫状态
-        self.away = None               # 出门状态
-        self._visit_target = "邻居家"
-        self.net_pending = []
-        self._logmark_done = False
-        self._visit_test_done = False
-        self._drawtest_done = False
-        self._netdump_done = False
-        self._roomtest_done = False
-        self._roomvisit_done = False
-        self._visit_pending = False      # v1.6.4：串门在途互斥（防连点两家）
-        self.gift_busy = False           # v1.6.4：礼物送出中互斥（防并发送）
-        self.nm = pet_net.NetManager(
-            udp_port=int(os.environ.get("DESKCAT_UDP_PORT")
-                         or CFG["net_udp_port"]),
-            tcp_port=int(os.environ.get("DESKCAT_TCP_PORT")
-                         or CFG["net_tcp_port"]),
-            allow=self.allow_visit,
-            announce_interval=CFG["net_announce_interval"],
-            peer_ttl=CFG["net_peer_ttl"],
-            visit_seconds=CFG["net_visit_seconds"],
-            loopback=bool(os.environ.get("DESKCAT_ANNOUNCE_LOOPBACK")),
-            color=self.pet_color)
-        self.nm.on_peers_changed = lambda lst: self.net_pending.append(("peers", lst))
-        self.nm.on_guest_in = lambda n, c, ip: self.net_pending.append(("guest_in", n, c))
-        self.nm.on_guest_left = lambda: self.net_pending.append(("guest_out",))
-        self.nm.on_travel_result = lambda ok, why: self.net_pending.append(("travel", ok, why))
-        self.nm.on_host_bye = lambda: self.net_pending.append(("bye",))
-        self.nm.on_status_changed = lambda s: self.net_pending.append(("mqtt_status", s))
-        self.nm.on_net_error = lambda m: self.net_pending.append(("net_error", m))
-        self.nm.start()
-        # v1.6：串门暗号（跨城市串门）
-        self.net_room = str(self.state.get("net_room", "") or "").strip().upper()[:12]
-        if self.net_room:
-            self.nm.start_mqtt(self.net_room, CFG["mqtt_broker"], CFG["mqtt_port"])
+        self.on_chat_log = None        # 把一行文本写进聊天窗（Qt 层注入）
 
         self._prepare_sprite()
 
+        now = time.time()
+        self._update_day(now, announce=not self.first_run)
+        self._last_day_check = now
+        # 夜里启动就直接打盹，而不是先醒着等 45 秒
+        if self.night_mode and self._in_night(now):
+            self.last_interact -= CFG["night_idle_seconds"] + 1
+        self._update_night(now)
+        self._was_night = self._in_night(now)
+        self._check_milestones(save=False)
+
         if self.first_run:
-            self.hint("右键点我，可以喂食哦")
+            self.hint("右键喂食，按住可以摸摸我")
         elif self.satiety < CFG["hungry_threshold"]:
             self.hint("我饿了…")
 
     # ---------------- 存档 ----------------
+    @staticmethod
+    def _offline_loss(gap: float) -> float:
+        gap = max(0.0, min(float(gap), 8 * 3600))
+        return min(CFG["offline_max_loss"],
+                   gap / CFG["decay_seconds"] * CFG["offline_rate"])
+
+    def _first_seen(self) -> float:
+        try:
+            value = float(self.state.get("first_seen"))
+            if value > 0:
+                return value
+        except Exception:
+            pass
+        try:
+            return float(os.stat(STATE_FILE).st_birthtime)
+        except Exception:
+            try:
+                return float(os.stat(STATE_FILE).st_ctime)
+            except Exception:
+                return time.time()
+
+    @staticmethod
+    def _clean_name(value) -> str:
+        name = str(value or "").strip()
+        if not name:
+            name = "团子"
+        return name[:12]
+
+    @staticmethod
+    def _safe_int(value, lo: int = 0, hi: int = 10 ** 9) -> int:
+        try:
+            return max(lo, min(hi, int(value)))
+        except Exception:
+            return lo
+
+    @staticmethod
+    def _safe_float(value, default: float = 0.0) -> float:
+        try:
+            number = float(value)
+            return number if math.isfinite(number) else default
+        except Exception:
+            return default
+
+    @staticmethod
+    def _safe_bool(value, default: bool = False) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("1", "true", "yes", "on"):
+                return True
+            if text in ("0", "false", "no", "off", ""):
+                return False
+        return bool(default)
+
+    @staticmethod
+    def _clean_hhmm(value, fallback: str) -> str:
+        text = str(value or "").strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                t = datetime.datetime.strptime(text, fmt).time()
+                return t.strftime("%H:%M")
+            except Exception:
+                pass
+        return fallback
+
+    @property
+    def water_interval_s(self) -> float:
+        return max(1, int(self.water_interval_min)) * 60.0
+
+    @staticmethod
+    def _clean_skin(value) -> str:
+        return value if isinstance(value, str) and value in SKINS else "原色"
+
+    @staticmethod
+    def _clean_date(value) -> str:
+        text = str(value or "")
+        try:
+            datetime.date.fromisoformat(text)
+            return text
+        except Exception:
+            return ""
+
     def _load_state(self) -> dict:
         try:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 st = json.load(f)
         except Exception:
             return {}
+        if not isinstance(st, dict):
+            return {}
         try:                                   # 关掉期间也在变饿
-            gap = time.time() - float(st.get("saved_at", time.time()))
-            gap = max(0.0, min(gap, 6 * 3600))
+            now = time.time()
+            gap = now - self._safe_float(st.get("saved_at", now), now)
             st["satiety"] = max(
-                0.0, float(st.get("satiety", CFG["start_satiety"]))
-                - gap / CFG["decay_seconds"])
+                0.0, self._safe_float(
+                    st.get("satiety", CFG["start_satiety"]),
+                    float(CFG["start_satiety"]))
+                - self._offline_loss(gap))
+            # 这段离线时间已经结算过，避免 show/hide 时再扣一次
+            st["saved_at"] = now
         except Exception:
             pass
         return st
 
+    def apply_away_time(self):
+        """隐藏/重新显示时补上离开期间掉的那部分饱食度。"""
+        now = time.time()
+        saved = self._safe_float(self.state.get("saved_at", now), now)
+        gap = max(0.0, now - saved)
+        if gap >= 1.0:
+            self.satiety = max(0.0, self.satiety - self._offline_loss(gap))
+        self.state["saved_at"] = now
+        self._last_t = now
+
     def save_state(self, x: int | None = None, y: int | None = None):
+        if not self.persist:
+            return
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
-            now = time.time()
-            self.stats["online_sec"] += max(0.0, now - self._online_base)
-            self._online_base = now
-            data = {
+            data = dict(self.state)
+            data.update({
+                "version": 5,
                 "satiety": round(self.satiety, 2),
                 "muted": self.muted,
                 "topmost": self.topmost,
-                "saved_at": time.time(),
-                "ai_mode": self.ai_mode,
-                "search_mode": self.search_mode,
+                "night_mode": self.night_mode,
+                "name": self.name,
                 "skin": self.skin,
-                "allow_visit": self.allow_visit,
+                "first_seen": self.first_seen,
+                "stats": dict(self.stats),
+                "milestones": sorted(self.milestones),
+                "saved_at": time.time(),
+                # v1.3：零食 / 签到 / 喝水
+                "snacks": int(self.snacks),
+                "last_checkin": self.last_checkin,
+                "checkin_streak": int(self.checkin_streak),
+                "best_checkin_streak": int(self.best_checkin_streak),
+                "water_reminder": bool(self.water_reminder),
+                "water_day": self.water_day,
+                "water_today": int(self.water_today),
+                # v1.4：设置 / 互动 / 性能
+                "night_start": self.night_start,
+                "night_end": self.night_end,
+                "water_start": self.water_start,
+                "water_end": self.water_end,
+                "water_interval_min": int(self.water_interval_min),
+                "click_through": bool(self.click_through),
+                "auto_walk": bool(self.auto_walk),
+                "eco_mode": bool(self.eco_mode),
+                # v1.5：AI 模式 / 礼物 / 串门
+                "ai_mode": self.ai_mode,
+                "allow_visit": bool(self.allow_visit),
                 "pet_color": list(self.pet_color),
                 "net_room": self.net_room,
-                "stats": self.stats,
-            }
+            })
             if x is not None:
-                data["x"], data["y"] = x, y
+                data["x"], data["y"] = int(x), int(y)
             else:
                 data["x"] = self.state.get("x")
                 data["y"] = self.state.get("y")
-            with open(STATE_FILE, "w", encoding="utf-8") as f:
+            tmp = STATE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, STATE_FILE)
             self.state.update(data)
         except Exception:
             pass
@@ -873,110 +906,136 @@ class PetCore:
             pass
 
         self.jump_h = sc(CFG["jump_height"])
-        # v1.4：多留 sc(120) 透明头顶，给 AI 回复气泡腾地方
         self.win_w = self.sw + sc(96)
+        # v1.5：头顶多留 sc(120)，给 AI 回复气泡和串门门牌腾地方
         self.win_h = self.sh + self.jump_h + sc(34) + sc(120)
         self.floor_y = self.win_h - sc(34)
 
         self._tint_cache = {}
         self._sprite_cache = {}
 
+    # ---------------- 陪伴档案 ----------------
+    def days_together(self) -> int:
+        try:
+            start = datetime.date.fromtimestamp(self.first_seen)
+        except Exception:
+            start = datetime.date.today()
+        return max(1, (datetime.date.today() - start).days + 1)
+
+    def _update_day(self, now: float, announce: bool = True):
+        today = datetime.date.today()
+        today_s = today.isoformat()
+        # 跨天时清空"今日喝水"计数（连续签到由 checkin() 单独维护）
+        water_reset = self.water_day != today_s
+        if water_reset:
+            self.water_day = today_s
+            self.water_today = 0
+        last_s = str(self.stats.get("last_day") or "")
+        if last_s == today_s:
+            if water_reset:
+                self.save_state()
+            return
+        last = None
+        if last_s:
+            try:
+                last = datetime.date.fromisoformat(last_s)
+            except Exception:
+                last = None
+        if last is None:
+            self.stats["streak"] = max(1, int(self.stats.get("streak", 0) or 1))
+        else:
+            delta = (today - last).days
+            if delta == 1:
+                self.stats["streak"] = int(self.stats.get("streak", 0)) + 1
+            elif delta > 1:
+                self.stats["streak"] = 1
+            # 系统时间往回调时不重置连续天数
+        self.stats["last_day"] = today.isoformat()
+        self.stats["best_streak"] = max(
+            int(self.stats.get("best_streak", 0)),
+            int(self.stats.get("streak", 0)))
+        if announce and not self.first_run:
+            if self.stats["streak"] > 1:
+                self.hint("连续陪伴 %d 天啦～" % self.stats["streak"])
+            else:
+                self.hint("今天也见到你啦～")
+            for _ in range(3):
+                self._spawn_heart()
+        self._check_milestones(save=False)
+        self.save_state()
+
+    def _bump_stat(self, key: str, n: int = 1):
+        try:
+            self.stats[key] = int(self.stats.get(key, 0)) + n
+        except Exception:
+            self.stats[key] = n
+        self._check_milestones()
+
+    def _check_milestones(self, save: bool = True):
+        days = self.days_together()
+        checks = [
+            ("day_7", days >= 7, "我们认识 7 天啦！"),
+            ("day_30", days >= 30, "陪伴一个月达成～"),
+            ("day_100", days >= 100, "100 天！团子超开心！"),
+            ("day_365", days >= 365, "一周年快乐！"),
+            ("feed_10", self.stats.get("feeds", 0) >= 10, "第 10 次投喂，谢谢！"),
+            ("feed_50", self.stats.get("feeds", 0) >= 50, "第 50 顿，团子圆了一点点"),
+            ("feed_100", self.stats.get("feeds", 0) >= 100, "100 顿大餐达成！"),
+            ("feed_500", self.stats.get("feeds", 0) >= 500, "500 顿！你是最佳铲屎官"),
+            ("pet_50", self.stats.get("pets", 0) >= 50, "被摸 50 次，呼噜呼噜…"),
+            ("pet_100", self.stats.get("pets", 0) >= 100, "100 次摸摸，最喜欢你了"),
+            ("play_50", self.stats.get("plays", 0) >= 50, "一起玩了 50 次！"),
+            ("checkin_7", self.checkin_streak >= 7, "连续签到 7 天！小鱼干管够～"),
+            ("snack_20", self.stats.get("snacks_fed", 0) >= 20, "吃掉 20 根小鱼干！"),
+            ("focus_1", self.stats.get("focus_sessions", 0) >= 1, "第一次专注完成，真棒！"),
+            ("focus_10", self.stats.get("focus_sessions", 0) >= 10, "专注 10 次，超厉害～"),
+            ("water_50", self.stats.get("water_cups", 0) >= 50, "喝满 50 杯水，健康满分！"),
+        ]
+        new_text = ""
+        for key, ok, text in checks:
+            if ok and key not in self.milestones:
+                self.milestones.add(key)
+                new_text = text
+        if new_text:
+            self.hint(new_text)
+            for _ in range(8):
+                self._spawn_heart()
+            if save:
+                self.save_state()
+
     # ---------------- 动作 ----------------
-    def jump(self, boost: int = 1):
-        """弹跳：连击数越高弹得越高（最多 +65%）。"""
-        self.stats["clicks"] += 1
+    def jump(self):
         if self.hop <= 0.5:
             g = 2600.0
-            mult = 1.0 + min(CFG["combo_boost_max"],
-                             CFG["combo_step"] * max(0, boost - 1))
-            self.hop_vel = math.sqrt(2 * g * self.jump_h) * mult
+            self.hop_vel = math.sqrt(2 * g * self.jump_h)
             self.hop = 0.01
-            self.squash = -0.30 - 0.06 * min(1.0, max(0, boost - 1) / 8.0)
+            self.squash = -0.30        # 起跳先拉长
 
-    def clicked(self):
-        """左键单击：连击判定 + 弹跳 + 十连击庆祝。"""
-        now = time.time()
-        if now - self._combo_last <= CFG["combo_window"]:
-            self.combo += 1
-        else:
-            self.combo = 1
-        self._combo_last = now
-        self.stats["max_combo"] = max(self.stats["max_combo"], self.combo)
-        self.jump(self.combo)
-        if self.combo in (3, 5, 8):
-            self.floats.append(["连击 ×%d" % self.combo, 0.0])
-        if self.combo % 10 == 0:
-            self._celebrate()
-
-    def _celebrate(self):
-        """十连击庆祝：星星 + 左右快速翻转 + 上行音效。"""
-        self.celebrate_until = time.time() + 1.6
-        self.stars = [[random.uniform(-self.sw * 0.45, self.sw * 0.45),
-                       random.uniform(0.0, 0.25)]
-                      for _ in range(random.randint(8, 12))]
-        self.floats.append(["十连击！", 0.0])
-        if not self.muted and self.on_beep:
-            self.on_beep("fanfare")
-
-    def _spawn_heart(self):
-        """在头顶冒一颗爱心。"""
-        self.hearts.append([
-            self.sw * 0.5 + random.uniform(-0.35, 0.35) * self.sw,
-            self.sh * 0.30 + random.uniform(-0.04, 0.04) * self.sh,
-            random.uniform(-16, 16),      # vx
-            random.uniform(-42, -22),     # vy
-            0.0,                          # age
-            random.uniform(1.0, 1.5),     # life
-            random.uniform(0.8, 1.2),     # size
-        ])
-
-    def pet(self):
-        """摸一摸：眯眼、冒爱心、打呼噜，心情秒变开心。"""
-        self.pet_until = time.time() + CFG["pet_duration"]
-        self.stats["pets"] += 1
+    def wake(self):
+        self.asleep = False
+        self.sleep_wake_until = time.time() + 60.0
         self.last_interact = time.time()
-        for _ in range(5):
-            self._spawn_heart()
-        if not self.muted and self.on_beep:
-            self.on_beep("purr")
+        if self.mood == "困困":
+            self.mood = "平静"
 
-    def drag_start(self, x: float, y: float):
-        self._drag_hist = [(time.time(), x, y)]
-
-    def drag_sample(self, x: float, y: float):
-        now = time.time()
-        self._drag_hist.append((now, x, y))
-        if len(self._drag_hist) > 24:
-            self._drag_hist.pop(0)
-
-    def drag_end(self):
-        """松手时按拖拽速度判定是否「猛拽惊吓」。"""
-        now = time.time()
-        if (len(self._drag_hist) >= 2
-                and now - self._scare_last > CFG["scare_cooldown"]):
-            t0, x0, y0 = self._drag_hist[0]
-            t1, x1, y1 = self._drag_hist[-1]
-            dt = max(0.02, t1 - t0)
-            speed = math.hypot(x1 - x0, y1 - y0) / dt
-            if speed >= CFG["scare_speed"]:
-                self.scare()
-        self._drag_hist = []
-
-    def scare(self):
-        """猛拽惊吓：冒「！！」、吓得发白 + 高频发抖 + 短促惊吓音。"""
-        self.scared_until = time.time() + 0.6
-        self._scare_last = time.time()
-        self.stats["scares"] += 1
-        self.floats.append(["！！", 0.0])
-        if not self.muted and self.on_beep:
-            self.on_beep("scare")
+    def tap(self):
+        self._bump_stat("clicks")
+        self.last_interact = time.time()
+        self.stop_walk()
+        if self.asleep:
+            self.wake()
+        self.jump()
+        self.save_state()
 
     def feed(self):
+        self.stop_walk()
+        if self.asleep:
+            self.wake()
+        self._bump_stat("feeds")
         before = self.satiety
         self.satiety = min(100.0, self.satiety + CFG["feed_value"])
         self.last_interact = time.time()
         gained = int(round(self.satiety - before))
-        self.stats["feeds"] += 1
         self.nom = 1.0
         self.floats.append([("+%d" % gained) if gained > 0 else "吃不下啦", 0.0])
         if CFG["sound_on_feed"] and not self.muted and self.on_beep:
@@ -985,11 +1044,140 @@ class PetCore:
         self.last_beep = time.time()
         self.save_state()
 
+    # ---------------- 零食 / 签到 ----------------
+    def can_checkin(self) -> bool:
+        return self.last_checkin != datetime.date.today().isoformat()
+
+    def checkin(self) -> bool:
+        today = datetime.date.today()
+        today_s = today.isoformat()
+        if self.last_checkin == today_s:
+            self.hint("今天已经签到过啦～")
+            return False
+        streak = 1
+        last = None
+        if self.last_checkin:
+            try:
+                last = datetime.date.fromisoformat(self.last_checkin)
+            except Exception:
+                last = None
+        if last is not None:
+            delta = (today - last).days
+            if delta == 1:
+                streak = int(self.checkin_streak) + 1
+            elif delta <= 0:
+                # 系统时间往回调时，不把连续签到直接清零
+                streak = max(1, int(self.checkin_streak))
+        self.checkin_streak = streak
+        self.best_checkin_streak = max(
+            int(self.best_checkin_streak), int(streak))
+        self.last_checkin = today_s
+        gain = int(CFG["checkin_snacks"])
+        self.snacks = min(999, int(self.snacks) + gain)
+        if self.asleep:
+            self.wake()
+        self.last_interact = time.time()
+        self._bump_stat("checkins")
+        self.floats.append(["小鱼干 +%d" % gain, 0.0])
+        if streak > 1:
+            self.hint("连续签到 %d 天！小鱼干 +%d" % (streak, gain))
+        else:
+            self.hint("签到成功！小鱼干 +%d" % gain)
+        for _ in range(6):
+            self._spawn_heart()
+        self.save_state()
+        return True
+
+    def feed_snack(self) -> bool:
+        if self.snacks <= 0:
+            self.hint("小鱼干吃完了，明天签到再领吧～")
+            return False
+        if self.satiety >= 99.0:
+            self.hint("现在吃不下，晚点再喂吧～")
+            return False
+        if self.asleep:
+            self.wake()
+        self.stop_walk()
+        self.snacks = max(0, int(self.snacks) - 1)
+        self._bump_stat("snacks_fed")
+        before = self.satiety
+        self.satiety = min(100.0, self.satiety + CFG["snack_value"])
+        self.last_interact = time.time()
+        gained = int(round(self.satiety - before))
+        self.nom = 1.0
+        self.floats.append(
+            [("小鱼干 +%d" % gained) if gained > 0 else "小鱼干～", 0.0])
+        self.hint("小鱼干真香～")
+        if CFG["sound_on_feed"] and not self.muted and self.on_beep:
+            self.on_beep("feed")
+        self.was_hungry = False
+        self.last_beep = time.time()
+        self.save_state()
+        return True
+
     def play(self):
-        self.stats["plays"] += 1
+        if self.asleep:
+            self.wake()
+        self.stop_walk()
+        self._bump_stat("plays")
         self.jump()
         self.nom = 0.7
         self.last_interact = time.time()
+        self.save_state()
+
+    def pet(self):
+        if self.asleep:
+            self.wake()
+        self.stop_walk()
+        self._bump_stat("pets")
+        self.last_interact = time.time()
+        self.hint("呼噜呼噜…")
+        for _ in range(5):
+            self._spawn_heart()
+        self.save_state()
+
+    def start_petting(self):
+        if self.petting:
+            return
+        self.stop_walk()
+        self.petting = True
+        self.pet()
+        self._next_heart = time.time() + 0.15
+
+    def stop_petting(self):
+        if not self.petting:
+            return
+        self.petting = False
+        self.save_state()
+
+    # ---------------- 换皮肤 / 改名 ----------------
+    def rename(self, value) -> bool:
+        name = self._clean_name(value)
+        if name == self.name:
+            return False
+        self.name = name
+        self.state["name"] = name
+        self.last_interact = time.time()
+        self.hint("以后我就叫「%s」啦～" % name)
+        for _ in range(4):
+            self._spawn_heart()
+        self.save_state()
+        return True
+
+    def set_skin(self, value) -> bool:
+        skin = self._clean_skin(value)
+        if skin == self.skin:
+            return False
+        self.skin = skin
+        self.state["skin"] = skin
+        self._tint_cache.clear()
+        self._sprite_cache.clear()
+        self.last_interact = time.time()
+        self.hint("换上了「%s」皮肤～" % skin)
+        for _ in range(4):
+            self._spawn_heart()
+        self.save_state()
+        return True
 
     def hint(self, text):
         self.hint_text = text
@@ -998,43 +1186,24 @@ class PetCore:
     def reset_satiety(self):
         self.satiety = 100.0
         self.was_hungry = False
+        self.wake()
         self.hint("满血复活！")
         self.save_state()
 
-    # ---------------- v1.4/v1.7.x：AI 聊天 + 辅导/学习/社交 ----------------
+    # ---------------- v1.5：AI 聊天 + 心理辅导 ----------------
     def chat_title(self):
-        """标题随模式切换（与 Windows 版一致）。"""
-        if self.ai_mode == "counsel":
-            return "和团子说说话 · 心理辅导"
-        if self.ai_mode == "study":
-            return "和团子一起学习"
-        if self.ai_mode == "social":
-            return "和团子聊聊人际"
-        if self.search_mode:
-            return "和团子聊天 · 联网搜索"
-        return "和团子聊天"
+        return ("和团子说说话 · 心理辅导" if self.ai_mode == "counsel"
+                else "和团子聊天")
 
     def welcome_lines(self):
         if self.ai_mode == "counsel":
             return ["团子：这里是我们的悄悄话时间……今天过得怎么样？",
-                    "（心理辅导模式：你说的每句话我都会记进心情日记，"
-                    "心情日记只存在你自己的电脑上）"]
-        if self.ai_mode == "study":
-            return ["团子：一起学习吧喵！想学什么、想练什么题？",
-                    "（学习模式：可以让我讲解概念 / 出题批改 / 做学习计划，"
-                    "问答会自动收进「我的学习笔记」）"]
-        if self.ai_mode == "social":
-            return ["团子：来啦～和同学、和人相处的事都能跟我说。",
-                    "（社交模式：不着急、不害怕、大胆、心细、脸皮厚——"
-                    "我会陪你练，也会帮你看懂复杂的人性；"
-                    "右键「社交小练习」每天练一小步）"]
+                    "（心理辅导模式：你说的每句话我都会记进心情日记）"]
         if self.ai_key:
-            if self.search_mode:
-                return ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
-                        "（联网搜索模式：复杂问题我会联网查证、带引用作答）"]
             return ["团子：喵～ 来找我玩啦，想聊什么？"]
         return ["团子：喵……我还没有 API Key，说话没力气。",
-                "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！"]
+                "把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！",
+                "也可以右键 →「设置」里填写。"]
 
     def journal_lines(self, n=20):
         if not self.journal:
@@ -1047,16 +1216,7 @@ class PetCore:
                                      time.localtime(float(e.get("t", 0))))
             except Exception:
                 tstr = "??"
-            badge = ""
-            if isinstance(e.get("mood"), int):
-                badge += " 心情%d" % e["mood"]
-            if e.get("tags"):
-                badge += " · " + "、".join(e["tags"])
-            if e.get("risk"):
-                badge += " ⚠"
-            if badge:
-                badge = "（%s）" % badge.strip()
-            lines.append("[%s]%s 你说：%s" % (tstr, badge, e.get("user", "")))
+            lines.append("[%s] 你说：%s" % (tstr, e.get("user", "")))
             lines.append("         团子：%s" % e.get("reply", ""))
         return lines
 
@@ -1087,18 +1247,19 @@ class PetCore:
             self._chat_log("团子：等一下啦，我还在想上一句……")
             return
         self._chat_log("你：" + text)
-        self.stats["chats"] += 1
         self.last_interact = time.time()
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
         threading.Thread(target=self._ai_worker, args=(text, self.ai_mode),
                          daemon=True).start()
 
-    def _set_api_key(self, raw):
-        key = raw.strip().strip('"').strip("'").strip()
+    def _set_api_key(self, raw) -> bool:
+        key = str(raw or "").strip().strip('"').strip("'").strip()
         if not (key.startswith("sk-") and len(key) >= 16):
-            self._chat_log("团子：这看起来不像 Key 呀……DeepSeek 的 Key 以 sk- 开头，复制完整再发一次？")
-            return
+            self._chat_log(
+                "团子：这看起来不像 Key 呀……DeepSeek 的 Key 以 sk- 开头，"
+                "复制完整再发一次？")
+            return False
         cfg = _ai_load_config()
         cfg["api_key"] = key
         cfg["model"] = CFG["ai_model"]
@@ -1110,6 +1271,7 @@ class PetCore:
         self._chat_bubble("Key 收到啦！")
         if not self.muted and self.on_beep:
             self.on_beep("feed")
+        return True
 
     def forget_key(self):
         cfg = _ai_load_config()
@@ -1118,341 +1280,54 @@ class PetCore:
         self.ai_key = ""
         self.chat_key_mode = True
         self.hint("AI Key 忘记啦")
-
-    def toggle_counsel(self):
-        self.ai_mode = "counsel" if self.ai_mode != "counsel" else "chat"
         self.save_state()
-        if self.ai_mode == "counsel":
+
+    def set_ai_mode(self, mode: str):
+        mode = "counsel" if mode == "counsel" else "chat"
+        if mode == self.ai_mode:
+            return
+        self.ai_mode = mode
+        self.save_state()
+        if mode == "counsel":
             self.hint("心理辅导模式开啦")
             self._chat_bubble("我在认真听哦…", 4.0)
         else:
             self.hint("切回聊天模式")
+
+    def toggle_counsel(self):
+        self.set_ai_mode("chat" if self.ai_mode == "counsel" else "counsel")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
-    def toggle_search(self):
-        """v1.7.1：联网搜索模式开关（气泡变淡蓝，API 声明联网工具）。"""
-        self.search_mode = not self.search_mode
-        self.save_state()
-        if self.search_mode:
-            self.hint("搜索模式开啦，查资料问我")
-            self._chat_bubble("联网查资料模式开啦～", 4.0)
-        else:
-            self.hint("搜索模式关啦")
-        if not self.muted and self.on_beep:
-            self.on_beep("reply")
-
-    def toggle_study(self):
-        """v1.7.4：学习模式开关（气泡变淡绿色）。"""
-        self.ai_mode = "study" if self.ai_mode != "study" else "chat"
-        self.save_state()
-        if self.ai_mode == "study":
-            self.hint("学习模式开啦")
-            self._chat_bubble("一起学习吧喵～", 4.0)
-        else:
-            self.hint("切回聊天模式")
-        if not self.muted and self.on_beep:
-            self.on_beep("reply")
-
-    def toggle_social(self):
-        """v1.7.5：社交模式开关（气泡变暖橘色）。"""
-        self.ai_mode = "social" if self.ai_mode != "social" else "chat"
-        self.save_state()
-        if self.ai_mode == "social":
-            self.hint("社交模式开啦，人情世故都能聊")
-            self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
-        else:
-            self.hint("切回聊天模式")
-        if not self.muted and self.on_beep:
-            self.on_beep("reply")
-
-    def social_tip(self):
-        """随机给一个今天就能做的社交小练习（本地，不耗 API）。"""
+    def _journal_add(self, user_text, reply):
+        """辅导模式每聊一轮自动记一条（存本地）。"""
         try:
-            tip = random.choice(_SOCIAL_TIPS)
-            self._chat_bubble(tip, 7.0)
-            self.hint("今天的社交小练习～")
-            self._chat_log("—— 社交小练习 ——")
-            self._chat_log(tip)
-            if not self.muted and self.on_beep:
-                self.on_beep("reply")
-        except Exception:
-            pass
-
-    # ---------------- v1.7.4：番茄钟 ----------------
-    def toggle_pomodoro(self):
-        """25 分钟专注 + 5 分钟休息，再点一次可提前结束。"""
-        now = time.time()
-        if self.pomo_kind:
-            self.pomo_kind = None
-            self.pomo_end = 0.0
-            self.hint("番茄钟先停啦")
-            self.save_state()
-            return
-        self.pomo_kind = "focus"
-        self.pomo_end = now + self.pomo_minutes * 60
-        self.hint("番茄钟开始，专注 %d 分钟！" % self.pomo_minutes)
-        self._chat_bubble("专注模式，喵！", 3.0)
-        if not self.muted and self.on_beep:
-            self.on_beep("reply")
-        self.save_state()
-
-    def pomo_text(self) -> str:
-        if not self.pomo_kind:
-            return ""
-        left = max(0, int(self.pomo_end - time.time()))
-        icon = "专注" if self.pomo_kind == "focus" else "休息"
-        return "%s %d:%02d" % (icon, left // 60, left % 60)
-
-    def _pomo_tick(self, dt: float):
-        if not self.pomo_kind:
-            return
-        now = time.time()
-        left = self.pomo_end - now
-        if left > 0:
-            if self.pomo_kind == "focus":
-                self.stats["study_sec"] += max(0.0, dt)
-            return
-        if self.pomo_kind == "focus":
-            self.stats["pomodoros"] += 1
-            self.pomo_kind = "break"
-            self.pomo_end = now + int(CFG["pomodoro_break_minutes"]) * 60
-            self.hint("番茄完成！休息 %d 分钟～" % int(CFG["pomodoro_break_minutes"]))
-            self._chat_bubble("专心这么久，喝口水喵～", 4.0)
-            self.jump()
-            if not self.muted and self.on_beep:
-                self.on_beep("fanfare")
-            self.save_state()
-        else:
-            self.pomo_kind = None
-            self.pomo_end = 0.0
-            self.hint("休息结束，继续加油喵！")
-            self._chat_bubble("休息好啦，继续加油！", 3.0)
-            if not self.muted and self.on_beep:
-                self.on_beep("reply")
-            self.save_state()
-
-    # ---------------- v1.7.4：学习笔记 / 心情报告 ----------------
-    def _study_add(self, q: str, a: str):
-        try:
-            self.study_notes.append({
-                "t": time.time(),
-                "q": str(q)[:300],
-                "a": str(a)[:800],
-            })
-            self.study_notes = self.study_notes[-int(CFG["study_note_max"]):]
-            _study_save(self.study_notes)
-        except Exception:
-            pass
-
-    def study_note_lines(self, n=12):
-        if not self.study_notes:
-            return ["—— 我的学习笔记 ——",
-                    "（还没有笔记。打开学习模式问我问题，我会自动记下来）"]
-        lines = ["—— 我的学习笔记 · 共 %d 条，最近 %d 条 ——"
-                 % (len(self.study_notes), min(n, len(self.study_notes)))]
-        for e in self.study_notes[-n:]:
-            try:
-                tstr = time.strftime("%m-%d %H:%M",
-                                     time.localtime(float(e.get("t", 0))))
-            except Exception:
-                tstr = "??"
-            lines.append("[%s] 你问：%s" % (tstr, e.get("q", "")))
-            lines.append("         团子：%s" % e.get("a", ""))
-        lines.append("（右键「清空学习笔记」可以全部删掉）")
-        return lines
-
-    def clear_study_notes(self):
-        try:
-            self.study_notes = []
-            _study_save([])
-            self.hint("学习笔记清空啦")
-        except Exception:
-            pass
-
-    def _social_add(self, q: str, a: str):
-        try:
-            self.social_notes.append({
-                "t": time.time(),
-                "q": str(q)[:300],
-                "a": str(a)[:800],
-            })
-            self.social_notes = self.social_notes[-int(CFG["social_note_max"]):]
-            _social_save(self.social_notes)
-        except Exception:
-            pass
-
-    def social_note_lines(self, n=12):
-        if not self.social_notes:
-            return ["—— 我的社交笔记 ——",
-                    "（还没有笔记。打开社交模式聊聊和同学相处的事，我会帮你记下来）"]
-        lines = ["—— 我的社交笔记 · 共 %d 条，最近 %d 条 ——"
-                 % (len(self.social_notes), min(n, len(self.social_notes)))]
-        for e in self.social_notes[-n:]:
-            try:
-                tstr = time.strftime("%m-%d %H:%M",
-                                     time.localtime(float(e.get("t", 0))))
-            except Exception:
-                tstr = "??"
-            lines.append("[%s] 你说：%s" % (tstr, e.get("q", "")))
-            lines.append("         团子：%s" % e.get("a", ""))
-        lines.append("（右键「清空社交笔记」可以全部删掉）")
-        return lines
-
-    def clear_social_notes(self):
-        try:
-            self.social_notes = []
-            _social_save([])
-            self.hint("社交笔记清空啦")
-        except Exception:
-            pass
-
-    def mood_report_lines(self):
-        """本周心情报告（本地统计，不耗 API）。"""
-        now = time.time()
-        week = [e for e in self.journal
-                if now - float(e.get("t", 0)) <= 7 * 86400]
-        days = {}
-        moods = []
-        tag_count = {}
-        risk_cnt = 0
-        for e in week:
-            try:
-                day = time.strftime("%m-%d", time.localtime(float(e.get("t", 0))))
-            except Exception:
-                day = "??"
-            days[day] = days.get(day, 0) + 1
-            m = e.get("mood")
-            if isinstance(m, int):
-                moods.append(m)
-            for t in (e.get("tags") or []):
-                tag_count[t] = tag_count.get(t, 0) + 1
-            if e.get("risk"):
-                risk_cnt += 1
-        lines = ["—— 团子的本周心情报告 ——"]
-        if not week:
-            lines.append("这七天还没有记录。打开「心理辅导模式」和我聊聊吧～")
-        else:
-            lines.append("这七天你找我聊了 %d 次，分布在 %d 天。"
-                         % (len(week), len(days)))
-            if moods:
-                avg = sum(moods) / len(moods)
-                trend = "平稳"
-                if len(moods) >= 4:
-                    half = len(moods) // 2
-                    first = sum(moods[:half]) / max(1, half)
-                    last = sum(moods[-half:]) / max(1, half)
-                    trend = ("在变好" if last > first + 5
-                             else "有点下滑" if last < first - 5 else "平稳")
-                lines.append("平均心情分：%d / 100（%s）" % (round(avg), trend))
-                lines.append("最近一次心情分：%d / 100" % moods[-1])
-            else:
-                lines.append("（这次的记录里还没有心情分，多聊几轮就会有了）")
-            top = sorted(tag_count.items(), key=lambda kv: kv[1],
-                         reverse=True)[:5]
-            if top:
-                lines.append("常聊的话题：" + "、".join(
-                    "%s×%d" % (k, v) for k, v in top))
-            if risk_cnt:
-                lines.append("⚠ 出现过 %d 次需要关注的信号。"
-                             "如果你正在难受，别一个人扛：可以聊聊，"
-                             "或拨打全国心理援助热线 12356。" % risk_cnt)
-            else:
-                lines.append("这周没有出现需要特别关注的信号，团子继续陪着你。")
-        return lines
-
-    def ledger_lines(self):
-        """小账本（与 Windows 版一致的核心统计）。"""
-        s = self.stats
-        h = int(s["online_sec"] // 3600)
-        m = int((s["online_sec"] % 3600) // 60)
-        study_min = int(s["study_sec"] // 60)
-        return [
-            "—— 团子的小账本 ——",
-            "被你点过      %d 次" % s["clicks"],
-            "喂过饭        %d 次" % s["feeds"],
-            "被逗过        %d 次" % s["plays"],
-            "被摸摸        %d 次" % s["pets"],
-            "被吓到        %d 次" % s["scares"],
-            "最高连击      %d 下" % s["max_combo"],
-            "陪聊过        %d 次" % s["chats"],
-            "见过你        %d 次" % s["launches"],
-            "陪你在线      %d 小时 %d 分钟" % (h, m),
-            "番茄钟完成    %d 个" % s["pomodoros"],
-            "专注学习      %d 分钟" % study_min,
-            "心情日记      %d 条" % len(self.journal),
-            "学习笔记      %d 条" % len(self.study_notes),
-            "社交笔记      %d 条" % len(self.social_notes),
-            "—— 团子都有好好记住哦。",
-        ]
-
-    def _journal_add(self, user_text, reply, meta=None):
-        """辅导模式每聊一轮自动记一条（含心情分/标签/风险标记）。"""
-        try:
-            meta = meta or {}
             self.journal.append({
                 "t": time.time(),
                 "user": user_text[:500],
                 "reply": reply[:500],
-                "mood": meta.get("mood"),
-                "tags": list(meta.get("tags") or [])[:3],
-                "risk": bool(meta.get("risk")),
             })
             self.journal = self.journal[-JOURNAL_MAX:]
             _journal_save(self.journal)
         except Exception:
             pass
 
-    def set_skin(self, name: str):
-        """v1.7.6：换皮肤（强色调倍率渲染）。"""
-        if name not in _SKIN_BY_NAME:
-            return
-        self.skin = name
-        self.save_state()
-        self.hint("新皮肤「%s」穿上啦" % name)
-        if not self.muted and self.on_beep:
-            self.on_beep("reply")
-
     def _ai_worker(self, user_text, mode):
         """后台线程：请求 DeepSeek，把结果交回主线程（Qt 定时器消化）。"""
         try:
-            searching = (mode == "chat" and self.search_mode)
-            risk = (mode == "counsel" and _risk_hit(user_text))
-            if mode == "counsel":
-                system = AI_COUNSEL_SYSTEM
-                if risk:
-                    system += ("\n（注意：主人这轮可能正处在危机中，"
-                               "请温和而认真地执行危机处理流程，不追问细节。）")
-                max_tokens = int(CFG["counsel_max_tokens"])
-            elif mode == "study":
-                system = AI_STUDY_SYSTEM
-                max_tokens = int(CFG["study_max_tokens"])
-            elif mode == "social":
-                system = AI_SOCIAL_SYSTEM
-                max_tokens = int(CFG["social_max_tokens"])
-            else:
-                system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
-                max_tokens = (220 if searching else CFG["ai_max_tokens"])
-            if mode == "counsel":
-                hist = self.ai_counsel_history
-            elif mode == "study":
-                hist = self.ai_study_history
-            elif mode == "social":
-                hist = self.ai_social_history
-            else:
-                hist = self.ai_history
+            system = AI_COUNSEL_SYSTEM if mode == "counsel" else AI_SYSTEM
+            hist = (self.ai_counsel_history if mode == "counsel"
+                    else self.ai_history)
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
             messages += list(hist[-CFG["ai_history"]:])
             messages.append({"role": "user", "content": user_text})
             ok, reply = ai_chat(self.ai_key, messages,
-                                model=(CFG["ai_search_model"] if searching
-                                       else self.ai_model),
+                                model=self.ai_model,
                                 base_url=self.ai_base_url,
                                 temperature=CFG["ai_temperature"],
-                                max_tokens=max_tokens,
-                                timeout=CFG["ai_timeout"],
-                                web_search=searching)
+                                max_tokens=CFG["ai_max_tokens"],
+                                timeout=CFG["ai_timeout"])
         except Exception as e:
             ok, reply = False, "错误:" + str(e)[:120]
         self.ai_pending.append((ok, reply, user_text, mode))
@@ -1465,38 +1340,17 @@ class PetCore:
         for ok, reply, user_text, mode in items:
             self.ai_busy = False
             if ok and reply:
-                meta = {}
-                if mode == "counsel":
-                    reply, meta = _parse_counsel_meta(reply)
-                    if not reply:
-                        reply = "我在听喵。"
-                    if _risk_hit(user_text):
-                        meta["risk"] = True
-                    self._journal_add(user_text, reply, meta)
-                if mode == "study":
-                    self._study_add(user_text, reply)
-                if mode == "social":
-                    self._social_add(user_text, reply)
-                if mode == "counsel":
-                    hist = self.ai_counsel_history
-                elif mode == "study":
-                    hist = self.ai_study_history
-                elif mode == "social":
-                    hist = self.ai_social_history
-                else:
-                    hist = self.ai_history
+                hist = (self.ai_counsel_history if mode == "counsel"
+                        else self.ai_history)
                 hist.append({"role": "user", "content": user_text})
                 hist.append({"role": "assistant", "content": reply})
                 limit = CFG["ai_history"] * 2 + 2
                 if len(hist) > limit:
                     hist[:] = hist[-limit:]
+                if mode == "counsel":
+                    self._journal_add(user_text, reply)   # 辅导自动记日记
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
-                if mode == "counsel" and meta.get("risk"):
-                    self._chat_log("【安全提示】如果你正在经历严重难受或有伤害自己的"
-                                   "念头，请立刻联系信任的人、专业机构，"
-                                   "或拨打全国心理援助热线 12356；紧急危险请拨 110/120。")
-                    self.hint("我在呢，别一个人扛")
                 if not self.muted and self.on_beep:
                     self.on_beep("reply")
             elif ok:
@@ -1508,7 +1362,8 @@ class PetCore:
                 _ai_save_config(cfg)
                 self.ai_key = ""
                 self.chat_key_mode = True
-                self._chat_log("团子：%s 这把 Key 我先忘掉了，再发我一把新的吧～" % reply[4:])
+                self._chat_log(
+                    "团子：%s 这把 Key 我先忘掉了，再发我一把新的吧～" % reply[4:])
             else:
                 self._chat_log("团子：呜……%s" % reply)
                 self._chat_bubble("喵？连不上…")
@@ -1522,12 +1377,12 @@ class PetCore:
             if ev[0] == "peers":
                 self.net_peers = ev[1]
             elif ev[0] == "guest_in":
-                # v1.6.4：老客猫还在离场动画时直接换新客
                 if self.guest and self.guest.get("phase") == "leave":
                     self.guest = None
                 if self.guest is None:
-                    self.guest = {"name": ev[1], "color": ev[2], "phase": "enter",
-                                  "x": -self.sw, "hop": 0.0, "hop_vel": 0.0,
+                    self.guest = {"name": ev[1], "color": ev[2],
+                                  "phase": "enter", "x": -self.sw,
+                                  "hop": 0.0, "hop_vel": 0.0,
                                   "nx": 0.0, "bump": 0.0, "_bump_at": 0.0}
                     self.hint("%s 家的团子来玩啦！" % ev[1])
                     if not self.muted and self.on_beep:
@@ -1537,7 +1392,7 @@ class PetCore:
                     self.guest["phase"] = "leave"
             elif ev[0] == "travel":
                 ok, why = ev[1], ev[2]
-                self._visit_pending = False       # v1.6.4：在途标记复位
+                self._visit_pending = False
                 if ok:
                     self.away = {"phase": "out", "host": self._visit_target,
                                  "x": 0.0, "t0": time.time()}
@@ -1549,9 +1404,10 @@ class PetCore:
                     self.hint("回家啦～")
             elif ev[0] == "gift":
                 label = ev[1]
-                self.gift_busy = False           # v1.6.4：送出完成才允许再送
+                self.gift_busy = False
                 self._chat_bubble(label, 8.0)
-                self._chat_log("团子：谢谢主人的礼物！%s 收进礼物舱啦～" % label)
+                self._chat_log(
+                    "团子：谢谢主人的礼物！%s 收进礼物舱啦～" % label)
                 if not self.muted and self.on_beep:
                     self.on_beep("fanfare")
             elif ev[0] == "gift_fail":
@@ -1565,19 +1421,32 @@ class PetCore:
             elif ev[0] == "net_error":
                 self.hint(ev[1][:22])
 
-    # ---------------- v1.6：串门暗号 ----------------
+    def set_allow_visit(self, allow: bool):
+        self.allow_visit = bool(allow)
+        try:
+            self.nm.set_allow(self.allow_visit)
+        except Exception:
+            pass
+        self.state["allow_visit"] = self.allow_visit
+        self.save_state()
+
     def join_room(self, code):
-        code = (code or "").strip().upper()[:12]
+        code = "".join(
+            ch for ch in str(code or "").strip().upper()
+            if ch.isalnum() or ch in "-_")[:12]
         if not code:
             self.hint("没有填暗号哦")
-            return
+            return False
         ok = self.nm.start_mqtt(code, CFG["mqtt_broker"], CFG["mqtt_port"])
         if ok:
             self.net_room = code
             self.save_state()
             self.hint("已加入暗号房间 %s" % code)
+        elif not pet_net.HAS_MQTT:
+            self.hint("没装 paho-mqtt，暂时只能局域网串门")
         else:
             self.hint("暗号房间连不上…稍后再试")
+        return bool(ok)
 
     def leave_room(self):
         self.nm.stop_mqtt()
@@ -1586,8 +1455,9 @@ class PetCore:
         self.hint("已退出暗号房间")
 
     def _visit_peer(self, peer):
-        if self.away:
+        if self.away or self._visit_pending:
             return
+        self._visit_pending = True
         self._visit_target = str(peer.get("host", "邻居家"))
         if peer.get("mqtt"):
             self.nm.visit_mqtt(peer.get("mqtt_id"))
@@ -1615,13 +1485,15 @@ class PetCore:
         elif g["phase"] == "play":
             if now >= g.get("t", now):
                 g["t"] = now + random.uniform(0.9, 2.2)
-                g["nx"] = max(sc(10), min(self.win_w - self.sw - sc(10),
-                                          cx - self.sw // 2 - sc(44)
-                                          + random.uniform(-self.sw * 0.75,
-                                                           self.sw * 0.6)))
+                g["nx"] = max(
+                    sc(10), min(self.win_w - self.sw - sc(10),
+                                cx - self.sw // 2 - sc(44)
+                                + random.uniform(-self.sw * 0.75,
+                                                 self.sw * 0.6)))
                 if g["hop"] <= 0:
                     g["hop"] = 0.01
-                    g["hop_vel"] = math.sqrt(2 * 2600.0 * (self.jump_h * 0.55))
+                    g["hop_vel"] = math.sqrt(
+                        2 * 2600.0 * (self.jump_h * 0.55))
             g["x"] += (g["nx"] - g["x"]) * min(1.0, dt * 2.0)
             if abs(g["x"] + self.sw // 2 - cx) < sc(30) \
                     and now - g.get("_bump_at", 0) > 2.0:
@@ -1652,7 +1524,6 @@ class PetCore:
             if a["x"] >= self.win_w + self.sw - 4:
                 a["phase"] = "away"
         elif a["phase"] == "away":
-            # v1.6.4：访客端自持截止时间——主人家掉线/崩溃也能自动回家
             if now - a.get("t0", now) > CFG["net_visit_seconds"] + 15:
                 self._go_home()
         elif a["phase"] == "back":
@@ -1672,7 +1543,8 @@ class PetCore:
                     res["category_cn"], res["colors"] or ["神秘色"])
             except Exception:
                 label = None
-        label = label or pet_gift.local_name(res["category_cn"], res["dominant"])
+        label = label or pet_gift.local_name(
+            res["category_cn"], res["dominant"])
         try:
             self.gift_cabin.add(img, res["category"], label, res["colors"])
             self.net_pending.append(("gift", label))
@@ -1695,8 +1567,312 @@ class PetCore:
         threading.Thread(target=self._gift_worker, args=(c.img.copy(), res),
                          daemon=True).start()
 
+    def set_night_mode(self, enabled: bool):
+        self.night_mode = bool(enabled)
+        if not self.night_mode:
+            self.wake()
+        self.save_state()
+
+    # ---------------- 专注番茄钟 ----------------
+    def focus_active(self) -> bool:
+        return self.focus_end > time.time()
+
+    def focus_left(self) -> int:
+        if self.focus_end <= 0:
+            return 0
+        return max(0, int(math.ceil(self.focus_end - time.time())))
+
+    def start_focus(self, minutes: int) -> bool:
+        try:
+            minutes = int(minutes)
+        except Exception:
+            return False
+        if minutes <= 0 or minutes > 180:
+            return False
+        if self.asleep:
+            self.wake()
+        self.stop_walk()
+        now = time.time()
+        self.focus_minutes = minutes
+        self.focus_total = float(minutes * 60)
+        self.focus_end = now + self.focus_total
+        self.last_interact = now
+        self.petting = False
+        self.mood = "专注"
+        self.mood_bubble_until = 0.0
+        self.hint("番茄钟开始，%d 分钟后见～" % minutes)
+        return True
+
+    def stop_focus(self, quiet: bool = False) -> bool:
+        was_active = self.focus_active()
+        self.focus_end = 0.0
+        self.focus_total = 0.0
+        self.focus_minutes = 0
+        if was_active and not quiet:
+            self.last_interact = time.time()
+            self.hint("这次专注先到这里～")
+        return was_active
+
+    def _finish_focus(self):
+        minutes = int(self.focus_minutes)
+        self.focus_end = 0.0
+        self.focus_total = 0.0
+        self.focus_minutes = 0
+        self._bump_stat("focus_sessions")
+        try:
+            self.stats["focus_minutes"] = (
+                int(self.stats.get("focus_minutes", 0)) + minutes)
+        except Exception:
+            self.stats["focus_minutes"] = minutes
+        gain = int(CFG["focus_reward_snacks"])
+        self.snacks = min(999, int(self.snacks) + gain)
+        self.last_interact = time.time()
+        self.floats.append(["专注完成", 0.0])
+        self.hint("专注完成！奖励小鱼干 +%d" % gain)
+        for _ in range(8):
+            self._spawn_heart()
+        if not self.muted and self.on_beep:
+            self.on_beep("feed")
+        self.save_state()
+
+    # ---------------- 喝水提醒 ----------------
+    def _in_water_hours(self, now: float) -> bool:
+        t = datetime.datetime.fromtimestamp(now).time()
+        start, end = self._water_start_t, self._water_end_t
+        if start <= end:
+            return start <= t < end
+        return t >= start or t < end
+
+    def _update_water(self, now: float):
+        if not self.water_reminder:
+            return
+        if now < self._water_next:
+            return
+        self._water_next = now + self.water_interval_s
+        if not self._in_water_hours(now):
+            return
+        if self.asleep:
+            self._water_next = now + 15 * 60.0
+            return
+        if self.focus_active():
+            # 专注时先不打断，等一会儿再看你忙完没有
+            self._water_next = now + 5 * 60.0
+            return
+        self.hint("该喝水啦～ 团子提醒你")
+
+    def drink_water(self) -> bool:
+        now = time.time()
+        today_s = datetime.date.today().isoformat()
+        if self.water_day != today_s:
+            self.water_day = today_s
+            self.water_today = 0
+        self.water_today = min(99, int(self.water_today) + 1)
+        self._bump_stat("water_cups")
+        self._water_next = now + self.water_interval_s
+        if self.asleep:
+            self.wake()
+        self.last_interact = now
+        self.floats.append(["+1 杯水", 0.0])
+        self.hint("咕嘟咕嘟～今天第 %d 杯水" % self.water_today)
+        self.save_state()
+        return True
+
+    def set_water_reminder(self, enabled: bool):
+        self.water_reminder = bool(enabled)
+        if self.water_reminder:
+            self._water_next = time.time() + self.water_interval_s
+            self.hint("喝水提醒已开启，每 %d 分钟轻轻提醒你"
+                      % int(self.water_interval_min))
+        else:
+            self.hint("喝水提醒已关闭")
+        self.save_state()
+
+    # ---------------- v1.4 设置 ----------------
+    def set_click_through(self, enabled: bool):
+        self.click_through = bool(enabled)
+        if self.click_through:
+            self.hint("透明区域点击穿透已开启")
+        else:
+            self.hint("透明区域点击穿透已关闭")
+        self.save_state()
+
+    def set_auto_walk(self, enabled: bool):
+        self.auto_walk = bool(enabled)
+        if self.auto_walk:
+            self.walk_next = time.time() + random.uniform(
+                CFG["walk_gap_min"], CFG["walk_gap_max"])
+            self.hint("会自己散步啦～")
+        else:
+            self.stop_walk()
+            self.hint("先乖乖待着，不散步了")
+        self.save_state()
+
+    def set_eco_mode(self, enabled: bool):
+        self.eco_mode = bool(enabled)
+        self.hint("省电模式已开启" if self.eco_mode else "省电模式已关闭")
+        self.save_state()
+
+    def apply_settings(self, values: dict) -> bool:
+        """设置窗口统一入口：一次保存，只提示一次。"""
+        if not isinstance(values, dict):
+            return False
+        changed = False
+
+        name = self._clean_name(values.get("name", self.name))
+        if name != self.name:
+            self.name = name
+            self.state["name"] = name
+            changed = True
+
+        skin = self._clean_skin(values.get("skin", self.skin))
+        if skin != self.skin:
+            self.skin = skin
+            self.state["skin"] = skin
+            self._tint_cache.clear()
+            self._sprite_cache.clear()
+            changed = True
+
+        night_changed = False
+        night_mode = self._safe_bool(
+            values.get("night_mode", self.night_mode), self.night_mode)
+        if night_mode != self.night_mode:
+            self.night_mode = night_mode
+            night_changed = True
+            changed = True
+
+        night_start = self._clean_hhmm(
+            values.get("night_start", self.night_start), self.night_start)
+        night_end = self._clean_hhmm(
+            values.get("night_end", self.night_end), self.night_end)
+        if (night_start, night_end) != (self.night_start, self.night_end):
+            self.night_start = night_start
+            self.night_end = night_end
+            self._night_start_t = datetime.time.fromisoformat(night_start)
+            self._night_end_t = datetime.time.fromisoformat(night_end)
+            self.state["night_start"] = night_start
+            self.state["night_end"] = night_end
+            night_changed = True
+            changed = True
+
+        water_reminder = self._safe_bool(
+            values.get("water_reminder", self.water_reminder),
+            self.water_reminder)
+        water_interval = self._safe_int(
+            values.get("water_interval_min", self.water_interval_min), 5, 240)
+        water_start = self._clean_hhmm(
+            values.get("water_start", self.water_start), self.water_start)
+        water_end = self._clean_hhmm(
+            values.get("water_end", self.water_end), self.water_end)
+        if (water_reminder, water_interval, water_start, water_end) != (
+                self.water_reminder, self.water_interval_min,
+                self.water_start, self.water_end):
+            self.water_reminder = water_reminder
+            self.water_interval_min = water_interval
+            self.water_start = water_start
+            self.water_end = water_end
+            self._water_start_t = datetime.time.fromisoformat(water_start)
+            self._water_end_t = datetime.time.fromisoformat(water_end)
+            self._water_next = time.time() + self.water_interval_s
+            self.state["water_start"] = water_start
+            self.state["water_end"] = water_end
+            self.state["water_interval_min"] = water_interval
+            self.state["water_reminder"] = water_reminder
+            changed = True
+
+        click_through = self._safe_bool(
+            values.get("click_through", self.click_through), self.click_through)
+        if click_through != self.click_through:
+            self.click_through = click_through
+            self.state["click_through"] = click_through
+            changed = True
+
+        auto_walk = self._safe_bool(
+            values.get("auto_walk", self.auto_walk), self.auto_walk)
+        if auto_walk != self.auto_walk:
+            self.auto_walk = auto_walk
+            self.state["auto_walk"] = auto_walk
+            if not auto_walk:
+                self.stop_walk()
+            else:
+                self.walk_next = time.time() + random.uniform(
+                    CFG["walk_gap_min"], CFG["walk_gap_max"])
+            changed = True
+
+        eco_mode = self._safe_bool(
+            values.get("eco_mode", self.eco_mode), self.eco_mode)
+        if eco_mode != self.eco_mode:
+            self.eco_mode = eco_mode
+            self.state["eco_mode"] = eco_mode
+            changed = True
+
+        allow_visit = self._safe_bool(
+            values.get("allow_visit", self.allow_visit), self.allow_visit)
+        if allow_visit != self.allow_visit:
+            self.allow_visit = allow_visit
+            self.state["allow_visit"] = allow_visit
+            try:
+                self.nm.set_allow(allow_visit)
+            except Exception:
+                pass
+            changed = True
+
+        ai_mode = str(values.get("ai_mode", self.ai_mode) or "chat")
+        if ai_mode not in ("chat", "counsel"):
+            ai_mode = self.ai_mode
+        if ai_mode != self.ai_mode:
+            self.ai_mode = ai_mode
+            self.state["ai_mode"] = ai_mode
+            changed = True
+
+        if changed:
+            self.last_interact = time.time()
+            if night_changed:
+                if not self.night_mode:
+                    self.wake()
+                elif not self._in_night(time.time()):
+                    self.asleep = False
+            self.hint("设置已保存～")
+            for _ in range(3):
+                self._spawn_heart()
+            self.save_state()
+        return changed
+
+    # ---------------- 夜间 ----------------
+    def _night_times(self):
+        return self._night_start_t, self._night_end_t
+
+    def _in_night(self, now: float) -> bool:
+        start, end = self._night_times()
+        t = datetime.datetime.fromtimestamp(now).time()
+        if start <= end:
+            return start <= t < end
+        return t >= start or t < end
+
+    def _update_night(self, now: float):
+        if self.force_asleep:
+            self.asleep = True
+            return
+        if self.focus_active():
+            # 陪你专注的时候不睡
+            self.asleep = False
+            return
+        if not self.night_mode or not self._in_night(now):
+            self.asleep = False
+            return
+        if now < self.sleep_wake_until:
+            self.asleep = False
+            return
+        idle = now - self.last_interact
+        self.asleep = idle > CFG["night_idle_seconds"]
+
     # ---------------- 心情 ----------------
     def _update_mood(self):
+        if self.focus_active():
+            self.mood = "专注"
+            return
+        if self.asleep:
+            self.mood = "困困"
+            return
         if self.satiety < CFG["hungry_threshold"]:
             self.mood = "饿慌"
         else:
@@ -1711,6 +1887,11 @@ class PetCore:
     # ---------------- 随机小动作 ----------------
     def _update_idle(self, dt, now):
         act = self.idle
+        if self.asleep:
+            if act["type"] is not None:
+                act["type"] = None
+                act["next"] = now + random.uniform(CFG["idle_min"], CFG["idle_max"])
+            return
         if act["type"] is None:
             if self.hop <= 0:
                 if now >= act["next"]:
@@ -1723,76 +1904,164 @@ class PetCore:
                 act["type"] = None
                 act["next"] = now + random.uniform(CFG["idle_min"], CFG["idle_max"])
 
+    # ---------------- 散步 / 甩飞 ----------------
+    def start_walk(self, manual: bool = False) -> bool:
+        now = time.time()
+        if self.asleep:
+            self.wake()
+        if self.focus_active():
+            if manual:
+                self.hint("专注完再去散步吧～")
+            return False
+        if self.flinging or self.petting:
+            return False
+        self.walking = True
+        self.walk_phase = 0.0
+        self.walk_dir = random.choice((-1, 1))
+        self.walk_until = now + random.uniform(
+            CFG["walk_min_seconds"], CFG["walk_max_seconds"])
+        if manual:
+            self.last_interact = now
+            self.hint("出去溜达一圈～")
+        return True
+
+    def stop_walk(self, schedule_next: bool = True):
+        if not self.walking:
+            self.walk_dx = 0.0
+            return
+        self.walking = False
+        self.walk_dx = 0.0
+        if schedule_next:
+            self.walk_next = time.time() + random.uniform(
+                CFG["walk_gap_min"], CFG["walk_gap_max"])
+
+    def turn_walk(self):
+        """撞到屏幕边缘时掉头。"""
+        if self.walking:
+            self.walk_dir *= -1
+            self.walk_phase = 0.0
+
+    def start_fling(self) -> bool:
+        if self.petting:
+            self.stop_petting()
+        self.stop_walk()
+        self.flinging = True
+        self.wake()
+        self.last_interact = time.time()
+        self.hint("哇——飞起来啦！")
+        for _ in range(3):
+            self._spawn_heart()
+        return True
+
+    def end_fling(self):
+        if not self.flinging:
+            return
+        self.flinging = False
+        self.squash = max(self.squash, 0.22)
+        self.walk_next = time.time() + random.uniform(
+            CFG["walk_gap_min"], CFG["walk_gap_max"])
+
+    def animation_busy(self) -> bool:
+        """当前是否值得用高帧率。"""
+        now = time.time()
+        return bool(
+            self.petting or self.flinging or self.walking
+            or self.hop > 0.0 or self.nom > 0.05
+            or self.hearts or self.floats
+            or now < self.hint_until or now < self.mood_bubble_until
+            or (self.focus_active() and self.focus_left() <= 60))
+
+    def target_fps(self) -> int:
+        if self.eco_mode:
+            if self.asleep:
+                return int(CFG["fps_sleep"])
+            if not self.animation_busy():
+                return int(CFG["fps_idle"])
+        return int(CFG["fps_active"])
+
+    def _update_walk(self, now: float, dt: float):
+        if self.walking:
+            if (self.asleep or self.focus_active()
+                    or self.petting or self.flinging):
+                self.stop_walk()
+                return
+            self.walk_phase += dt
+            self.walk_dx = self.walk_dir * CFG["walk_speed"] * dt
+            if now >= self.walk_until:
+                self.stop_walk()
+            return
+        self.walk_dx = 0.0
+        if (not self.auto_walk or self.asleep or self.focus_active()
+                or self.petting or self.flinging or self.hop > 0.5):
+            return
+        if now >= self.walk_next:
+            self.start_walk(manual=False)
+
+    # ---------------- 爱心 / 摸摸 ----------------
+    def _spawn_heart(self):
+        half = max(1, self.sw // 3)
+        cx = self.win_w // 2 + random.randint(-half, half)
+        cat_top = self.floor_y - self.sh - int(self.hop)
+        y = cat_top + random.randint(max(1, self.sh // 5),
+                                     max(2, int(self.sh * 0.85)))
+        self.hearts.append({
+            "x": float(cx),
+            "y": float(y),
+            "vx": random.uniform(-sc(18), sc(18)),
+            "vy": -random.uniform(sc(26), sc(48)),
+            "size": max(2, sc(random.uniform(4.5, 7.5))),
+            "age": 0.0,
+            "life": random.uniform(1.2, 1.8),
+        })
+        if len(self.hearts) > 40:
+            self.hearts = self.hearts[-40:]
+
+    def _update_petting(self, dt, now):
+        if not self.petting:
+            return
+        self.last_interact = now
+        if now >= self._next_heart:
+            self._spawn_heart()
+            self._next_heart = now + random.uniform(0.18, 0.30)
+
     # ---------------- 每帧 ----------------
     def tick(self):
         now = time.time()
         dt = min(0.15, max(0.001, now - self._last_t))
         self._last_t = now
 
-        # —— v1.4：消化后台 AI 回复；等待时头顶保持「……」——
+        # —— v1.5：消化后台 AI 回复；等待时头顶保持「……」——
         self._ai_drain()
-        self._pomo_tick(dt)
         if self.ai_busy and now > self.chat_bubble_until:
             self.chat_bubble_text = "……"
             self.chat_bubble_until = now + 0.8
 
-        # —— v1.5：串门事件 + 客猫/出门动画 + 调试钩子 ——
+        # —— v1.5：串门事件 + 客猫 / 出门动画 ——
         self._net_drain()
         self._update_guest(dt, now)
         self._update_away(dt, now)
-        if (os.environ.get("DESKCAT_VISIT") and not self._visit_test_done
-                and now - self._t0 > 2.0):
-            self._visit_test_done = True
-            port = os.environ.get("DESKCAT_VISIT_PORT")
-            try:
-                port = int(port) if port else None
-            except Exception:
-                port = None
-            self.nm.visit(os.environ["DESKCAT_VISIT"], port=port)
-        if (os.environ.get("DESKCAT_DRAWTEST") and not self._drawtest_done
-                and now - self._t0 > 2.0):
-            self._drawtest_done = True
-            self._drawtest_mac()
-        if (os.environ.get("DESKCAT_ROOM") and not self._roomtest_done
-                and now - self._t0 > 1.0):
-            self._roomtest_done = True
-            self.net_room = os.environ["DESKCAT_ROOM"].strip().upper()[:12]
-            self.nm.start_mqtt(self.net_room, CFG["mqtt_broker"], CFG["mqtt_port"])
-        if (os.environ.get("DESKCAT_ROOMVISIT") and not self._roomvisit_done
-                and 6.0 < now - self._t0 < 16.0):
-            p = self.nm.mqtt_peer()
-            if p:
-                self._roomvisit_done = True
-                self._visit_target = p.get("host", "暗号好友")
-                self.nm.visit_mqtt(p.get("mqtt_id"))
-        if (os.environ.get("DESKCAT_NETDUMP") and not self._netdump_done
-                and now - self._t0 > 12.0):
-            self._netdump_done = True
-            try:
-                dump = {
-                    "peers": [p["host"] for p in self.net_peers],
-                    "guest": (self.guest or {}).get("phase"),
-                    "away": (self.away or {}).get("phase"),
-                    "gifts": [it.get("label") for it in self.gift_cabin.items],
-                    "mqtt": self.nm.mqtt_status,
-                    "room": self.net_room,
-                    "mqtt_peer": (self.nm.mqtt_peer() or {}).get("host"),
-                }
-                with open(os.environ["DESKCAT_NETDUMP"], "w",
-                          encoding="utf-8") as f:
-                    json.dump(dump, f, ensure_ascii=False, indent=2)
-            except Exception:
-                pass
-        if (os.environ.get("DESKCAT_TESTQUIT") and now - self._t0
-                > _safe_float(os.environ["DESKCAT_TESTQUIT"], 0.0)):
-            if self.on_quit:
-                self.on_quit()
 
-        self.satiety = max(0.0, self.satiety - dt / CFG["decay_seconds"])
+        # 番茄钟到点：结算奖励（先于夜间/心情，让完成提示能显示出来）
+        if self.focus_end > 0 and now >= self.focus_end:
+            self._finish_focus()
+
+        self._update_night(now)
+        in_night = self._in_night(now)
+        if getattr(self, "_was_night", False) and not in_night and self.night_mode:
+            # 夜里守着你，天亮说声早安
+            self.hint("早上好～")
+            for _ in range(3):
+                self._spawn_heart()
+        self._was_night = in_night
+
+        decay = dt / CFG["decay_seconds"] * (0.5 if self.asleep else 1.0)
+        self.satiety = max(0.0, self.satiety - decay)
         hungry = self.satiety < CFG["hungry_threshold"]
 
-        if hungry and not self.muted:
-            if not self.was_hungry or now - self.last_beep > CFG["beep_interval"]:
+        if hungry and not self.muted and not self.asleep and not self.focus_active():
+            night_quiet = self.night_mode and in_night
+            if not night_quiet and (not self.was_hungry
+                                    or now - self.last_beep > CFG["beep_interval"]):
                 if self.on_beep:
                     self.on_beep("alarm")
                 self.last_beep = now
@@ -1804,14 +2073,28 @@ class PetCore:
         # —— 随机小动作：静置时自顾自做点微动画 ——
         self._update_idle(dt, now)
 
-        # —— 心情气泡：偶尔冒一句心情台词（AI 气泡在时不抢戏）——
-        if (now >= self.mood_bubble_at and self.hop <= 0
-                and time.time() >= self.hint_until
-                and time.time() >= self.chat_bubble_until):
+        # —— 自动散步：窗口层负责真正移动，核心只给方向和步长 ——
+        self._update_walk(now, dt)
+
+        # —— 摸摸：持续冒爱心 ——
+        self._update_petting(dt, now)
+
+        # —— 跨天检查：连续陪伴 + 每日问候 ——
+        if now - self._last_day_check > 30.0:
+            self._last_day_check = now
+            self._update_day(now, announce=True)
+
+        # —— 喝水提醒：白天每隔一段时间轻轻说一句 ——
+        self._update_water(now)
+
+        # —— 心情气泡：偶尔冒一句心情台词（睡觉/专注时不冒）——
+        if (not self.asleep and not self.focus_active()
+                and now >= self.mood_bubble_at and self.hop <= 0
+                and now >= self.hint_until):
             self.mood_bubble_text = MOOD_LINES.get(self.mood, "")
             if self.mood_bubble_text:
-                self.mood_bubble_until = time.time() + 3.4
-            self.mood_bubble_at = time.time() + random.uniform(
+                self.mood_bubble_until = now + 3.4
+            self.mood_bubble_at = now + random.uniform(
                 CFG["mood_bubble_min"], CFG["mood_bubble_max"])
 
         if self.hop > 0 or self.hop_vel > 0:
@@ -1829,28 +2112,18 @@ class PetCore:
             f[1] += dt
         self.floats = [f for f in self.floats if f[1] < 1.2]
 
-        # —— v1.2：爱心粒子 + 悬停冒爱心 ——
-        alive = []
         for h in self.hearts:
-            h[4] += dt
-            if h[4] < h[5]:
-                h[0] += h[2] * dt
-                h[1] += h[3] * dt
-                h[3] -= 40.0 * dt
-                alive.append(h)
-        self.hearts = alive
-        if self.hover:
-            if (now - self.last_interact > 4.0
-                    and now >= self._hover_heart_at):
-                self._spawn_heart()
-                self._hover_heart_at = now + random.uniform(3.0, 5.0)
-        else:
-            self._hover_heart_at = now + random.uniform(3.0, 5.0)
+            h["age"] += dt
+            h["x"] += h["vx"] * dt
+            h["y"] += h["vy"] * dt
+        self.hearts = [h for h in self.hearts if h["age"] < h["life"]]
 
     # ---------------- 绘制 ----------------
     def _tinted(self, rm: float, gm: float, bm: float) -> Image.Image:
-        """按 RGB 倍率给猫上色；1.0 表示不变。支持红(饿)/粉(开心)/蓝(委屈)。"""
-        if rm == 1.0 and gm == 1.0 and bm == 1.0:
+        """皮肤倍率 × 心情倍率一起给猫上色；1.0 表示不变。"""
+        sr, sg, sb = SKINS.get(self.skin, SKINS["原色"])
+        rm, gm, bm = rm * sr, gm * sg, bm * sb
+        if abs(rm - 1) < 0.001 and abs(gm - 1) < 0.001 and abs(bm - 1) < 0.001:
             return self.base
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
         if key in self._tint_cache:
@@ -1866,15 +2139,17 @@ class PetCore:
         return out
 
     def _sprite(self, sx: float, sy: float, tint) -> Image.Image:
-        key = (round(tint[0], 3), round(tint[1], 3), round(tint[2], 3),
-               round(sx, 3), round(sy, 3))
+        # 缩放量化到 1/250：呼吸这种微幅变化会复用缓存，省掉大量重采样
+        qx = round(sx * 250) / 250
+        qy = round(sy * 250) / 250
+        key = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2), qx, qy)
         img = self._sprite_cache.get(key)
         if img is None:
             b = self._tinted(tint[0], tint[1], tint[2])
-            w = max(8, int(round(b.width * sx)))
-            h = max(8, int(round(b.height * sy)))
+            w = max(8, int(round(b.width * qx)))
+            h = max(8, int(round(b.height * qy)))
             img = b if (w, h) == b.size else b.resize((w, h), Image.LANCZOS)
-            if len(self._sprite_cache) > 48:
+            if len(self._sprite_cache) > 72:
                 self._sprite_cache.clear()
             self._sprite_cache[key] = img
         return img
@@ -1883,7 +2158,8 @@ class PetCore:
         now = time.time() - self._t0
         hungry = self.satiety < CFG["hungry_threshold"]
 
-        breath = 1 + 0.014 * math.sin(now * 1.9)
+        breath_speed = 0.65 if self.asleep else 1.0
+        breath = 1 + 0.014 * math.sin(now * 1.9 * breath_speed)
         stretch = 0.0
         if self.hop > 0:
             stretch = min(0.10, abs(self.hop_vel) / 5200.0)
@@ -1893,6 +2169,17 @@ class PetCore:
             wob = math.sin(now * 24) * 0.05 * self.nom
             sx *= 1 + wob
             sy *= 1 - wob
+        if self.asleep:
+            sy *= 0.94
+            sx *= 1.03
+        if self.petting:
+            wig = math.sin(now * 18) * 0.025
+            sx *= 1 + wig
+            sy *= 1 - wig
+        if self.flinging:
+            wig = math.sin(now * 22) * 0.035
+            sx *= 1 + wig
+            sy *= 1 - wig
 
         # —— 随机小动作微动画（idle）——
         idle_dx = 0
@@ -1911,19 +2198,7 @@ class PetCore:
             p = act["t"] / act["dur"]
             idle_dx = int(math.sin(p * math.pi * 2) * sc(9))   # 左右轻晃
 
-        # —— v1.2：摸头眯眼（持续轻微挤压，像闭眼享受）——
-        if time.time() < self.pet_until:
-            pb = 0.55 + 0.15 * math.sin(now * 6)
-            sy *= (1 - 0.30 * pb)
-            sx *= (1 + 0.08 * pb)
-
-        # —— v1.2：惊吓发抖（高频横向抖动，随时间衰减）——
-        scared_s = 0.0
-        if time.time() < self.scared_until:
-            scared_s = max(0.0, (self.scared_until - time.time()) / 0.6)
-            idle_dx += int(math.sin(now * 55) * sc(6) * scared_s)
-
-        # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 无=平静 ——
+        # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 淡蓝=困困 ——
         if self.mood == "饿慌":
             s = 0.5 + 0.5 * math.sin(now * 3.4)
             tint = (1 + 0.30 * s, 1 - 0.55 * s, 1 - 0.58 * s)
@@ -1933,29 +2208,30 @@ class PetCore:
         elif self.mood == "委屈":
             s = 0.5 + 0.5 * math.sin(now * 1.2)
             tint = (1 - 0.05 * s, 1 - 0.02 * s, 1 + 0.12 * (0.6 + 0.4 * s))
+        elif self.mood == "困困":
+            s = 0.5 + 0.5 * math.sin(now * 0.9)
+            tint = (1 - 0.05 * s, 1 - 0.03 * s, 1 + 0.06 * s)
+        elif self.mood == "专注":
+            s = 0.5 + 0.5 * math.sin(now * 1.1)
+            tint = (1 - 0.03 * s, 1 + 0.03 * s, 1 + 0.01 * s)
         else:
             tint = (1.0, 1.0, 1.0)
-        # —— v1.2：惊吓时短暂发白 ——
-        if scared_s > 0:
-            add = 0.08 * scared_s
-            tint = (tint[0] + add, tint[1] + add, tint[2] + add)
-        # —— v1.7.6：皮肤色调（强倍率，乘在心情色之上，浓很多）——
-        sk = _SKIN_BY_NAME.get(self.skin, (1.0, 1.0, 1.0))
-        tint = (tint[0] * sk[0], tint[1] * sk[1], tint[2] * sk[2])
         # 量化到 0.02，避免色调缓存无限增长
         tint = (round(tint[0], 2), round(tint[1], 2), round(tint[2], 2))
         sprite = self._sprite(sx, sy, tint)
-
-        # —— v1.2：十连击庆祝 = 左右快速翻转（形似转圈）——
-        if time.time() < self.celebrate_until and int(now * 11) % 2:
-            sprite = sprite.transpose(Image.FLIP_LEFT_RIGHT)
 
         canvas = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
         cx = self.win_w // 2
         sw, sh = sprite.size
-        px = cx - sw // 2 + idle_dx
-        py = self.floor_y - sh - int(self.hop)
+        walk_bob = 0
+        walk_lean = 0
+        if self.walking:
+            walk_bob = int(abs(math.sin(self.walk_phase * 8.5)) * sc(2))
+            walk_lean = int(self.walk_dir * sc(1.5)
+                            * math.sin(self.walk_phase * 4.2))
+        px = cx - sw // 2 + idle_dx + walk_lean
+        py = self.floor_y - sh - int(self.hop) - walk_bob
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
 
         # —— v1.5：出门在外 → 门牌替身；出门/回家路上 → 猫在平移 ——
@@ -1981,51 +2257,24 @@ class PetCore:
         if self.guest and not self.away:
             self._draw_guest(canvas, draw, cx)
 
+        self._draw_hearts(canvas)
+
         if self.hover or hungry or self.nom > 0.05:
             self._draw_bar(draw, cx)
         for text, age in self.floats:
             self._draw_float(canvas, text, age, cx, py)
-        if self.hearts:
-            self._draw_hearts(canvas, cx, py)
-        if self.stars:
-            self._draw_stars(canvas, cx, py)
         if time.time() < self.hint_until:
             self._draw_hint(canvas, cx, py)
         if time.time() < self.mood_bubble_until and self.mood_bubble_text:
             self._draw_thought(canvas, self.mood_bubble_text, cx, py)
         if time.time() < self.chat_bubble_until and self.chat_bubble_text:
             self._draw_chat_bubble(canvas, cx, py)
-        if self.pomo_kind:
-            self._draw_pomo(canvas)
+        if self.asleep and time.time() >= self.hint_until:
+            self._draw_sleep(canvas, cx, py)
+        if self.focus_active():
+            self._draw_focus(canvas)
 
         return canvas
-
-    def _draw_pomo(self, canvas):
-        """v1.7.4：番茄钟倒计时小牌子（窗口右上角）。"""
-        text = self.pomo_text()
-        if not text:
-            return
-        font = _load_font(sc(12))
-        if not font:
-            return
-        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        try:
-            bbox = d.textbbox((0, 0), text, font=font)
-        except Exception:
-            bbox = (0, 0, len(text) * 12, 16)
-        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        pad = sc(5)
-        x = self.win_w - tw - pad * 2 - sc(8)
-        y = sc(6)
-        is_break = self.pomo_kind == "break"
-        fill = (232, 246, 232, 232) if is_break else (255, 236, 220, 232)
-        d.rounded_rectangle([x - pad, y - pad, x + tw + pad, y + th + pad],
-                            radius=sc(6), fill=fill,
-                            outline=(0, 0, 0, 26))
-        d.text((x - bbox[0], y - bbox[1]), text, font=font,
-               fill=(70, 56, 46, 232))
-        canvas.alpha_composite(layer)
 
     def _draw_bar(self, draw: ImageDraw.ImageDraw, cx: int):
         bw, bh = sc(88), max(6, sc(9))
@@ -2049,6 +2298,43 @@ class PetCore:
         if font:
             draw.text((x0 - sc(6), y0 + bh // 2), "%d" % int(self.satiety),
                       font=font, fill=(60, 60, 60, 235), anchor="rm")
+
+    def _draw_hearts(self, canvas):
+        if not self.hearts:
+            return
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        for h in self.hearts:
+            k = h["age"] / max(0.001, h["life"])
+            alpha = int(230 * max(0.0, 1 - k) ** 1.2)
+            if alpha <= 6:
+                continue
+            r = max(2, int(h["size"] * (1 - 0.25 * k)))
+            x, y = int(h["x"]), int(h["y"])
+            col = (255, 104, 146, alpha)
+            d.ellipse([x - r, y - r, x, y], fill=col)
+            d.ellipse([x, y - r, x + r, y], fill=col)
+            d.polygon([(x - r + 1, y - r // 2),
+                       (x + r - 1, y - r // 2),
+                       (x, y + r)], fill=col)
+        canvas.alpha_composite(layer)
+
+    def _draw_sleep(self, canvas, cx, cat_top):
+        now = time.time() - self._t0
+        alpha = int(150 + 80 * (0.5 + 0.5 * math.sin(now * 1.7)))
+        alpha = max(0, min(240, alpha))
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        for i, (dx, dy, size) in enumerate([
+                (0, 0, 13), (7, -8, 11), (14, -16, 9)]):
+            font = _load_font(sc(size))
+            if not font:
+                continue
+            d.text((cx + sc(24 + dx), cat_top - sc(2 + abs(dy) // 2)),
+                   "Z", font=font, fill=(105, 115, 150, alpha), anchor="mm",
+                   stroke_width=max(1, sc(2)),
+                   stroke_fill=(255, 255, 255, int(alpha * 0.75)))
+        canvas.alpha_composite(layer)
 
     def _fit_font(self, text: str, size: int, max_w: int):
         f = _load_font(size)
@@ -2076,48 +2362,9 @@ class PetCore:
                stroke_width=max(2, sc(3)), stroke_fill=(72, 62, 52, alpha))
         canvas.alpha_composite(layer)
 
-    def _draw_hearts(self, canvas, cx, cat_top):
-        """v1.2：爱心粒子（摸摸/悬停时冒出）。"""
-        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        for h in self.hearts:
-            k = h[4] / max(0.01, h[5])
-            alpha = int(255 * (1 - k) ** 1.2)
-            if alpha <= 6:
-                continue
-            size = max(5, int(sc(9) * h[6]))
-            x = cx + int(h[0]) - self.sw // 2
-            y = cat_top + int(h[1]) + sc(24)
-            pts = []
-            for i in range(28):
-                a = math.tau * i / 28
-                hx = 16 * math.sin(a) ** 3
-                hy = (13 * math.cos(a) - 5 * math.cos(2 * a)
-                      - 2 * math.cos(3 * a) - math.cos(4 * a))
-                pts.append((x + hx * size / 16, y - hy * size / 16))
-            d.polygon(pts, fill=(238, 104, 136, alpha),
-                      outline=(172, 76, 102, alpha))
-        canvas.alpha_composite(layer)
-
-    def _draw_stars(self, canvas, cx, cat_top):
-        """v1.2：十连击庆祝星星。"""
-        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        for sx_, sy_ in self.stars:
-            x = cx + int(sx_)
-            y = cat_top + int(sy_ * self.sh) + sc(24)
-            r = sc(7)
-            pts = []
-            for i in range(10):
-                a = -math.pi / 2 + math.tau * i / 10
-                rr = r if i % 2 == 0 else r * 0.45
-                pts.append((x + rr * math.cos(a), y + rr * math.sin(a)))
-            d.polygon(pts, fill=(250, 198, 74, 230))
-        canvas.alpha_composite(layer)
-
     def _draw_hint(self, canvas, cx, cat_top):
         left = max(0.0, self.hint_until - time.time())
-        if left <= 0:
+        if left <= 0 or not self.hint_text:
             return
         alpha = int(255 * min(1.0, left / 0.8))
         font = self._fit_font(self.hint_text, sc(13), self.win_w - sc(10))
@@ -2165,7 +2412,7 @@ class PetCore:
         canvas.alpha_composite(layer)
 
     def _draw_chat_bubble(self, canvas, cx, cat_top):
-        """v1.4：AI 回复气泡（自动折行、带小尾巴，最多 5 行）。"""
+        """AI 回复气泡（自动折行、带小尾巴，最多 5 行）。"""
         left = self.chat_bubble_until - time.time()
         if left <= 0:
             return
@@ -2201,17 +2448,9 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 气泡（与 Windows 版一致）
-        if self.ai_mode == "counsel":
-            bubble_rgb = (255, 240, 248)
-        elif self.ai_mode == "study":
-            bubble_rgb = (226, 246, 226)
-        elif self.ai_mode == "social":
-            bubble_rgb = (255, 240, 220)
-        elif self.search_mode:
-            bubble_rgb = (222, 238, 255)
-        else:
-            bubble_rgb = (255, 252, 245)
+        # 辅导模式用淡粉色气泡，和聊天模式区分
+        bubble_rgb = ((255, 240, 248) if self.ai_mode == "counsel"
+                      else (255, 252, 245))
         d.rounded_rectangle([x, y, x + box_w, y + total_h + pad * 2],
                             radius=sc(10),
                             fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
@@ -2227,7 +2466,7 @@ class PetCore:
                    fill=(92, 78, 64, alpha))
         canvas.alpha_composite(layer)
 
-    # ---------------- v1.5：客猫与门牌绘制 ----------------
+    # ---------------- 客猫与门牌绘制 ----------------
     def _draw_guest(self, canvas, d, cx):
         g = self.guest
         try:
@@ -2285,8 +2524,65 @@ class PetCore:
                    fill=(92, 62, 38, 255), anchor="mm")
         if f2:
             d.text((x0 + bw // 2, y0 + bh - sc(18)), "（右键点我回家）",
-                   font=f2, fill=(130, 98, 62, 255), anchor="mm")
+                   font=f2, fill=(110, 78, 50, 255), anchor="mm")
 
+    def _draw_focus(self, canvas):
+        """专注时右下角的小番茄计时牌。"""
+        left = self.focus_left()
+        if left <= 0 or self.focus_total <= 0:
+            return
+        total = max(1.0, self.focus_total)
+        progress = max(0.0, min(1.0, left / total))
+        if left >= 3600:
+            text = "%d:%02d:%02d" % (
+                left // 3600, (left % 3600) // 60, left % 60)
+        else:
+            text = "%d:%02d" % (left // 60, left % 60)
+        font = _load_font(sc(11))
+        if not font:
+            return
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        try:
+            bbox = d.textbbox((0, 0), text, font=font)
+            tw = bbox[2] - bbox[0]
+            th = bbox[3] - bbox[1]
+        except Exception:
+            tw, th = sc(30), sc(11)
+        pad = sc(6)
+        dot = max(2, sc(4))
+        h = max(sc(21), th + sc(9))
+        w = pad * 2 + dot * 2 + sc(4) + tw
+        x1 = self.win_w - sc(4)
+        x0 = max(sc(2), x1 - w)
+        # 放在右下角：不挡头顶的提示气泡，也不影响底部饱食度条
+        y0 = self.win_h - h - sc(4)
+        y1 = y0 + h
+
+        # 倒计时最后 1 分钟，番茄轻轻跳动
+        pulse = 0.5 + 0.5 * math.sin(time.time() * 6) if left <= 60 else 0.0
+        tomato = (int(225 + 16 * pulse), int(86 - 10 * pulse),
+                  int(70 - 8 * pulse), 255)
+        d.rounded_rectangle([x0, y0, x1, y1], radius=h // 2,
+                            fill=(255, 255, 255, 232),
+                            outline=(230, 150, 135, 120))
+        tx = x0 + pad + dot
+        ty = y0 + h // 2 - sc(1)
+        d.ellipse([tx - dot, ty - dot, tx + dot, ty + dot], fill=tomato)
+        leaf = sc(3)
+        d.polygon([(tx - sc(2), ty - dot + 1), (tx + sc(2), ty - dot + 1),
+                   (tx, ty - dot - leaf)], fill=(102, 166, 96, 255))
+        # 底部细进度条：剩余时间越少越短
+        bar_x0 = x0 + pad
+        bar_x1 = x1 - pad
+        by = y1 - sc(4)
+        d.line([bar_x0, by, bar_x1, by], fill=(242, 226, 220, 255),
+               width=max(1, sc(1)))
+        d.line([bar_x0, by, bar_x0 + int((bar_x1 - bar_x0) * progress), by],
+               fill=(231, 95, 76, 225), width=max(1, sc(1)))
+        d.text((tx + dot + sc(4), ty), text, font=font,
+               fill=(96, 72, 66, 255), anchor="lm")
+        canvas.alpha_composite(layer)
 
 # =============================================================
 #  Qt 窗口层（只在这一段 import PyQt6，方便无界面自检）
@@ -2321,15 +2617,102 @@ def _acquire_lock():
     return f                             # 必须持有引用，进程活着锁才在
 
 
+# ---- macOS 原生窗口：透明区域点击穿透 ----
+_MAC_OBJC = None
+
+
+def _mac_objc():
+    """懒加载 libobjc，避免无界面自检时碰 AppKit。"""
+    global _MAC_OBJC
+    if _MAC_OBJC is not None:
+        return _MAC_OBJC
+    if sys.platform != "darwin":
+        _MAC_OBJC = False
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        lib.objc_msgSend.restype = ctypes.c_void_p
+        lib.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.sel_registerName.restype = ctypes.c_void_p
+        lib.sel_registerName.argtypes = [ctypes.c_char_p]
+        _MAC_OBJC = {
+            "ctypes": ctypes,
+            "lib": lib,
+            "sel_window": lib.sel_registerName(b"window"),
+            "sel_set": lib.sel_registerName(b"setIgnoresMouseEvents:"),
+            "sel_get": lib.sel_registerName(b"ignoresMouseEvents"),
+        }
+    except Exception:
+        _MAC_OBJC = False
+    return _MAC_OBJC
+
+
+def _mac_ns_window(widget) -> int:
+    ctx = _mac_objc()
+    if not ctx:
+        return 0
+    try:
+        view = int(widget.winId())
+        if not view:
+            return 0
+        ctypes, lib = ctx["ctypes"], ctx["lib"]
+        lib.objc_msgSend.restype = ctypes.c_void_p
+        lib.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        nswin = lib.objc_msgSend(view, ctx["sel_window"])
+        return int(nswin or 0)
+    except Exception:
+        return 0
+
+
+def _mac_set_ignores_mouse(widget, ignore: bool) -> bool:
+    ctx = _mac_objc()
+    nswin = _mac_ns_window(widget)
+    if not ctx or not nswin:
+        return False
+    try:
+        ctypes, lib = ctx["ctypes"], ctx["lib"]
+        lib.objc_msgSend.restype = None
+        lib.objc_msgSend.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+        lib.objc_msgSend(nswin, ctx["sel_set"], bool(ignore))
+        return True
+    except Exception:
+        return False
+
+
+def _mac_get_ignores_mouse(widget):
+    ctx = _mac_objc()
+    nswin = _mac_ns_window(widget)
+    if not ctx or not nswin:
+        return None
+    try:
+        ctypes, lib = ctx["ctypes"], ctx["lib"]
+        lib.objc_msgSend.restype = ctypes.c_bool
+        lib.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        return bool(lib.objc_msgSend(nswin, ctx["sel_get"]))
+    except Exception:
+        return None
+
+
 def run_qt(quiet: bool = False, uitest: bool = False):
-    from PyQt6.QtCore import Qt, QTimer
-    from PyQt6.QtGui import QImage, QPixmap, QPainter, QAction, QCursor, QTextCursor
-    from PyQt6.QtWidgets import (QApplication, QWidget, QMenu, QMessageBox,
-                                 QVBoxLayout, QHBoxLayout, QLineEdit,
-                                 QPushButton, QTextEdit, QInputDialog, QLabel)
+    from PyQt6.QtCore import Qt, QTimer, QPoint, QTime
+    from PyQt6.QtGui import (QImage, QPixmap, QPainter, QAction, QCursor,
+                             QGuiApplication, QIcon, QKeySequence, QTextCursor)
+    from PyQt6.QtWidgets import (
+        QApplication, QWidget, QMenu, QMessageBox, QInputDialog,
+        QSystemTrayIcon, QDialog, QDialogButtonBox, QFormLayout,
+        QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
+        QCheckBox, QSpinBox, QTimeEdit, QGroupBox, QPushButton, QTextEdit)
 
     app = QApplication(sys.argv)
     app.setApplicationName("团子桌宠")
+
+    def quit_app():
+        # 聊天 / 礼物窗的 closeEvent 会忽略关闭请求（改为隐藏），
+        # 此时 app.quit() 可能被取消；exit(0) 直接结束事件循环。
+        app.exit(0)
 
     lock = _acquire_lock()
     if lock is None:
@@ -2340,10 +2723,37 @@ def run_qt(quiet: bool = False, uitest: bool = False):
     dpr = screen.devicePixelRatio() if screen else 1.0
     S = max(1.0, min(2.5, dpr))
 
-    core = PetCore(quiet=quiet)
+    core = PetCore(quiet=quiet, persist=not uitest)
+
+    def screen_at(pos):
+        """找到点所在屏幕；不在任何屏幕时选最近的一块。"""
+        scr = QGuiApplication.screenAt(pos)
+        if scr is not None:
+            return scr
+        screens = QGuiApplication.screens()
+        if not screens:
+            return QGuiApplication.primaryScreen()
+        best, best_d = None, None
+        for s in screens:
+            c = s.geometry().center()
+            d = (c.x() - pos.x()) ** 2 + (c.y() - pos.y()) ** 2
+            if best_d is None or d < best_d:
+                best, best_d = s, d
+        return best
+
+    def clamp_to_screen(x, y, w, h, scr):
+        if scr is None:
+            scr = QGuiApplication.primaryScreen()
+        if scr is None:
+            return int(x), int(y)
+        geo = scr.availableGeometry()
+        max_x = geo.x() + max(0, geo.width() - w)
+        max_y = geo.y() + max(0, geo.height() - h)
+        return (max(geo.x(), min(int(x), max_x)),
+                max(geo.y(), min(int(y), max_y)))
 
     # =============================================================
-    #  v1.4：AI 聊天窗口（PyQt6 原生控件）
+    #  AI 聊天窗口（PyQt6 原生控件）
     # =============================================================
     chat = None
 
@@ -2353,10 +2763,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowFlags(Qt.WindowType.Window
                                 | Qt.WindowType.Tool
                                 | Qt.WindowType.WindowStaysOnTopHint)
-            # v1.6.4：应用失活时 Tool 窗口默认会集体隐藏——桌宠类应用必须常显
-            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
+            # 应用失活时 Tool 窗口默认会集体隐藏——桌宠类应用必须常显
+            self.setAttribute(
+                Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
             self.setWindowTitle(core.chat_title())
-            self.resize(348, 384)
+            self.resize(360, 400)
 
             layout = QVBoxLayout(self)
             layout.setContentsMargins(8, 8, 8, 8)
@@ -2388,65 +2799,50 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.log.insertPlainText(text + "\n")
 
         def closeEvent(self, e):
-            # v1.6.4：关窗改为隐藏，聊天记录不丢；随应用退出才真正销毁
+            # 关窗改为隐藏，聊天记录不丢；随应用退出才真正销毁
             self.hide()
             e.ignore()
 
     def open_chat(welcome=True):
         nonlocal chat
-        if chat is not None and chat.isVisible():
-            chat.raise_()
-            chat.activateWindow()
-            chat.input.setFocus()
-            return
-        chat = ChatWindow()
-        if welcome:
-            for line in core.welcome_lines():
-                chat.append(line)
+        if chat is None:
+            chat = ChatWindow()
+            if welcome:
+                for line in core.welcome_lines():
+                    chat.append(line)
         # 位置：优先放在猫的正上方，越界就往屏幕里收
-        geo = screen.availableGeometry()
-        x = win.x() + win.width() // 2 - chat.width() // 2
-        y = win.y() - chat.height() - 12
-        x = max(geo.x() + 8, min(x, geo.x() + geo.width() - chat.width() - 8))
-        y = max(geo.y() + 8, min(y, geo.y() + geo.height() - chat.height() - 8))
-        chat.move(x, y)
+        try:
+            geo = screen.availableGeometry()
+            x = win.x() + win.width() // 2 - chat.width() // 2
+            y = win.y() - chat.height() - 12
+            x = max(geo.x() + 8,
+                    min(x, geo.x() + geo.width() - chat.width() - 8))
+            y = max(geo.y() + 8,
+                    min(y, geo.y() + geo.height() - chat.height() - 8))
+            chat.move(x, y)
+        except Exception:
+            pass
         chat.show()
         chat.raise_()
         chat.activateWindow()
         chat.input.setFocus()
 
     core.on_chat_log = lambda text: (chat.append(text)
-                                     if chat is not None and chat.isVisible()
-                                     else None)
+                                     if chat is not None else None)
 
     def toggle_counsel():
         core.toggle_counsel()
-        if chat is not None and chat.isVisible():
-            chat.setWindowTitle(core.chat_title())
-
-    def toggle_search():
-        core.toggle_search()
-        if chat is not None and chat.isVisible():
-            chat.setWindowTitle(core.chat_title())
-
-    def toggle_study():
-        core.toggle_study()
-        if chat is not None and chat.isVisible():
-            chat.setWindowTitle(core.chat_title())
-
-    def toggle_social():
-        core.toggle_social()
-        if chat is not None and chat.isVisible():
-            chat.setWindowTitle(core.chat_title())
-
-    def append_lines(lines):
-        open_chat(welcome=False)
         if chat is not None:
-            for line in lines:
+            chat.setWindowTitle(core.chat_title())
+
+    def show_journal():
+        open_chat()
+        if chat is not None:
+            for line in core.journal_lines(20):
                 chat.append(line)
 
     # =============================================================
-    #  v1.5：画礼物 / 礼物舱 / 串门（Qt 窗口）
+    #  画礼物 / 礼物舱（Qt 窗口）
     # =============================================================
     draw_win = None
     gallery_win = None
@@ -2457,7 +2853,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowFlags(Qt.WindowType.Window
                                 | Qt.WindowType.Tool
                                 | Qt.WindowType.WindowStaysOnTopHint)
-            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
+            self.setAttribute(
+                Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
             self.setWindowTitle("给团子画个礼物")
             self.setFixedSize(pet_gift.UI_W, pet_gift.UI_H)
             self._canvas = None
@@ -2474,10 +2871,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             if self._canvas is None:
                 return
             if self._sending and not core.gift_busy:
-                self._sending = False       # v1.6.4：送出完成，复位按钮
+                self._sending = False       # 送出完成，复位按钮
             img = pet_gift.compose_ui(self._canvas, self._sel, self._sending)
             qimg = QImage(img.tobytes("raw", "RGBA"), img.width, img.height,
-                          img.width * 4, QImage.Format.Format_RGBA8888).copy()
+                          img.width * 4,
+                          QImage.Format.Format_RGBA8888).copy()
             self._pix = QPixmap.fromImage(qimg)
             self.update()
 
@@ -2527,14 +2925,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 if not self._canvas.ink_pixels():
                     core.hint("先画点什么再送我嘛～")
                     return
-                # v1.6.4：gift_busy 由 drain 在送出完成后复位，防并发送
+                # gift_busy 由 drain 在送出完成后复位，防并发送
                 core.gift_busy = True
                 self._sending = True
                 self._redraw()
                 res = pet_gift.classify(self._canvas)
                 snap = self._canvas.img.copy()
-                threading.Thread(target=core._gift_worker, args=(snap, res),
-                                 daemon=True).start()
+                threading.Thread(target=core._gift_worker,
+                                 args=(snap, res), daemon=True).start()
                 return
             elif kind == "close":
                 self.close()
@@ -2547,7 +2945,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.setWindowFlags(Qt.WindowType.Window
                                 | Qt.WindowType.Tool
                                 | Qt.WindowType.WindowStaysOnTopHint)
-            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
+            self.setAttribute(
+                Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
             self.setWindowTitle("团子的礼物舱")
             self.setFixedSize(pet_gift.GAL_W, pet_gift.GAL_H)
             self._page = 0
@@ -2555,11 +2954,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self._redraw()
 
         def _redraw(self):
-            img, page, _pages = pet_gift.compose_gallery(core.gift_cabin,
-                                                         self._page)
+            img, page, _pages = pet_gift.compose_gallery(
+                core.gift_cabin, self._page)
             self._page = page
             qimg = QImage(img.tobytes("raw", "RGBA"), img.width, img.height,
-                          img.width * 4, QImage.Format.Format_RGBA8888).copy()
+                          img.width * 4,
+                          QImage.Format.Format_RGBA8888).copy()
             self._pix = QPixmap.fromImage(qimg)
             self.update()
 
@@ -2572,7 +2972,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def mousePressEvent(self, e):
             if e.button() == Qt.MouseButton.LeftButton:
                 hit = pet_gift.gallery_hit(e.position().x(),
-                                           e.position().y(), pet_gift.GAL_H)
+                                           e.position().y(),
+                                           pet_gift.GAL_H)
                 if hit == "prev":
                     self._page -= 1
                     self._redraw()
@@ -2585,7 +2986,6 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 self.close()
 
         def keyPressEvent(self, e):
-            # v1.6.3：Esc 也能关
             if e.key() == Qt.Key.Key_Escape:
                 self.close()
             else:
@@ -2610,39 +3010,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         else:
             gallery_win._redraw()
 
-    def visit_peer(peer):
-        # v1.6.2：全包异常——PyQt6 槽内异常会中止进程；
-        # 并补上暗号好友分支（走 MQTT 而不是 TCP）。
-        try:
-            if core.away or core._visit_pending:
-                return                      # v1.6.4：在途互斥
-            core._visit_pending = True
-            core._visit_target = str(peer.get("host", "邻居家"))
-            if peer.get("mqtt"):
-                core.nm.visit_mqtt(peer.get("mqtt_id"))
-            else:
-                core.nm.visit(str(peer.get("ip", "")))
-            core.hint("去 %s 家啦！" % core._visit_target)
-        except Exception:
-            core._visit_pending = False
-            try:
-                core.hint("串门没走成…")
-            except Exception:
-                pass
-
     def go_home():
-        core.nm.return_home()
-        if core.away:
-            core.away["phase"] = "back"
+        core._go_home()
 
     # =============================================================
-    #  v1.6.2：串门暗号输入窗（自制 QWidget，不用系统原生对话框）
+    #  串门暗号输入窗（自制 QWidget，不用系统原生对话框）
     #  macOS 上给无边框 Tool 窗口挂原生 sheet 会崩溃；LSUIElement
     #  后台应用的原生对话框也可能拿不到键盘焦点。自制普通窗口
     #  彻底绕开这两条崩溃路径。
     # =============================================================
     room_dialog = None
-    about_win = None          # v1.6.4：自制「关于」窗
+    about_win = None
 
     class RoomDialog(QWidget):
         def __init__(self):
@@ -2681,7 +3059,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         def showEvent(self, e):
             super().showEvent(e)
             self.raise_()
-            # v1.6.4：LSUIElement 下显示过程中请求焦点常被丢弃，
+            # LSUIElement 下显示过程中请求焦点常被丢弃，
             # 延迟到事件循环空闲再激活
             QTimer.singleShot(0, lambda: (self.activateWindow(),
                                           self.edit.setFocus(),
@@ -2698,7 +3076,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                     geo.y() + (geo.height() - room_dialog.height()) // 2 - 60)
                 room_dialog.show()
             else:
-                room_dialog.edit.setText(core.net_room or "")  # v1.6.4：刷新内容
+                room_dialog.edit.setText(core.net_room or "")
                 room_dialog.raise_()
                 room_dialog.activateWindow()
                 room_dialog.edit.setFocus()
@@ -2708,6 +3086,95 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
 
+    def open_about():
+        # 自制置顶非模态「关于」窗——QMessageBox 会被置顶桌宠压在下面
+        # 且阻塞全应用输入，表现为假死
+        nonlocal about_win
+        if about_win is not None and about_win.isVisible():
+            about_win.raise_()
+            about_win.activateWindow()
+            return
+        try:
+            start = datetime.date.fromtimestamp(
+                core.first_seen).strftime("%Y-%m-%d")
+        except Exception:
+            start = "很久以前"
+        about_win = QWidget()
+        about_win.setWindowFlags(Qt.WindowType.Window
+                                 | Qt.WindowType.WindowStaysOnTopHint)
+        about_win.setWindowTitle("关于团子")
+        layout = QVBoxLayout(about_win)
+        layout.setContentsMargins(16, 14, 16, 12)
+        label = QLabel(
+            "%s · 桌面小猫  v%s\n\n"
+            "一只从表情包里掉出来、赖在你桌面上不走的糯米团子小猫。\n\n"
+            "从 %s 开始，我们已经一起度过 %d 天。\n"
+            "喂食 %d 次 · 抚摸 %d 次 · 逗玩 %d 次\n"
+            "签到 %d 次 · 零食 %d 次 · 专注 %d 次（%d 分钟）\n"
+            "今日喝水 %d 杯 · 累计 %d 杯 · 小鱼干存粮 %d 根\n"
+            "连续陪伴 %d 天（最长 %d 天）· 连续签到 %d 天\n\n"
+            "当前心情：%s · 皮肤：%s · 饱食度：%d / 100\n"
+            "AI 模式：%s · 串门：%s%s\n\n"
+            "「和团子聊天」接的是 DeepSeek API\n"
+            "「心理辅导模式」可让我当你的情绪陪伴者\n\n"
+            "AI 辅导不能替代专业心理咨询；\n"
+            "遇到严重困扰请拨打全国心理援助热线 12356"
+            % (core.name, APP_VERSION, start, core.days_together(),
+               int(core.stats.get("feeds", 0)),
+               int(core.stats.get("pets", 0)),
+               int(core.stats.get("plays", 0)),
+               int(core.stats.get("checkins", 0)),
+               int(core.stats.get("snacks_fed", 0)),
+               int(core.stats.get("focus_sessions", 0)),
+               int(core.stats.get("focus_minutes", 0)),
+               int(core.water_today),
+               int(core.stats.get("water_cups", 0)),
+               int(core.snacks),
+               int(core.stats.get("streak", 0)),
+               int(core.stats.get("best_streak", 0)),
+               int(core.checkin_streak),
+               core.mood, core.skin, int(core.satiety),
+               "心理辅导" if core.ai_mode == "counsel" else "普通聊天",
+               "开" if core.allow_visit else "关",
+               (" · 暗号 " + core.net_room) if core.net_room else ""),
+            about_win)
+        label.setWordWrap(False)
+        layout.addWidget(label)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok_btn = QPushButton("确定", about_win)
+        ok_btn.clicked.connect(about_win.close)
+        row.addWidget(ok_btn)
+        layout.addLayout(row)
+        about_win.adjustSize()
+        geo = screen.availableGeometry()
+        about_win.move(
+            geo.x() + (geo.width() - about_win.width()) // 2,
+            geo.y() + (geo.height() - about_win.height()) // 2 - 40)
+        about_win.show()
+        about_win.raise_()
+        about_win.activateWindow()
+
+    def make_tray_icon():
+        # 用代码画一个猫爪模板图标，macOS 菜单栏会自动适配深浅色
+        size = 44
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse([14, 24, 30, 40], fill=(0, 0, 0, 255))
+        for box in [(7, 15, 14, 24), (14, 9, 21, 18),
+                    (23, 9, 30, 18), (30, 15, 37, 24)]:
+            d.ellipse(box, fill=(0, 0, 0, 255))
+        qimg = QImage(img.tobytes("raw", "RGBA"), size, size, size * 4,
+                      QImage.Format.Format_RGBA8888).copy()
+        pm = QPixmap.fromImage(qimg)
+        pm.setDevicePixelRatio(2.0)          # 44px 图 = 22pt 菜单栏图标
+        icon = QIcon(pm)
+        try:
+            icon.setIsMask(True)
+        except Exception:
+            pass
+        return icon
+
     class PetWindow(QWidget):
         def __init__(self):
             super().__init__()
@@ -2715,8 +3182,6 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                      | Qt.WindowType.Tool
                      | Qt.WindowType.WindowStaysOnTopHint)
             self.setWindowFlags(flags)
-            # v1.6.4：应用失活时保持可见（桌宠本体切应用也不能消失）
-            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setMouseTracking(True)
 
@@ -2724,58 +3189,560 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             self.logical_h = int(round(core.win_h / S))
             self.setFixedSize(self.logical_w, self.logical_h)
 
-            # 初始位置：右下角（或上次存档位置）
-            geo = screen.availableGeometry()
-            def_x = geo.x() + geo.width() - self.logical_w - 40
-            def_y = geo.y() + geo.height() - self.logical_h - 6
-            try:
-                x = int(core.state.get("x", def_x))
-                y = int(core.state.get("y", def_y))
-            except Exception:
-                x, y = def_x, def_y
-            x = max(geo.x() - self.logical_w // 3,
-                    min(x, geo.x() + geo.width() - self.logical_w // 2))
-            y = max(geo.y() - self.logical_h // 3,
-                    min(y, geo.y() + geo.height() - self.logical_h // 3))
-            self.move(x, y)
-
             self._press = None
             self._win0 = None
             self._moved = False
+            self._pet_candidate = False
+            self._petting = False
+            self._press_token = 0
             self._pixmap = None
+            self._hit_img = None
+            self._tray = None
+            self._tray_menu = None
+            self._last_tray_update = 0.0
+            self._last_tick_t = time.time()
+
+            # v1.4：点击穿透 / 散步 / 甩飞
+            self._ignoring_mouse = None
+            self._menu_open = False
+            self._dialog_open = False
+            self._walk_acc = 0.0
+            self._was_walking = False
+            self._flinging = False
+            self._fling_vel = (0.0, 0.0)
+            self._fling_started = 0.0
+            self._move_samples = []
+
+            self._place_initial()
 
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._on_tick)
-            self._timer.start(max(15, int(1000 / CFG["fps"])))
+
+            self._click_timer = QTimer(self)
+            self._click_timer.timeout.connect(self._poll_click_through)
+
+            self._settings_action = QAction(self)
+            try:
+                self._settings_action.setShortcut(
+                    QKeySequence(QKeySequence.StandardKey.Preferences))
+            except Exception:
+                self._settings_action.setShortcut(QKeySequence("Ctrl+,"))
+            self._settings_action.triggered.connect(self.open_settings)
+            self.addAction(self._settings_action)
+
+            self._sync_timer(force=True)
+
+        # ---------- 位置 / 多屏 ----------
+        def _place_initial(self):
+            saved_x = core.state.get("x")
+            saved_y = core.state.get("y")
+            has_saved = saved_x is not None and saved_y is not None
+            if has_saved:
+                try:
+                    center = QPoint(int(saved_x) + self.logical_w // 2,
+                                    int(saved_y) + self.logical_h // 2)
+                    scr = screen_at(center)
+                except Exception:
+                    scr = None
+                    has_saved = False
+            else:
+                scr = screen_at(QCursor.pos())
+            if scr is None:
+                scr = QGuiApplication.primaryScreen()
+            if scr is None:
+                return
+            geo = scr.availableGeometry()
+            def_x = geo.x() + geo.width() - self.logical_w - 40
+            def_y = geo.y() + geo.height() - self.logical_h - 6
+            try:
+                x = int(saved_x) if has_saved else def_x
+                y = int(saved_y) if has_saved else def_y
+            except Exception:
+                x, y = def_x, def_y
+            x, y = clamp_to_screen(x, y, self.logical_w, self.logical_h, scr)
+            self.move(x, y)
+
+        def _snap_into_screen(self):
+            center = QPoint(self.x() + self.logical_w // 2,
+                            self.y() + self.logical_h // 2)
+            scr = screen_at(center) or QGuiApplication.primaryScreen()
+            x, y = clamp_to_screen(self.x(), self.y(),
+                                   self.logical_w, self.logical_h, scr)
+            if (x, y) != (self.x(), self.y()):
+                self.move(x, y)
+
+        def _ensure_visible(self):
+            if self.isVisible():
+                self._snap_into_screen()
+
+        def recall(self):
+            scr = screen_at(QCursor.pos()) or QGuiApplication.primaryScreen()
+            if scr is None:
+                return
+            geo = scr.availableGeometry()
+            x = geo.x() + (geo.width() - self.logical_w) // 2
+            y = geo.y() + geo.height() - self.logical_h - 6
+            x, y = clamp_to_screen(x, y, self.logical_w, self.logical_h, scr)
+            self.move(x, y)
+            self.show_pet()
+            core.save_state(self.x(), self.y())
+
+        # ---------- 显示 / 隐藏 ----------
+        def hide_pet(self):
+            if self._tray is None or not self.isVisible():
+                return
+            self._press_token += 1
+            self._press = None
+            self._pet_candidate = False
+            self._petting = False
+            self._flinging = False
+            self._was_walking = False
+            core.end_fling()
+            core.stop_walk()
+            core.stop_petting()
+            self._apply_ignore_mouse(False)
+            self._click_timer.stop()
+            core.save_state(self.x(), self.y())
+            self._timer.stop()
+            self.hide()
+            self.update_tray()
+
+        def show_pet(self):
+            was_hidden = not self.isVisible()
+            if was_hidden:
+                core.apply_away_time()
+                # 隐藏期间可能拔掉了显示器，重新出现时先拉回可见区域
+                self._snap_into_screen()
+            self._ignoring_mouse = None
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            self._sync_timer(force=True)
+            self._sync_click_through(force=True)
+            self.update_tray()
+
+        def toggle_visible(self):
+            if self.isVisible():
+                self.hide_pet()
+            else:
+                self.show_pet()
+
+        def update_tray(self):
+            if self._tray is None:
+                return
+            focus = ""
+            if core.focus_active():
+                left = core.focus_left()
+                focus = " · 专注 %d:%02d" % (left // 60, left % 60)
+            walk = " · 散步中" if core.walking else ""
+            self._tray.setToolTip("%s · 饱食度 %d · %s%s%s" % (
+                core.name, int(core.satiety), core.mood, walk, focus))
+
+        # ---------- 性能 / 点击穿透 ----------
+        def _sync_timer(self, force: bool = False):
+            if not self.isVisible():
+                return
+            interval = max(15, int(round(1000.0 / max(1, core.target_fps()))))
+            if (force or not self._timer.isActive()
+                    or interval != self._timer.interval()):
+                self._timer.start(interval)
+
+        def _sync_click_through(self, force: bool = False):
+            if not core.click_through or not self.isVisible() or not _mac_objc():
+                self._click_timer.stop()
+                self._apply_ignore_mouse(False)
+                return
+            if force or not self._click_timer.isActive():
+                self._click_timer.start(45)
+            QTimer.singleShot(0, self._poll_click_through)
+
+        def _apply_ignore_mouse(self, ignore: bool):
+            ignore = bool(ignore)
+            if self._ignoring_mouse == ignore:
+                return
+            if _mac_set_ignores_mouse(self, ignore):
+                self._ignoring_mouse = ignore
+                if ignore:
+                    core.hover = False
+            else:
+                self._ignoring_mouse = None
+
+        def current_ignores_mouse(self):
+            return _mac_get_ignores_mouse(self)
+
+        def _alpha_hit(self, gp=None) -> bool:
+            """检查鼠标下是否有不透明像素（猫身、气泡都算）。"""
+            img = self._hit_img
+            if img is None:
+                return True
+            if gp is None:
+                gp = QCursor.pos()
+            lx, ly = gp.x() - self.x(), gp.y() - self.y()
+            if lx < 0 or ly < 0 or lx >= self.logical_w or ly >= self.logical_h:
+                return False
+            px, py = int(lx * S), int(ly * S)
+            r = max(1, int(round(sc(3))))
+            for oy in (-r, 0, r):
+                for ox in (-r, 0, r):
+                    x, y = px + ox, py + oy
+                    if 0 <= x < img.width and 0 <= y < img.height:
+                        try:
+                            if img.getpixel((x, y))[3] >= 64:
+                                return True
+                        except Exception:
+                            pass
+            return False
+
+        def _poll_click_through(self):
+            if not core.click_through or not self.isVisible():
+                self._click_timer.stop()
+                self._apply_ignore_mouse(False)
+                return
+            if (self._press is not None or self._petting or self._flinging
+                    or self._menu_open or self._dialog_open):
+                self._apply_ignore_mouse(False)
+                return
+            if self._hit_img is None:
+                # 第一帧还没渲染出来，先别急着判断命中
+                return
+            if self._alpha_hit():
+                self._apply_ignore_mouse(False)
+                core.hover = True
+            else:
+                self._apply_ignore_mouse(True)
+                core.hover = False
+
+        # ---------- 散步 / 甩飞 ----------
+        def _move_walk(self):
+            if not core.walk_dx:
+                return
+            self._walk_acc += core.walk_dx
+            step = int(self._walk_acc)
+            if step == 0:
+                return
+            self._walk_acc -= step
+            old_x, old_y = self.x(), self.y()
+            target_x = old_x + step
+            center = QPoint(target_x + self.logical_w // 2,
+                            old_y + self.logical_h // 2)
+            scr = screen_at(center) or QGuiApplication.primaryScreen()
+            x, y = clamp_to_screen(target_x, old_y,
+                                   self.logical_w, self.logical_h, scr)
+            if x != target_x or x == old_x:
+                core.turn_walk()
+                self._walk_acc = 0.0
+            if (x, y) != (old_x, old_y):
+                self.move(x, y)
+
+        def _start_fling(self, vx: float, vy: float):
+            speed = math.hypot(vx, vy)
+            if speed > 2600.0:
+                vx *= 2600.0 / speed
+                vy *= 2600.0 / speed
+            core.start_fling()
+            self._flinging = True
+            self._fling_vel = (vx, vy)
+            self._fling_started = time.time()
+            self._apply_ignore_mouse(False)
+            self.update_tray()
+
+        def _update_fling(self, dt: float, now: float):
+            dt = min(0.05, max(0.001, dt))
+            vx, vy = self._fling_vel
+            vy += CFG["fling_gravity"] * dt
+            x = self.x() + vx * dt
+            y = self.y() + vy * dt
+            center = QPoint(int(x) + self.logical_w // 2,
+                            int(y) + self.logical_h // 2)
+            scr = screen_at(center) or QGuiApplication.primaryScreen()
+            settled = False
+            if scr is not None:
+                geo = scr.availableGeometry()
+                left = geo.x()
+                right = geo.x() + max(0, geo.width() - self.logical_w)
+                top = geo.y()
+                floor = geo.y() + geo.height() - self.logical_h - 6
+                if x < left:
+                    x = left
+                    vx = -vx * 0.55
+                elif x > right:
+                    x = right
+                    vx = -vx * 0.55
+                if y < top:
+                    y = top
+                    vy = -vy * 0.45
+                elif y > floor:
+                    y = floor
+                    if vy > 200:
+                        core.squash = max(
+                            core.squash, min(0.85, vy / 1800.0))
+                    vy = -vy * 0.36
+                    vx *= 0.86
+                settled = (y >= floor - 1 and abs(vy) < 170 and abs(vx) < 75)
+            self.move(int(round(x)), int(round(y)))
+            self._fling_vel = (vx, vy)
+            if settled or now - self._fling_started > 7.0:
+                self._flinging = False
+                core.end_fling()
+                self._snap_into_screen()
+                core.save_state(self.x(), self.y())
+
+        # ---------- 设置窗口 ----------
+        def _build_settings_dialog(self):
+            dlg = QDialog(self if self.isVisible() else None)
+            dlg.setWindowTitle("团子设置")
+            dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
+            try:
+                dlg.setWindowFlag(
+                    Qt.WindowType.WindowStaysOnTopHint, core.topmost)
+            except Exception:
+                pass
+            dlg.setMinimumWidth(480)
+            outer = QVBoxLayout(dlg)
+            outer.setContentsMargins(18, 16, 18, 14)
+            outer.setSpacing(10)
+
+            title = QLabel("团子的小设置")
+            font = title.font()
+            font.setPointSize(font.pointSize() + 3)
+            font.setBold(True)
+            title.setFont(font)
+            outer.addWidget(title)
+            sub = QLabel("这些偏好会写进存档，下次打开还在。")
+            sub.setStyleSheet("color: palette(mid);")
+            outer.addWidget(sub)
+
+            basics = QFormLayout()
+            basics.setSpacing(8)
+            basics.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+            basics.setFieldGrowthPolicy(
+                QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            name_edit = QLineEdit(core.name)
+            name_edit.setMaxLength(12)
+            basics.addRow("名字", name_edit)
+            skin_box = QComboBox()
+            for key in SKINS:
+                skin_box.addItem(key)
+            skin_box.setCurrentText(core.skin)
+            basics.addRow("皮肤", skin_box)
+            outer.addLayout(basics)
+
+            night_group = QGroupBox("作息")
+            night_form = QFormLayout(night_group)
+            night_check = QCheckBox("夜间自动打盹")
+            night_check.setChecked(core.night_mode)
+            night_form.addRow(night_check)
+            night_row = QHBoxLayout()
+            night_start_edit = QTimeEdit()
+            night_start_edit.setDisplayFormat("HH:mm")
+            night_start_edit.setTime(QTime.fromString(core.night_start, "HH:mm"))
+            night_end_edit = QTimeEdit()
+            night_end_edit.setDisplayFormat("HH:mm")
+            night_end_edit.setTime(QTime.fromString(core.night_end, "HH:mm"))
+            night_row.addWidget(night_start_edit)
+            night_row.addWidget(QLabel("到"))
+            night_row.addWidget(night_end_edit)
+            night_row.addStretch(1)
+            night_form.addRow("打盹时间", night_row)
+            outer.addWidget(night_group)
+
+            water_group = QGroupBox("喝水提醒")
+            water_form = QFormLayout(water_group)
+            water_check = QCheckBox("定时提醒喝水")
+            water_check.setChecked(core.water_reminder)
+            water_form.addRow(water_check)
+            interval_spin = QSpinBox()
+            interval_spin.setRange(5, 240)
+            interval_spin.setSuffix(" 分钟")
+            interval_spin.setValue(int(core.water_interval_min))
+            water_form.addRow("提醒间隔", interval_spin)
+            water_row = QHBoxLayout()
+            water_start_edit = QTimeEdit()
+            water_start_edit.setDisplayFormat("HH:mm")
+            water_start_edit.setTime(QTime.fromString(core.water_start, "HH:mm"))
+            water_end_edit = QTimeEdit()
+            water_end_edit.setDisplayFormat("HH:mm")
+            water_end_edit.setTime(QTime.fromString(core.water_end, "HH:mm"))
+            water_row.addWidget(water_start_edit)
+            water_row.addWidget(QLabel("到"))
+            water_row.addWidget(water_end_edit)
+            water_row.addStretch(1)
+            water_form.addRow("提醒时段", water_row)
+            outer.addWidget(water_group)
+
+            misc_group = QGroupBox("互动与省电")
+            misc_form = QFormLayout(misc_group)
+            click_check = QCheckBox("透明区域点击穿透")
+            click_check.setToolTip("只有猫身、气泡等不透明像素会拦住鼠标")
+            click_check.setChecked(core.click_through)
+            misc_form.addRow(click_check)
+            walk_check = QCheckBox("偶尔自己散步")
+            walk_check.setChecked(core.auto_walk)
+            misc_form.addRow(walk_check)
+            eco_check = QCheckBox("省电模式（发呆 / 睡觉时降低帧率）")
+            eco_check.setChecked(core.eco_mode)
+            misc_form.addRow(eco_check)
+            outer.addWidget(misc_group)
+
+            ai_group = QGroupBox("AI 聊天")
+            ai_form = QFormLayout(ai_group)
+            key_edit = QLineEdit()
+            key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+            key_edit.setPlaceholderText(
+                "已保存，留空表示不改" if core.ai_key
+                else "sk-...（在 platform.deepseek.com 申请）")
+            ai_form.addRow("DeepSeek Key", key_edit)
+            clear_key = QCheckBox("清除已保存的 AI Key")
+            clear_key.setEnabled(bool(core.ai_key))
+            ai_form.addRow(clear_key)
+            mode_box = QComboBox()
+            mode_box.addItem("普通聊天", "chat")
+            mode_box.addItem("心理辅导", "counsel")
+            mode_box.setCurrentIndex(
+                1 if core.ai_mode == "counsel" else 0)
+            ai_form.addRow("聊天模式", mode_box)
+            outer.addWidget(ai_group)
+
+            visit_group = QGroupBox("串门")
+            visit_form = QFormLayout(visit_group)
+            allow_check = QCheckBox("允许邻居来串门")
+            allow_check.setChecked(core.allow_visit)
+            visit_form.addRow(allow_check)
+            room_edit = QLineEdit(core.net_room or "")
+            room_edit.setPlaceholderText("如 MIAO88（留空 = 退出暗号房间）")
+            room_edit.setMaxLength(12)
+            visit_form.addRow("跨城市暗号", room_edit)
+            visit_tip = QLabel(
+                "同一局域网会自动发现彼此；跨城市串门需要双方填同一个暗号，"
+                "并安装 paho-mqtt（打包版已内置）。")
+            visit_tip.setWordWrap(True)
+            visit_tip.setMinimumHeight(34)
+            visit_tip.setStyleSheet("color: palette(mid);")
+            visit_form.addRow(visit_tip)
+            outer.addWidget(visit_group)
+
+            tip = QLabel(
+                "点击穿透开启后，团子周围的透明区域会把鼠标让给下面的窗口；"
+                "拖动或点击猫身不受影响。")
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color: palette(mid);")
+            outer.addWidget(tip)
+
+            def sync_night(_=None):
+                on = night_check.isChecked()
+                night_start_edit.setEnabled(on)
+                night_end_edit.setEnabled(on)
+
+            def sync_water(_=None):
+                on = water_check.isChecked()
+                interval_spin.setEnabled(on)
+                water_start_edit.setEnabled(on)
+                water_end_edit.setEnabled(on)
+
+            night_check.toggled.connect(sync_night)
+            water_check.toggled.connect(sync_water)
+            sync_night()
+            sync_water()
+
+            buttons = QDialogButtonBox()
+            save_btn = buttons.addButton(
+                "保存", QDialogButtonBox.ButtonRole.AcceptRole)
+            cancel_btn = buttons.addButton(
+                "取消", QDialogButtonBox.ButtonRole.RejectRole)
+            cancel_btn.clicked.connect(dlg.reject)
+
+            def save():
+                self._apply_settings_values({
+                    "name": name_edit.text(),
+                    "skin": skin_box.currentText(),
+                    "night_mode": night_check.isChecked(),
+                    "night_start": night_start_edit.time().toString("HH:mm"),
+                    "night_end": night_end_edit.time().toString("HH:mm"),
+                    "water_reminder": water_check.isChecked(),
+                    "water_interval_min": int(interval_spin.value()),
+                    "water_start": water_start_edit.time().toString("HH:mm"),
+                    "water_end": water_end_edit.time().toString("HH:mm"),
+                    "click_through": click_check.isChecked(),
+                    "auto_walk": walk_check.isChecked(),
+                    "eco_mode": eco_check.isChecked(),
+                    "ai_mode": mode_box.currentData(),
+                    "allow_visit": allow_check.isChecked(),
+                })
+                # AI Key 单独保存（留空表示沿用旧 Key）
+                if clear_key.isChecked():
+                    core.forget_key()
+                else:
+                    key = key_edit.text().strip()
+                    if key:
+                        core._set_api_key(key)
+                # 暗号房间：变了才重连，留空则退出
+                room = "".join(
+                    ch for ch in room_edit.text().strip().upper()
+                    if ch.isalnum() or ch in "-_")[:12]
+                if room != core.net_room:
+                    if room:
+                        core.join_room(room)
+                    else:
+                        core.leave_room()
+                dlg.accept()
+
+            save_btn.clicked.connect(save)
+            outer.addWidget(buttons)
+            return dlg
+
+        def _apply_settings_values(self, values):
+            core.apply_settings(values)
+            if chat is not None:
+                chat.setWindowTitle(core.chat_title())
+            self._sync_click_through(force=True)
+            self._sync_timer(force=True)
+            self.update_tray()
+
+        def open_settings(self):
+            self._dialog_open = True
+            self._apply_ignore_mouse(False)
+            try:
+                dlg = self._build_settings_dialog()
+                dlg.adjustSize()
+                scr = screen_at(QCursor.pos()) or QGuiApplication.primaryScreen()
+                if scr is not None:
+                    geo = scr.availableGeometry()
+                    dlg.move(geo.center().x() - dlg.width() // 2,
+                             geo.center().y() - dlg.height() // 2)
+                dlg.exec()
+            finally:
+                self._dialog_open = False
+                self._sync_click_through(force=True)
+                self._sync_timer(force=True)
 
         # ---------- 帧 ----------
         def _on_tick(self):
-            # v1.6.4：槽内全包异常——PyQt6 槽内异常会 qFatal 中止进程
-            try:
-                core.tick()
-                img = core.render()                       # PIL RGBA（物理像素）
-            except Exception:
-                if os.environ.get("DESKCAT_LOGFILE"):
-                    try:
-                        import traceback
-                        with open(os.environ["DESKCAT_LOGFILE"], "a",
-                                  encoding="utf-8") as f:
-                            f.write("\n=== tick %s ===\n"
-                                    % time.strftime("%H:%M:%S"))
-                            traceback.print_exc(file=f)
-                    except Exception:
-                        pass
-                return
-            try:
-                qimg = QImage(img.tobytes("raw", "RGBA"),
-                              img.width, img.height, img.width * 4,
-                              QImage.Format.Format_RGBA8888).copy()
-                pm = QPixmap.fromImage(qimg)
-                pm.setDevicePixelRatio(S)
-                self._pixmap = pm
-                self.update()
-            except Exception:
-                pass
+            now = time.time()
+            dt = min(0.08, max(0.001, now - self._last_tick_t))
+            self._last_tick_t = now
+            was_walking = self._was_walking
+            core.tick()
+            self._was_walking = core.walking
+            if self._flinging:
+                self._update_fling(dt, now)
+            elif core.walking:
+                self._move_walk()
+            if was_walking and not core.walking:
+                # 散步可能是被菜单 / 鼠标打断的，这里统一补存一次位置
+                core.save_state(self.x(), self.y())
+            img = core.render()                       # PIL RGBA（物理像素）
+            self._hit_img = img
+            qimg = QImage(img.tobytes("raw", "RGBA"),
+                          img.width, img.height, img.width * 4,
+                          QImage.Format.Format_RGBA8888).copy()
+            pm = QPixmap.fromImage(qimg)
+            pm.setDevicePixelRatio(S)
+            self._pixmap = pm
+            self.update()
+            if now - self._last_tray_update >= 1.0:
+                self._last_tray_update = now
+                self.update_tray()
+            self._sync_timer()
 
         def paintEvent(self, event):
             if self._pixmap is not None:
@@ -2786,82 +3753,314 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         # ---------- 鼠标 ----------
         def mousePressEvent(self, e):
             if e.button() == Qt.MouseButton.LeftButton:
+                self._apply_ignore_mouse(False)
+                if self._flinging:
+                    # 飞在半空时点一下可以把它接住，再决定拖动还是放下
+                    self._flinging = False
+                    core.end_fling()
+                    core.squash = max(core.squash, 0.35)
+                core.stop_walk()
+                self._walk_acc = 0.0
                 self._press = e.globalPosition().toPoint()
                 self._win0 = self.pos()
                 self._moved = False
-                core.drag_start(self._press.x(), self._press.y())
+                self._pet_candidate = True
+                self._petting = False
+                self._press_token += 1
+                now = time.time()
+                self._move_samples = [(now, self._press)]
+                token = self._press_token
+                QTimer.singleShot(450, lambda: self._try_start_petting(token))
+
+        def _try_start_petting(self, token):
+            if token != self._press_token:
+                return
+            if not self._pet_candidate or self._press is None or self._moved:
+                return
+            self._pet_candidate = False
+            self._petting = True
+            core.start_petting()
+            self.update_tray()
 
         def mouseMoveEvent(self, e):
-            if self._press is not None:
-                gp = e.globalPosition().toPoint()
-                dx, dy = gp.x() - self._press.x(), gp.y() - self._press.y()
-                if not self._moved and abs(dx) + abs(dy) > 4:
-                    self._moved = True
-                if self._moved:
-                    self.move(self._win0.x() + dx, self._win0.y() + dy)
-                    core.drag_sample(gp.x(), gp.y())
+            gp = e.globalPosition().toPoint()
+            if self._press is None:
+                if core.click_through and not self._alpha_hit(gp):
+                    self._apply_ignore_mouse(True)
+                    core.hover = False
+                return
+            dx, dy = gp.x() - self._press.x(), gp.y() - self._press.y()
+            if not self._moved and abs(dx) + abs(dy) > 4:
+                self._moved = True
+                if not self._petting:
+                    self._pet_candidate = False
+            now = time.time()
+            self._move_samples.append((now, gp))
+            self._move_samples = [
+                item for item in self._move_samples if now - item[0] <= 0.25]
+            if self._moved and not self._petting:
+                self.move(self._win0.x() + dx, self._win0.y() + dy)
 
         def mouseReleaseEvent(self, e):
-            if e.button() == Qt.MouseButton.LeftButton and self._press is not None:
-                moved = self._moved
+            if e.button() != Qt.MouseButton.LeftButton or self._press is None:
+                return
+            # 出门在外时，点门牌就是回家
+            if core.away and core.away.get("phase") == "away":
                 self._press = None
                 self._moved = False
-                core.last_interact = time.time()
-                if moved:
-                    core.save_state(self.x(), self.y())
-                    core.drag_end()
-                else:
-                    core.clicked()
+                self._pet_candidate = False
+                self._petting = False
+                self._move_samples = []
+                core._go_home()
+                return
+            now = time.time()
+            gp = e.globalPosition().toPoint()
+            samples = list(self._move_samples)
+            was_petting = self._petting
+            moved = self._moved
+            self._press = None
+            self._moved = False
+            self._pet_candidate = False
+            self._petting = False
+            self._move_samples = []
+            core.last_interact = now
+
+            fling = None
+            if moved and not was_petting and len(samples) >= 2:
+                t0, p0 = samples[0]
+                t1, p1 = samples[-1]
+                span = max(0.03, t1 - t0)
+                vx = (p1.x() - p0.x()) / span
+                vy = (p1.y() - p0.y()) / span
+                if math.hypot(vx, vy) >= CFG["fling_threshold"]:
+                    fling = (vx, vy)
+
+            if was_petting:
+                core.stop_petting()
+                core.save_state(self.x(), self.y())
+            elif fling is not None:
+                self._start_fling(*fling)
+            elif moved:
+                self._snap_into_screen()
+                core.save_state(self.x(), self.y())
+            else:
+                core.tap()
+            self.update_tray()
 
         def enterEvent(self, e):
-            core.hover = True
+            if not self._ignoring_mouse:
+                core.hover = True
 
         def leaveEvent(self, e):
             core.hover = False
 
-        # ---------- 右键菜单 ----------
-        def _build_menu(self):
-            m = QMenu(self)
+        # ---------- 动作 ----------
+        def do_feed(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.feed()
+            self.update_tray()
+
+        def do_play(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.play()
+            self.update_tray()
+
+        def do_pet(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.pet()
+            self.update_tray()
+
+        def do_walk(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.start_walk(manual=True)
+            self.update_tray()
+
+        def toggle_auto_walk(self):
+            core.set_auto_walk(not core.auto_walk)
+            self.update_tray()
+
+        def toggle_click_through(self):
+            core.set_click_through(not core.click_through)
+            self._sync_click_through(force=True)
+            self.update_tray()
+
+        def toggle_eco(self):
+            core.set_eco_mode(not core.eco_mode)
+            self._sync_timer(force=True)
+            self.update_tray()
+
+        def do_checkin(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.checkin()
+            self.update_tray()
+
+        def do_feed_snack(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.feed_snack()
+            self.update_tray()
+
+        def do_rename(self):
+            if not self.isVisible():
+                self.show_pet()
+            self._dialog_open = True
+            self._apply_ignore_mouse(False)
+            ok = False
+            try:
+                text, ok = QInputDialog.getText(
+                    self, "给团子改名", "新名字（最多 12 个字）：",
+                    text=core.name)
+            finally:
+                self._dialog_open = False
+                self._sync_click_through(force=True)
+            if not ok:
+                return
+            if not core.rename(text):
+                core.hint("现在就叫「%s」～" % core.name)
+            self.update_tray()
+
+        def apply_skin(self, skin):
+            if not self.isVisible():
+                self.show_pet()
+            core.set_skin(skin)
+            self.update_tray()
+
+        def do_start_focus(self, minutes):
+            if not self.isVisible():
+                self.show_pet()
+            core.start_focus(minutes)
+            self.update_tray()
+
+        def do_stop_focus(self):
+            core.stop_focus()
+            self.update_tray()
+
+        def toggle_water(self):
+            core.set_water_reminder(not core.water_reminder)
+            self.update_tray()
+
+        def do_drink_water(self):
+            if not self.isVisible():
+                self.show_pet()
+            core.drink_water()
+            self.update_tray()
+
+        def do_reset(self):
+            core.reset_satiety()
+            self.update_tray()
+
+        def toggle_sound(self):
+            core.muted = not core.muted
+            core.save_state()
+            if not core.muted:
+                QApplication.beep()
+            self.update_tray()
+
+        def toggle_top(self):
+            core.topmost = not core.topmost
+            was_visible = self.isVisible()
+            flags = self.windowFlags()
+            if core.topmost:
+                flags |= Qt.WindowType.WindowStaysOnTopHint
+            else:
+                flags &= ~Qt.WindowType.WindowStaysOnTopHint
+            self.setWindowFlags(flags)
+            self._ignoring_mouse = None
+            if was_visible:
+                self.show()
+                self._sync_click_through(force=True)
+                self._sync_timer(force=True)
+            core.save_state()
+            self.update_tray()
+
+        def toggle_night(self):
+            core.set_night_mode(not core.night_mode)
+            self._sync_timer(force=True)
+            self.update_tray()
+
+        def show_about(self):
+            open_about()
+
+        # ---------- 菜单 ----------
+        def _fill_menu(self, m, tray=False):
+            hungry = core.satiety < CFG["hungry_threshold"]
+            focus_active = core.focus_active()
+            focus_left = core.focus_left() if focus_active else 0
+
+            # 出门在外时的精简菜单
+            if core.away and not tray:
+                act_home = QAction("回家", m)
+                act_home.triggered.connect(go_home)
+                m.addAction(act_home)
+                m.addSeparator()
+                act_sound = QAction("提示音", m)
+                act_sound.setCheckable(True)
+                act_sound.setChecked(not core.muted)
+                act_sound.triggered.connect(self.toggle_sound)
+                m.addAction(act_sound)
+                act_quit = QAction("退出", m)
+                act_quit.triggered.connect(quit_app)
+                m.addAction(act_quit)
+                return
+
+            if tray:
+                head = "%s · 饱食度 %d · %s" % (
+                    core.name, int(core.satiety), core.mood)
+                if focus_active:
+                    head += " · 专注 %d:%02d" % (
+                        focus_left // 60, focus_left % 60)
+                header = QAction(head, m)
+                header.setEnabled(False)
+                m.addAction(header)
+                meta = QAction("小鱼干 ×%d · 连续签到 %d 天" % (
+                    int(core.snacks), int(core.checkin_streak)), m)
+                meta.setEnabled(False)
+                m.addAction(meta)
+                m.addSeparator()
+
             if core.away:
-                # —— v1.5：出门在外时的精简菜单 ——
                 act_home = QAction("回家", m)
                 act_home.triggered.connect(go_home)
                 m.addAction(act_home)
                 m.addSeparator()
 
-                act_sound = QAction("提示音", m)
-                act_sound.setCheckable(True)
-                act_sound.setChecked(not core.muted)
-
-                def toggle_sound_away():
-                    core.muted = not core.muted
-                    core.save_state()
-                    if not core.muted:
-                        QApplication.beep()
-
-                act_sound.triggered.connect(toggle_sound_away)
-                m.addAction(act_sound)
-
-                act_quit = QAction("退出", m)
-                act_quit.triggered.connect(app.quit)
-                m.addAction(act_quit)
-                return m
-
-            hungry = core.satiety < CFG["hungry_threshold"]
-
-            act_feed = QAction("喂食  (+%d 饱食度)" % CFG["feed_value"], m)
-            act_feed.triggered.connect(core.feed)
+            act_feed = QAction("喂食（+%d 饱食度）" % CFG["feed_value"], m)
+            act_feed.triggered.connect(self.do_feed)
             m.addAction(act_feed)
 
+            if core.snacks > 0:
+                snack_text = "喂零食（小鱼干 ×%d）" % int(core.snacks)
+            else:
+                snack_text = "喂零食（小鱼干不够）"
+            act_snack = QAction(snack_text, m)
+            act_snack.setEnabled(core.snacks > 0)
+            act_snack.triggered.connect(self.do_feed_snack)
+            m.addAction(act_snack)
+
+            if core.can_checkin():
+                checkin_text = "每日签到（小鱼干 +%d）" % CFG["checkin_snacks"]
+            else:
+                checkin_text = "今日已签到 · 连续 %d 天" % max(
+                    1, int(core.checkin_streak))
+            act_checkin = QAction(checkin_text, m)
+            act_checkin.setEnabled(core.can_checkin())
+            act_checkin.triggered.connect(self.do_checkin)
+            m.addAction(act_checkin)
+
             act_play = QAction("逗一逗", m)
-            act_play.triggered.connect(core.play)
+            act_play.triggered.connect(self.do_play)
             m.addAction(act_play)
 
-            act_pet = QAction("摸一摸", m)
-            act_pet.triggered.connect(core.pet)
+            act_pet = QAction("摸摸团子", m)
+            act_pet.triggered.connect(self.do_pet)
             m.addAction(act_pet)
 
-            # —— v1.4：AI 聊天 / 心理辅导 / 心情日记 ——
+            # —— AI 聊天 / 心理辅导 / 心情日记 ——
             act_chat = QAction("和团子聊天（AI）", m)
             act_chat.triggered.connect(lambda: open_chat())
             m.addAction(act_chat)
@@ -2872,86 +4071,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_counsel.triggered.connect(toggle_counsel)
             m.addAction(act_counsel)
 
-            # —— v1.7.x：学习 / 社交 / 搜索模式 ——
-            act_study = QAction("学习模式", m)
-            act_study.setCheckable(True)
-            act_study.setChecked(core.ai_mode == "study")
-            act_study.triggered.connect(toggle_study)
-            m.addAction(act_study)
-
-            act_social = QAction("社交模式", m)
-            act_social.setCheckable(True)
-            act_social.setChecked(core.ai_mode == "social")
-            act_social.triggered.connect(toggle_social)
-            m.addAction(act_social)
-
-            act_search = QAction("搜索模式", m)
-            act_search.setCheckable(True)
-            act_search.setChecked(core.search_mode)
-            act_search.triggered.connect(toggle_search)
-            m.addAction(act_search)
-
-            pomo_label = "学习番茄钟：开"
-            if core.pomo_kind == "focus":
-                left = max(0, int(core.pomo_end - time.time()))
-                pomo_label = "学习番茄钟：专注 %d:%02d" % (left // 60, left % 60)
-            elif core.pomo_kind == "break":
-                left = max(0, int(core.pomo_end - time.time()))
-                pomo_label = "学习番茄钟：休息 %d:%02d" % (left // 60, left % 60)
-            act_pomo = QAction(pomo_label, m)
-            act_pomo.setCheckable(True)
-            act_pomo.setChecked(bool(core.pomo_kind))
-            act_pomo.triggered.connect(core.toggle_pomodoro)
-            m.addAction(act_pomo)
-
-            act_social_tip = QAction("社交小练习", m)
-            act_social_tip.triggered.connect(core.social_tip)
-            m.addAction(act_social_tip)
-
             act_journal = QAction("看心情日记", m)
-
-            def show_journal():
-                open_chat()
-                if chat is not None:
-                    for line in core.journal_lines(20):
-                        chat.append(line)
-
             act_journal.triggered.connect(show_journal)
             m.addAction(act_journal)
-
-            act_mood_report = QAction("本周心情报告", m)
-
-            def show_mood_report():
-                append_lines(core.mood_report_lines())
-
-            act_mood_report.triggered.connect(show_mood_report)
-            m.addAction(act_mood_report)
-
-            act_study_note = QAction("我的学习笔记", m)
-
-            def show_study_notes():
-                append_lines(core.study_note_lines(12))
-
-            act_study_note.triggered.connect(show_study_notes)
-            m.addAction(act_study_note)
-
-            if core.study_notes:
-                act_study_clear = QAction("清空学习笔记", m)
-                act_study_clear.triggered.connect(core.clear_study_notes)
-                m.addAction(act_study_clear)
-
-            act_social_note = QAction("我的社交笔记", m)
-
-            def show_social_notes():
-                append_lines(core.social_note_lines(12))
-
-            act_social_note.triggered.connect(show_social_notes)
-            m.addAction(act_social_note)
-
-            if core.social_notes:
-                act_social_clear = QAction("清空社交笔记", m)
-                act_social_clear.triggered.connect(core.clear_social_notes)
-                m.addAction(act_social_clear)
 
             if core.ai_key:
                 act_fkey = QAction("忘记 AI Key", m)
@@ -2959,7 +4081,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 m.addAction(act_fkey)
             m.addSeparator()
 
-            # —— v1.5：礼物 + 串门 ——
+            act_walk = QAction("去散散步", m)
+            act_walk.triggered.connect(self.do_walk)
+            m.addAction(act_walk)
+
+            act_auto_walk = QAction("自动散步", m)
+            act_auto_walk.setCheckable(True)
+            act_auto_walk.setChecked(core.auto_walk)
+            act_auto_walk.triggered.connect(self.toggle_auto_walk)
+            m.addAction(act_auto_walk)
+
+            # —— 礼物 / 串门 ——
             act_draw = QAction("给团子画礼物", m)
             act_draw.triggered.connect(open_draw)
             m.addAction(act_draw)
@@ -2968,14 +4100,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_gallery.triggered.connect(open_gallery)
             m.addAction(act_gallery)
 
-            sub = QMenu("串门", m)
+            sub = m.addMenu("串门")
             for p in core.net_peers[:12]:
                 label = "%s（%s）" % (p.get("host", ""),
                                      "暗号好友" if p.get("mqtt")
                                      else p.get("ip", ""))
                 act_p = QAction(label, sub)
                 act_p.triggered.connect(
-                    lambda checked=False, pp=p: visit_peer(pp))
+                    lambda checked=False, pp=p: core._visit_peer(pp))
                 sub.addAction(act_p)
             if not core.net_peers:
                 act_none = QAction("（还没发现邻居…）", sub)
@@ -2983,33 +4115,14 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 sub.addAction(act_none)
             sub.addSeparator()
 
-            # —— v1.6：跨城市串门暗号 ——
             room_label = ("串门暗号：%s" % core.net_room) if core.net_room \
                 else "设置串门暗号…（跨城市串门）"
             act_room = QAction(room_label, sub)
-
-            def set_room():
-                # v1.6.2：改用自制输入窗，绕开 macOS 原生对话框的崩溃路径
-                try:
-                    open_room_dialog()
-                except Exception:
-                    try:
-                        core.hint("暗号输入框没打开…")
-                    except Exception:
-                        pass
-
-            act_room.triggered.connect(set_room)
+            act_room.triggered.connect(open_room_dialog)
             sub.addAction(act_room)
             if core.net_room:
                 act_room_off = QAction("退出暗号房间", sub)
-
-                def leave_room_safe():
-                    try:
-                        core.leave_room()
-                    except Exception:
-                        pass
-
-                act_room_off.triggered.connect(leave_room_safe)
+                act_room_off.triggered.connect(core.leave_room)
                 sub.addAction(act_room_off)
             sub.addSeparator()
             act_refresh = QAction("刷新邻居列表", sub)
@@ -3018,19 +4131,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_allow = QAction("允许串门", sub)
             act_allow.setCheckable(True)
             act_allow.setChecked(core.allow_visit)
-
-            def toggle_allow():
-                try:
-                    core.allow_visit = not core.allow_visit
-                    core.nm.set_allow(core.allow_visit)
-                    core.save_state()
-                    core.hint("串门：开" if core.allow_visit else "串门：关")
-                except Exception:
-                    pass
-
-            act_allow.triggered.connect(toggle_allow)
+            act_allow.triggered.connect(
+                lambda: core.set_allow_visit(not core.allow_visit))
             sub.addAction(act_allow)
-            m.addMenu(sub)
 
             if core.guest:
                 act_send = QAction("送客", m)
@@ -3038,245 +4141,533 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 m.addAction(act_send)
             m.addSeparator()
 
-            info = QAction("饱食度：%d / 100%s" % (
-                int(core.satiety), "（饿坏了）" if hungry else ""), m)
-            info.setEnabled(False)
-            m.addAction(info)
+            if not tray:
+                info = QAction("饱食度：%d / 100%s" % (
+                    int(core.satiety), "（饿坏了）" if hungry else ""), m)
+                info.setEnabled(False)
+                m.addAction(info)
+                mood_info = QAction("心情：%s" % core.mood, m)
+                mood_info.setEnabled(False)
+                m.addAction(mood_info)
+                snack_info = QAction("小鱼干：×%d · 连续签到 %d 天" % (
+                    int(core.snacks), int(core.checkin_streak)), m)
+                snack_info.setEnabled(False)
+                m.addAction(snack_info)
+                m.addSeparator()
 
-            mood_info = QAction("心情：%s" % core.mood, m)
-            mood_info.setEnabled(False)
-            m.addAction(mood_info)
+            focus_menu = m.addMenu("专注番茄钟")
+            if focus_active:
+                focus_info = QAction("专注中 · 剩 %d:%02d" % (
+                    focus_left // 60, focus_left % 60), focus_menu)
+                focus_info.setEnabled(False)
+                focus_menu.addAction(focus_info)
+                act_stop = QAction("结束专注", focus_menu)
+                act_stop.triggered.connect(self.do_stop_focus)
+                focus_menu.addAction(act_stop)
+                focus_menu.addSeparator()
+            for minutes in CFG["focus_presets"]:
+                text = ("重新专注 %d 分钟" if focus_active
+                        else "专注 %d 分钟") % int(minutes)
+                act_focus = QAction(text, focus_menu)
+                act_focus.triggered.connect(
+                    lambda checked=False, mins=minutes: self.do_start_focus(mins))
+                focus_menu.addAction(act_focus)
 
-            # —— v1.7.6：皮肤子菜单 ——
-            skin_menu = QMenu("皮肤", m)
-            for name, _rgb in SKIN_OPTIONS:
-                act_skin = QAction(name, skin_menu)
+            skin_menu = m.addMenu("换皮肤")
+            for skin_name in SKINS:
+                act_skin = QAction(skin_name, skin_menu)
                 act_skin.setCheckable(True)
-                act_skin.setChecked(core.skin == name)
-
-                def apply_skin(checked=False, n=name):
-                    core.set_skin(n)
-
-                act_skin.triggered.connect(apply_skin)
+                act_skin.setChecked(core.skin == skin_name)
+                act_skin.triggered.connect(
+                    lambda checked=False, name=skin_name: self.apply_skin(name))
                 skin_menu.addAction(act_skin)
-            m.addMenu(skin_menu)
+
+            act_rename = QAction("给团子改名…", m)
+            act_rename.triggered.connect(self.do_rename)
+            m.addAction(act_rename)
+
+            act_settings = QAction("设置…", m)
+            act_settings.triggered.connect(self.open_settings)
+            m.addAction(act_settings)
+            m.addSeparator()
+
+            if tray:
+                act_vis = QAction("隐藏团子" if self.isVisible() else "显示团子", m)
+                act_vis.triggered.connect(self.toggle_visible)
+                m.addAction(act_vis)
+
+                act_recall = QAction("召回团子", m)
+                act_recall.triggered.connect(self.recall)
+                m.addAction(act_recall)
+            else:
+                act_reset = QAction("重置饱食度", m)
+                act_reset.triggered.connect(self.do_reset)
+                m.addAction(act_reset)
+                if self._tray is not None:
+                    act_hide = QAction("隐藏团子", m)
+                    act_hide.triggered.connect(self.hide_pet)
+                    m.addAction(act_hide)
             m.addSeparator()
 
             act_sound = QAction("提示音", m)
             act_sound.setCheckable(True)
             act_sound.setChecked(not core.muted)
-
-            def toggle_sound():
-                core.muted = not core.muted
-                core.save_state()
-                if not core.muted:
-                    QApplication.beep()
-
-            act_sound.triggered.connect(toggle_sound)
+            act_sound.triggered.connect(self.toggle_sound)
             m.addAction(act_sound)
 
             act_top = QAction("总在最前", m)
             act_top.setCheckable(True)
             act_top.setChecked(core.topmost)
-
-            def toggle_top():
-                # v1.6.4：改 flags 会重建原生窗口，记录位置并在 show 后恢复
-                pos = self.pos()
-                core.topmost = not core.topmost
-                flags = self.windowFlags()
-                if core.topmost:
-                    flags |= Qt.WindowType.WindowStaysOnTopHint
-                else:
-                    flags &= ~Qt.WindowType.WindowStaysOnTopHint
-                self.setWindowFlags(flags)
-                self.show()
-                self.move(pos)
-                core.save_state()
-
-            act_top.triggered.connect(toggle_top)
+            act_top.triggered.connect(self.toggle_top)
             m.addAction(act_top)
+
+            act_night = QAction("夜间打盹", m)
+            act_night.setCheckable(True)
+            act_night.setChecked(core.night_mode)
+            act_night.triggered.connect(self.toggle_night)
+            m.addAction(act_night)
+
+            act_click = QAction("透明区域点击穿透", m)
+            act_click.setCheckable(True)
+            act_click.setChecked(core.click_through)
+            act_click.triggered.connect(self.toggle_click_through)
+            m.addAction(act_click)
+
+            act_eco = QAction("省电模式", m)
+            act_eco.setCheckable(True)
+            act_eco.setChecked(core.eco_mode)
+            act_eco.triggered.connect(self.toggle_eco)
+            m.addAction(act_eco)
+
+            act_water = QAction("喝水提醒", m)
+            act_water.setCheckable(True)
+            act_water.setChecked(core.water_reminder)
+            act_water.triggered.connect(self.toggle_water)
+            m.addAction(act_water)
+
+            act_drink = QAction("我喝水啦（今日 %d 杯）" % int(core.water_today), m)
+            act_drink.triggered.connect(self.do_drink_water)
+            m.addAction(act_drink)
             m.addSeparator()
 
-            act_ledger = QAction("团子的小账本", m)
-
-            def show_ledger():
-                append_lines(core.ledger_lines())
-
-            act_ledger.triggered.connect(show_ledger)
-            m.addAction(act_ledger)
-
-            act_reset = QAction("重置饱食度", m)
-            act_reset.triggered.connect(core.reset_satiety)
-            m.addAction(act_reset)
-
-            def show_about():
-                # v1.6.4：自制置顶非模态「关于」窗——QMessageBox 会被
-                # 置顶桌宠压在下面且阻塞全应用输入，表现为假死
-                nonlocal about_win
-                try:
-                    if about_win is None or not about_win.isVisible():
-                        about_win = QWidget()
-                        about_win.setWindowFlags(
-                            Qt.WindowType.Window
-                            | Qt.WindowType.WindowStaysOnTopHint)
-                        about_win.setWindowTitle("关于团子")
-                        layout = QVBoxLayout(about_win)
-                        layout.setContentsMargins(14, 12, 14, 12)
-                        label = QLabel(
-                            "团子 · 桌面小猫  v1.7.6\n\n"
-                            "一只从表情包里掉出来、赖在你桌面上不走的糯米团子小猫。\n\n"
-                            "性格：呆萌 · 黏人 · 小傲娇 · 容易满足\n"
-                            "喜欢：被点、被喂、被溜达、陪你聊天\n"
-                            "讨厌：饿肚子、被冷落\n\n"
-                            "当前心情：%s\n"
-                            "饱食度：%d / 100\n\n"
-                            "「和团子聊天」接的是 DeepSeek API\n"
-                            "「心理辅导模式」可让我当你的情绪陪伴者\n"
-                            "「学习模式」讲概念 / 出题 / 做计划 + 番茄钟\n"
-                            "「社交模式」陪你和同学/人相处、看懂人性\n"
-                            "「搜索模式」让我联网查资料\n\n"
-                            "AI 辅导不能替代专业心理咨询；\n"
-                            "遇到严重困扰请拨打全国心理援助热线 12356"
-                            % (core.mood, int(core.satiety)), about_win)
-                        label.setWordWrap(False)
-                        layout.addWidget(label)
-                        row = QHBoxLayout()
-                        row.addStretch(1)
-                        ok_btn = QPushButton("确定", about_win)
-                        ok_btn.clicked.connect(about_win.close)
-                        row.addWidget(ok_btn)
-                        layout.addLayout(row)
-                        about_win.adjustSize()
-                        geo = screen.availableGeometry()
-                        about_win.move(
-                            geo.x() + (geo.width() - about_win.width()) // 2,
-                            geo.y() + (geo.height() - about_win.height()) // 2
-                            - 40)
-                        about_win.show()
-                        about_win.raise_()
-                        about_win.activateWindow()
-                    else:
-                        about_win.raise_()
-                        about_win.activateWindow()
-                except Exception:
-                    pass
-
             act_about = QAction("关于团子", m)
-            act_about.triggered.connect(show_about)
+            act_about.triggered.connect(self.show_about)
             m.addAction(act_about)
 
             act_quit = QAction("退出", m)
-            act_quit.triggered.connect(app.quit)
+            act_quit.triggered.connect(quit_app)
             m.addAction(act_quit)
+
+        def _build_menu(self):
+            m = QMenu(self)
+            self._fill_menu(m, tray=False)
             return m
 
+        def _refresh_tray_menu(self):
+            if self._tray_menu is None:
+                return
+            self._tray_menu.clear()
+            self._fill_menu(self._tray_menu, tray=True)
+
         def contextMenuEvent(self, e):
-            self._build_menu().exec(QCursor.pos())
+            self._menu_open = True
+            self._apply_ignore_mouse(False)
+            m = self._build_menu()
+            if uitest:
+                # 自检时只验证菜单能建出来，不阻塞在原生菜单事件循环里
+                print("  context menu built:", len(m.actions()), "items")
+                m.deleteLater()
+                self._menu_open = False
+                self._sync_click_through(force=True)
+                return
+            try:
+                m.exec(QCursor.pos())
+            finally:
+                m.deleteLater()
+                self._menu_open = False
+                self._sync_click_through(force=True)
 
         def closeEvent(self, e):
             core.save_state(self.x(), self.y())
-            super().closeEvent(e)
+            if self._tray is not None:
+                self.hide_pet()
+                e.ignore()
+            else:
+                super().closeEvent(e)
 
     # ---------- 提示音 ----------
     def beep(kind: str):
-        # macOS 系统提示音；用节奏区分种类
-        if kind == "fanfare":
-            QApplication.beep()
-            QTimer.singleShot(120, QApplication.beep)
-            QTimer.singleShot(260, QApplication.beep)
-        elif kind in ("feed", "scare"):
-            QApplication.beep()
+        # macOS 系统提示音；feed 用两声轻快的 beep 区分
+        QApplication.beep()
+        if kind == "feed":
             QTimer.singleShot(140, QApplication.beep)
-        else:
-            QApplication.beep()
 
     core.on_beep = beep
-    core.on_quit = app.quit
+    core.on_quit = quit_app
 
-    # v1.6.4：退出前停止网络层（发 gone 道别 + 关端口），别让好友干等 TTL
-    app.aboutToQuit.connect(lambda: core.nm.stop())
+    # 退出前停止网络层（发 gone 道别 + 关端口），别让好友干等 TTL
+    def _stop_net():
+        try:
+            core.nm.stop()
+        except Exception:
+            pass
+
+    app.aboutToQuit.connect(_stop_net)
 
     win = PetWindow()
-    app.aboutToQuit.connect(lambda: core.save_state(win.x(), win.y()))
+
+    def on_quit():
+        # 隐藏期间计时器停着，退出前把这笔“离开时间”补上
+        try:
+            if win._tray is not None and not win.isVisible():
+                core.apply_away_time()
+        except Exception:
+            pass
+        core.save_state(win.x(), win.y())
+
+    app.aboutToQuit.connect(on_quit)
+
+    # ---------- 菜单栏猫爪 ----------
+    tray_available = False
+    try:
+        tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+    except Exception:
+        tray_available = False
+
+    if tray_available:
+        try:
+            tray = QSystemTrayIcon(make_tray_icon(), app)
+            tray.setToolTip("%s · 饱食度 %d · %s" % (
+                core.name, int(core.satiety), core.mood))
+            tray_menu = QMenu()
+            win._tray = tray
+            win._tray_menu = tray_menu
+            tray_menu.aboutToShow.connect(win._refresh_tray_menu)
+            tray_menu.aboutToShow.connect(
+                lambda: setattr(win, "_menu_open", True))
+            tray_menu.aboutToHide.connect(
+                lambda: (setattr(win, "_menu_open", False),
+                         win._sync_click_through(force=True)))
+            tray.setContextMenu(tray_menu)
+            tray.show()
+            app.setQuitOnLastWindowClosed(False)
+        except Exception:
+            tray_available = False
+            win._tray = None
+            win._tray_menu = None
+            app.setQuitOnLastWindowClosed(True)
+    else:
+        app.setQuitOnLastWindowClosed(True)
+
+    try:
+        app.screenRemoved.connect(
+            lambda s: QTimer.singleShot(200, win._ensure_visible))
+    except Exception:
+        pass
+
     win.show()
+    win._sync_timer(force=True)
+    win._sync_click_through(force=True)
 
     if uitest:
-        out = os.path.join(_resource_dir(), "tools")
+        out = _test_output_dir()
         os.makedirs(out, exist_ok=True)
 
         def shot(name):
+            # 自检截图前强制跑一帧并重绘，避免 grab 拿到上一帧的旧 pixmap
+            win._on_tick()
+            win.repaint()
+            app.processEvents()
             win.grab().save(os.path.join(out, name))
 
         def set_hover(v):
             core.hover = v
+            core.hint_until = 0.0
 
         def set_hungry(v):
             core.satiety = v
 
+        def set_sleep(v):
+            core.force_asleep = bool(v)
+            if v:
+                core.asleep = True
+                core.mood = "困困"
+            else:
+                core.night_mode = False
+                core.asleep = False
+                core.mood = "平静"
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.last_interact = time.time()
+
         def test_menu():
-            """把菜单建出来并逐个触发，确认每个菜单项都不会抛异常。"""
+            """建出菜单并触发安全项，确认不会抛异常。"""
+            core.hint_until = 0.0
             m = win._build_menu()
+            skip = ("退出", "关于团子", "隐藏团子", "显示团子", "召回团子",
+                    "重置饱食度", "提示音", "总在最前", "夜间打盹",
+                    "透明区域点击穿透", "省电模式", "设置", "去散散步",
+                    "自动散步", "喝水提醒", "我喝水啦", "每日签到",
+                    "喂零食", "给团子改名", "饱食度：", "心情：",
+                    "小鱼干：")
             triggered = 0
             for a in m.actions():
                 t = a.text()
-                if not t or t == "退出":
-                    continue
-                if t.startswith("饱食度："):
-                    print("  menu info: %s (enabled=%s)" % (t, a.isEnabled()))
+                if not t or a.menu() is not None or t.startswith(skip):
                     continue
                 a.trigger()
                 triggered += 1
             m.deleteLater()
             print("  menu items triggered:", triggered)
+            if win._tray is not None:
+                win._refresh_tray_menu()
+                print("  tray menu items:", len(win._tray_menu.actions()))
 
-        QTimer.singleShot(500, test_menu)
+        def set_skin_shot():
+            core.set_skin("薄荷")
+            core.satiety = 84.0
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.hearts = []
+            core.floats = []
+            core.last_interact = time.time()
+
+        def start_focus_shot():
+            core.set_skin("原色")
+            core.satiety = 84.0
+            core.start_focus(25)
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.hearts = []
+
+        def stop_focus_shot():
+            core.stop_focus(quiet=True)
+            core.hint_until = 0.0
+
+        def start_walk_shot():
+            core.set_skin("原色")
+            core.night_mode = False
+            core.force_asleep = False
+            core.asleep = False
+            core.satiety = 84.0
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.hearts = []
+            core.floats = []
+            core.start_walk(manual=True)
+            core.hint_until = 0.0
+            core.walk_phase = 1.1
+            core.last_interact = time.time()
+
+        fling_restore = [0, 0]
+
+        def start_fling_shot():
+            core.end_fling()
+            core.flinging = False
+            fling_restore[0], fling_restore[1] = win.x(), win.y()
+            win._start_fling(520.0, -760.0)
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.hearts = []
+            core.floats = []
+            print("  fling window started:", win._flinging)
+
+        def stop_fling_shot():
+            moved = (win.x(), win.y()) != tuple(fling_restore)
+            print("  fling window moved:", moved)
+            win._flinging = False
+            core.end_fling()
+            win.move(fling_restore[0], fling_restore[1])
+            core.hint_until = 0.0
+
+        def settings_shot():
+            dlg = win._build_settings_dialog()
+            dlg.show()
+            app.processEvents()
+            app.processEvents()
+            dlg.grab().save(os.path.join(out, "uitest_settings.png"))
+            print("  settings dialog:", dlg.width(), "x", dlg.height())
+            dlg.close()
+            dlg.deleteLater()
+
+        def test_click_through():
+            body = QPoint(win.x() + win.logical_w // 2,
+                          win.y() + win.logical_h // 2)
+            corner = QPoint(win.x() + 2, win.y() + 2)
+            print("  click-through mask: body=%s corner=%s" % (
+                win._alpha_hit(body), win._alpha_hit(corner)))
+            if not _mac_objc():
+                print("  click-through: unsupported")
+                return
+            win._apply_ignore_mouse(False)
+            before = win.current_ignores_mouse()
+            win._apply_ignore_mouse(True)
+            during = win.current_ignores_mouse()
+            win._apply_ignore_mouse(False)
+            after = win.current_ignores_mouse()
+            print("  click-through native:", before, "->", during, "->", after)
+
+        def chat_bubble_shot():
+            core.set_skin("原色")
+            core.night_mode = False
+            core.force_asleep = False
+            core.asleep = False
+            core.satiety = 84.0
+            core.hint_until = 0.0
+            core.mood_bubble_until = 0.0
+            core.hearts = []
+            core.floats = []
+            core.ai_mode = "counsel"
+            core._chat_bubble("喵～ 今天也要好好吃饭饭，别把自己累坏啦。", 30.0)
+            core.last_interact = time.time()
+
+        def guest_shot():
+            core.chat_bubble_until = 0.0
+            core.ai_mode = "chat"
+            core.guest = {"name": "邻居", "color": (255, 160, 90),
+                          "phase": "play",
+                          "x": core.win_w // 2 - core.sw // 2 - sc(44),
+                          "hop": 0.0, "hop_vel": 0.0, "nx": 0.0,
+                          "bump": 0.0, "_bump_at": 0.0}
+            # 客猫 / 门牌用核心渲染图，避开事件循环繁忙时窗口 grab 的旧帧
+            win._on_tick()
+            core.render().save(os.path.join(out, "uitest_guest.png"))
+            print("  guest cat:", bool(core.guest))
+
+        def away_clear():
+            core.away = None
+
+        def away_shot():
+            core.guest = None
+            core.away = {"phase": "away", "host": "邻居", "x": 0.0,
+                         "t0": time.time()}
+            win._on_tick()
+            core.render().save(os.path.join(out, "uitest_away.png"))
+            print("  away sign:", bool(core.away))
+            QTimer.singleShot(200, away_clear)
+
+        def chat_window_shot():
+            open_chat()
+            if chat is not None:
+                chat.append("你：自检消息")
+                chat.append("团子：喵～ 我在呢。")
+                app.processEvents()
+                app.processEvents()
+                chat.grab().save(os.path.join(out, "uitest_chat.png"))
+                print("  chat window:", chat.width(), "x", chat.height())
+
+        def settings_apply_test():
+            # 设置窗口保存路径：AI 模式要同步到已打开的聊天窗标题
+            core.set_ai_mode("chat")
+            open_chat()
+            win._apply_settings_values({"ai_mode": "counsel"})
+            if chat is not None:
+                print("  settings apply title:", chat.windowTitle())
+                assert chat.windowTitle() == core.chat_title()
+            win._apply_settings_values({"ai_mode": "chat"})
+
+        def draw_window_shot():
+            open_draw()
+            app.processEvents()
+            app.processEvents()
+            if draw_win is not None:
+                draw_win.grab().save(os.path.join(out, "uitest_draw.png"))
+                print("  draw window:", draw_win.width(), "x",
+                      draw_win.height())
+
+        def gallery_window_shot():
+            open_gallery()
+            app.processEvents()
+            app.processEvents()
+            if gallery_win is not None:
+                gallery_win.grab().save(
+                    os.path.join(out, "uitest_gallery.png"))
+                print("  gallery window:", gallery_win.width(), "x",
+                      gallery_win.height())
+
+        def room_dialog_shot():
+            open_room_dialog()
+            app.processEvents()
+            app.processEvents()
+            if room_dialog is not None:
+                room_dialog.grab().save(
+                    os.path.join(out, "uitest_room.png"))
+                print("  room dialog:", room_dialog.width(), "x",
+                      room_dialog.height())
+                room_dialog.close()
+
+        def about_window_shot():
+            open_about()
+            app.processEvents()
+            app.processEvents()
+            if about_win is not None:
+                about_win.grab().save(
+                    os.path.join(out, "uitest_about.png"))
+                print("  about window:", about_win.width(), "x",
+                      about_win.height())
+                about_win.close()
+
+        print("  tray available:", tray_available)
+        QTimer.singleShot(400, test_menu)
+        QTimer.singleShot(650, lambda: shot("uitest_petting.png"))
         QTimer.singleShot(700, lambda: set_hungry(60.0))
         QTimer.singleShot(900, lambda: set_hover(True))
         QTimer.singleShot(1060, lambda: shot("uitest_hover.png"))
         QTimer.singleShot(1100, lambda: set_hover(False))
         QTimer.singleShot(1300, core.jump)
         QTimer.singleShot(1450, lambda: shot("uitest_jump.png"))
-        QTimer.singleShot(2100, lambda: set_hungry(18.0))
-        QTimer.singleShot(2400, lambda: shot("uitest_hungry.png"))
-        QTimer.singleShot(2900, app.quit)
+        QTimer.singleShot(1800, lambda: set_sleep(True))
+        QTimer.singleShot(2050, lambda: shot("uitest_sleep.png"))
+        QTimer.singleShot(2150, lambda: set_sleep(False))
+        QTimer.singleShot(2200, lambda: set_hungry(18.0))
+        QTimer.singleShot(2500, lambda: shot("uitest_hungry.png"))
+        QTimer.singleShot(2550, set_skin_shot)
+        QTimer.singleShot(2720, lambda: shot("uitest_skin.png"))
+        QTimer.singleShot(2800, start_focus_shot)
+        QTimer.singleShot(2970, lambda: shot("uitest_focus.png"))
+        QTimer.singleShot(3050, stop_focus_shot)
+        QTimer.singleShot(3150, start_walk_shot)
+        QTimer.singleShot(3270, lambda: shot("uitest_walk.png"))
+        QTimer.singleShot(3320, start_fling_shot)
+        QTimer.singleShot(3420, lambda: shot("uitest_fling.png"))
+        QTimer.singleShot(3470, stop_fling_shot)
+        QTimer.singleShot(3550, settings_shot)
+        QTimer.singleShot(3700, test_click_through)
+        QTimer.singleShot(3800, chat_bubble_shot)
+        QTimer.singleShot(4000, lambda: shot("uitest_chat_bubble.png"))
+        QTimer.singleShot(4100, guest_shot)
+        QTimer.singleShot(4350, away_shot)
+        QTimer.singleShot(4650, chat_window_shot)
+        QTimer.singleShot(4750, settings_apply_test)
+        QTimer.singleShot(4800, draw_window_shot)
+        QTimer.singleShot(4950, gallery_window_shot)
+        QTimer.singleShot(5100, room_dialog_shot)
+        QTimer.singleShot(5250, about_window_shot)
 
-    # v1.4 调试钩子：DESKCAT_CHATTEST=1 时自动开聊天窗并试发一条消息，
-    # 最后把聊天窗内容写到 tools/uitest_chat.txt 供检查。
-    if os.environ.get("DESKCAT_CHATTEST"):
-        out = os.path.join(_resource_dir(), "tools")
-        os.makedirs(out, exist_ok=True)
+        def test_hide():
+            if win._tray is not None:
+                win.hide_pet()
+                print("  hidden ok:", not win.isVisible())
 
-        QTimer.singleShot(1000, lambda: open_chat())
-        QTimer.singleShot(2500, lambda: core.send_chat("喵～ 在吗"))
+        def test_show():
+            if win._tray is not None:
+                win.show_pet()
+                win.recall()
+                print("  recalled ok:", win.isVisible())
 
-        def _dump_chat():
-            if chat is not None:
-                try:
-                    with open(os.path.join(out, "uitest_chat.txt"),
-                              "w", encoding="utf-8") as f:
-                        f.write(chat.log.toPlainText())
-                except Exception:
-                    pass
-
-        QTimer.singleShot(9000, _dump_chat)
-        QTimer.singleShot(9500, app.quit)
-
-    # v1.6.2 调试钩子：DESKCAT_ROOMDLG=1 时自动打开暗号输入窗并提交
-    if os.environ.get("DESKCAT_ROOMDLG"):
-        def _roomdlg_test():
-            try:
-                open_room_dialog()
-                if room_dialog is not None:
-                    room_dialog.edit.setText(
-                        os.environ.get("DESKCAT_ROOM", "TZTEST8899"))
-                    room_dialog._submit()
-            except Exception:
-                pass
-
-        QTimer.singleShot(1500, _roomdlg_test)
-        QTimer.singleShot(5000, app.quit)
+        QTimer.singleShot(5450, test_hide)
+        QTimer.singleShot(5650, test_show)
+        QTimer.singleShot(5950, quit_app)
+        # 兜底：万一系统弹出了原生菜单 / 对话框，定时器也能强制结束自检
+        QTimer.singleShot(6800, lambda: (
+            print("  uitest watchdog exit"), sys.stdout.flush(), os._exit(0)))
 
     code = app.exec()
+    try:
+        if win._tray is not None:
+            win._tray.hide()
+    except Exception:
+        pass
     try:
         lock.close()
     except Exception:
@@ -3289,18 +4680,27 @@ def run_qt(quiet: bool = False, uitest: bool = False):
 # =============================================================
 def selftest():
     """无界面自检：渲染几个关键状态的帧，确认移植逻辑正常。"""
-    core = PetCore(quiet=True)
-    out = os.path.join(_resource_dir(), "tools")
+    core = PetCore(quiet=True, persist=False)
+    core.night_mode = False
+    core.force_asleep = False
+    core.asleep = False
+    core.satiety = 88.0
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.last_interact = time.time()
+    out = _test_output_dir()
     os.makedirs(out, exist_ok=True)
 
     f1 = core.render()
     f1.save(os.path.join(out, "mac_test_normal.png"))
 
     core.satiety = 20.0                      # 饥饿 → 应变红
+    core.tick()
     f2 = core.render()
     f2.save(os.path.join(out, "mac_test_hungry.png"))
 
     core.satiety = 90.0
+    core.wake()
     core.jump()
     for _ in range(8):                       # 模拟物理推进到半空
         core.tick()
@@ -3308,40 +4708,314 @@ def selftest():
     f3 = core.render()
     f3.save(os.path.join(out, "mac_test_jump.png"))
 
+    core.hop = 0.0
+    core.hop_vel = 0.0
     core.hint("右键点我，可以喂食哦")
     f4 = core.render()
     f4.save(os.path.join(out, "mac_test_hint.png"))
 
-    core._chat_bubble("喵～ 这是 AI 回复气泡测试", 10.0)   # v1.4：气泡渲染
+    core.hint_until = 0.0                    # 摸摸：爱心 + 呼噜气泡
+    core.start_petting()
+    for _ in range(4):
+        core.tick()
+        core._last_t -= 0.04
     f5 = core.render()
-    f5.save(os.path.join(out, "mac_test_bubble.png"))
+    f5.save(os.path.join(out, "mac_test_petting.png"))
+    core.stop_petting()
+
+    core.force_asleep = True                 # 夜间打盹：Zzz + 困困色调
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.hearts = []
+    core.satiety = 80.0
+    core.tick()
+    f6 = core.render()
+    f6.save(os.path.join(out, "mac_test_sleep.png"))
+
+    core.force_asleep = False                # 换皮肤：新毛色「薄荷」
+    core.asleep = False
+    core.night_mode = False
+    core.set_skin("薄荷")
+    core.satiety = 84.0
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.hearts = []
+    core.mood = "平静"
+    core.tick()
+    f7 = core.render()
+    f7.save(os.path.join(out, "mac_test_skin.png"))
+    core.set_skin("原色")
+
+    # v1.7.1：14 种预设毛色都能上色，而且互不重复
+    skin_tints = set()
+    for skin_name in SKINS:
+        core.skin = skin_name
+        skin_tints.add(core._tinted(1.0, 1.0, 1.0).tobytes())
+    assert len(skin_tints) == len(SKINS)
+    core.skin = "原色"
+
+    core.start_focus(25)                     # 专注：右下角番茄计时牌
+    core.satiety = 84.0
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.hearts = []
+    core.tick()
+    f8 = core.render()
+    f8.save(os.path.join(out, "mac_test_focus.png"))
+
+    # 不等待 25 分钟，直接把结束时间拨到过去来验证结算
+    old_sessions = int(core.stats.get("focus_sessions", 0))
+    core.focus_end = time.time() - 0.01
+    core.tick()
+    assert not core.focus_active()
+    assert int(core.stats.get("focus_sessions", 0)) == old_sessions + 1
+
+    # v1.4 散步 / 甩飞：核心给出方向和步长，窗口层负责移动
+    core.night_mode = False
+    core.force_asleep = False
+    core.asleep = False
+    core.satiety = 84.0
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.hearts = []
+    core.floats = []
+    core._last_t = time.time() - 0.05
+    assert core.start_walk(manual=True)
+    core.tick()
+    assert core.walking and abs(core.walk_dx) > 0.0
+    core.walk_phase = 1.2
+    f9 = core.render()
+    f9.save(os.path.join(out, "mac_test_walk.png"))
+    core.stop_walk()
+    assert core.start_fling()
+    core.tick()
+    assert core.flinging
+    f10 = core.render()
+    f10.save(os.path.join(out, "mac_test_fling.png"))
+    core.end_fling()
+    assert not core.flinging
+
+    # v1.7 AI 聊天 / 心理辅导 / 心情日记
+    core.night_mode = False
+    core.force_asleep = False
+    core.asleep = False
+    core.satiety = 84.0
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.hearts = []
+    core.floats = []
+    core.ai_mode = "chat"
+    assert core.chat_title() == "和团子聊天"
+    core.ai_mode = "counsel"
+    assert core.chat_title() == "和团子说说话 · 心理辅导"
+    core._chat_bubble("喵～ 这是 AI 回复气泡测试，看看会不会自动折行。", 30.0)
+    f11 = core.render()
+    f11.save(os.path.join(out, "mac_test_chat.png"))
+    core._journal_add("今天有点累", "抱抱你，先休息一下也没关系。")
+    assert core.journal and core.journal[-1]["user"] == "今天有点累"
+    assert any("心情日记" in ln for ln in core.journal_lines(5))
+    core.chat_bubble_until = 0.0
+    core.ai_mode = "chat"
+
+    # v1.7 客猫 / 出门门牌
+    core.guest = {"name": "邻居", "color": (255, 160, 90),
+                  "phase": "play", "x": core.win_w // 2 - core.sw // 2 - sc(44),
+                  "hop": 0.0, "hop_vel": 0.0, "nx": 0.0, "bump": 0.0,
+                  "_bump_at": 0.0}
+    f12 = core.render()
+    f12.save(os.path.join(out, "mac_test_guest.png"))
+    core.guest = None
+
+    core.away = {"phase": "away", "host": "邻居", "x": 0.0,
+                 "t0": time.time()}
+    f13 = core.render()
+    f13.save(os.path.join(out, "mac_test_away.png"))
+    core.away = {"phase": "out", "host": "邻居家", "x": 0.0,
+                 "t0": time.time()}
+    core._update_away(0.1, time.time())
+    assert core.away["x"] > 0.0
+    f14 = core.render()
+    f14.save(os.path.join(out, "mac_test_away_out.png"))
+    core.away = None
+
+    # v1.7 礼物：画布识别 + 礼物舱（自检用临时 HOME，不碰真实存档）
+    gift_canvas = pet_gift.GiftCanvas()
+    gift_canvas.color = pet_gift.PALETTE[0][1]
+    for i in range(72):
+        ang = i * math.pi * 2 / 72
+        gx = 128 + 58 * math.cos(ang)
+        gy = 128 + 58 * math.sin(ang)
+        if i:
+            gift_canvas.stroke_move(gx, gy)
+        else:
+            gift_canvas.stroke_start(gx, gy)
+    gift_canvas.stroke_end()
+    gift_res = pet_gift.classify(gift_canvas)
+    assert gift_res.get("category") and gift_res.get("dominant")
+    assert pet_gift.local_name(gift_res["category_cn"],
+                               gift_res["colors"] or ["神秘色"])
+    assert pet_gift.compose_ui(gift_canvas, 0, False).size == (
+        pet_gift.UI_W, pet_gift.UI_H)
+    print("  gift check:", gift_res.get("category_cn"),
+          gift_res.get("colors"))
+
+    # v1.7 串门网络层：自检不启动，只验证对象和开关
+    assert core.nm.allow == core.allow_visit
+    assert not core.net_enabled
+    print("  mqtt support:", pet_net.HAS_MQTT)
+
+    # v1.7 存档兼容：v1.4 旧档 + v1.6 新字段都能读，未知字段保存不丢
+    import shutil
+    import tempfile
+    global DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE
+    saved_paths = (DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE)
+    tmpdir = tempfile.mkdtemp(prefix="deskcat_selftest_")
+    try:
+        DATA_DIR = tmpdir
+        STATE_FILE = os.path.join(tmpdir, "state.json")
+        AI_FILE = os.path.join(tmpdir, "ai.json")
+        JOURNAL_FILE = os.path.join(tmpdir, "journal.json")
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "version": 4, "name": "旧团子", "satiety": 77.0,
+                "skin": "樱花", "saved_at": time.time(),
+                "stats": dict(STATS_DEFAULTS), "x": 120, "y": 240,
+                "ai_mode": "counsel", "allow_visit": False,
+                "pet_color": [10, 20, 30], "net_room": "miao88",
+                "legacy_custom": "keep-me",
+            }, f, ensure_ascii=False)
+        old_core = PetCore(quiet=True, persist=False)
+        assert old_core.name == "旧团子"
+        assert old_core.skin == "樱花"
+        assert old_core.ai_mode == "counsel"
+        assert old_core.allow_visit is False
+        assert old_core.pet_color == (10, 20, 30)
+        assert old_core.net_room == "MIAO88"
+        assert 70.0 < old_core.satiety <= 77.0
+        old_core.persist = True
+        old_core.save_state(321, 456)
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        assert saved.get("legacy_custom") == "keep-me"
+        assert saved.get("version") == 5
+        assert saved.get("ai_mode") == "counsel"
+        assert saved.get("allow_visit") is False
+        assert saved.get("pet_color") == [10, 20, 30]
+        assert saved.get("net_room") == "MIAO88"
+        assert (saved.get("x"), saved.get("y")) == (321, 456)
+    finally:
+        DATA_DIR, STATE_FILE, AI_FILE, JOURNAL_FILE = saved_paths
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    # 签到 / 零食逻辑
+    core.last_checkin = ""
+    core.checkin_streak = 0
+    core.snacks = 0
+    old_snacks_fed = int(core.stats.get("snacks_fed", 0))
+    assert core.checkin()
+    assert core.snacks == int(CFG["checkin_snacks"])
+    assert not core.checkin()
+    core.satiety = 50.0
+    assert core.feed_snack()
+    assert core.snacks == int(CFG["checkin_snacks"]) - 1
+    assert int(core.stats.get("snacks_fed", 0)) == old_snacks_fed + 1
+
+    # 喝水提醒 + 改名
+    core.asleep = False
+    core.focus_end = 0.0
+    core.water_reminder = True
+    core._water_next = 0.0
+    core.hint_until = 0.0
+    ten_am = datetime.datetime.combine(
+        datetime.date.today(), datetime.time(10, 0)).timestamp()
+    core._update_water(ten_am)
+    assert "喝水" in core.hint_text
+    assert core.rename("测试团子")
+    assert core.name == "测试团子"
+
+    # v1.4 设置：一次保存名字 / 皮肤 / 作息 / 喝水 / 交互开关
+    assert core.apply_settings({
+        "name": "设置团子",
+        "skin": "蓝猫",
+        "night_mode": True,
+        "night_start": "22:30",
+        "night_end": "07:30",
+        "water_reminder": True,
+        "water_interval_min": 30,
+        "water_start": "08:00",
+        "water_end": "20:00",
+        "click_through": False,
+        "auto_walk": False,
+        "eco_mode": False,
+    })
+    assert core.name == "设置团子"
+    assert core.skin == "蓝猫"
+    assert (core.night_start, core.night_end) == ("22:30", "07:30")
+    assert core.water_interval_min == 30
+    assert not core.click_through and not core.auto_walk
+    assert not core.eco_mode
+    assert core.state.get("click_through") is False
+    eleven = datetime.datetime.combine(
+        datetime.date.today(), datetime.time(11, 0)).timestamp()
+    outside = datetime.datetime.combine(
+        datetime.date.today(), datetime.time(21, 0)).timestamp()
+    assert core._in_water_hours(eleven)
+    assert not core._in_water_hours(outside)
+
+    # v1.4 省电帧率：互动高帧率、发呆中帧率、睡觉低帧率
+    core.eco_mode = True
+    core.asleep = False
+    core.petting = True
+    assert core.target_fps() == CFG["fps_active"]
+    core.petting = False
+    core.walking = False
+    core.flinging = False
+    core.hop = 0.0
+    core.nom = 0.0
+    core.hearts = []
+    core.floats = []
+    core.hint_until = 0.0
+    core.mood_bubble_until = 0.0
+    core.focus_end = 0.0
+    assert core.target_fps() == CFG["fps_idle"]
+    core.asleep = True
+    assert core.target_fps() == CFG["fps_sleep"]
 
     print("selftest OK ->",
-          f1.size, "hungry/jump/hint/bubble frames saved to", out)
+          f1.size, "14 frames saved to", out)
+    print("  core checks: focus / checkin / snack / water / rename OK")
+    print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
+    print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
+    print("  v1.7.1 checks: %d skins OK" % len(SKINS))
+
+
+def _write_reset_state():
+    """把饱食度回满，但保留陪伴档案、名字、位置等其它字段。"""
+    data = {}
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            data = loaded
+    except Exception:
+        pass
+    data["satiety"] = 100.0
+    data["saved_at"] = time.time()
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, STATE_FILE)
+    except Exception:
+        pass
 
 
 def main():
-    logfile = os.environ.get("DESKCAT_LOGFILE")
-    if logfile:
-        def _hook(t, v, tb):
-            import traceback as _tb
-            try:
-                with open(logfile, "a", encoding="utf-8") as f:
-                    f.write("\n=== uncaught %s ===\n" % time.strftime("%H:%M:%S"))
-                    f.write("".join(_tb.format_exception(t, v, tb)))
-            except Exception:
-                pass
-        sys.excepthook = _hook
-
     if "--reset" in sys.argv:
-        try:
-            os.makedirs(DATA_DIR, exist_ok=True)
-            with open(STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump({"satiety": 100, "saved_at": time.time()}, f)
-            if len(sys.argv) == 2:
-                return
-        except Exception:
-            pass
+        _write_reset_state()
+        if len(sys.argv) == 2:
+            return
 
     if "--selftest" in sys.argv:
         selftest()
