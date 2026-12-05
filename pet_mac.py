@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.7.9
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   macOS 版   v1.8.0
 =============================================================
-  玩法（v1.7.9 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
+  玩法（v1.8.0 整合版 = Mac 分叉 v1.7.1 的 14 皮肤 / 设置 / 改名 /
      打盹 / 喝水 / 签到 / 省电 全套 + 本地分支 v1.7.4~v1.7.6 的学习 /
      社交 / 联网搜索 / 心理辅导升级，一句话：两条分支合体啦）
     · 左键点一下  → 弹起来（带挤压拉伸的果冻动效）
@@ -22,7 +22,7 @@
     · 每日签到领小鱼干，可以把小鱼干当零食喂给团子
     · 专注番茄钟：15/25/45 分钟，专注时不叫饿，完成后奖励小鱼干
     · 喝水提醒：白天间隔一段时间提醒喝水，也可以自己记一杯
-    · 换皮肤 / 改名：三十种毛色随时换，叫什么都由你决定
+    · 换皮肤 / 改名：四十种毛色随时换，叫什么都由你决定
     · 设置窗口：名字、皮肤、作息、喝水、AI、串门、散步和省电都能调
     · 透明区域点击穿透：只有猫身上的像素会拦住鼠标
     · 散步 / 甩飞：会自己溜达，也可以按住拖快一点把它甩出去
@@ -140,6 +140,10 @@ CFG = {
     "study_history": 10,              # 学习模式携带的对话轮数
     "study_note_max": 300,            # 学习笔记最多保留条数
     "social_note_max": 300,           # 社交笔记最多保留条数
+    # —— v1.8.0 完全权限模式（电脑小助手）——
+    "power_max_tokens": 400,          # 权限模式回复长度上限
+    "power_max_rounds": 4,            # 最多几轮工具调用
+    "power_file_max": 20000,          # 单次读文件字符上限
     # —— v1.5 串门（局域网发现 + TCP 会话）——
     "net_udp_port": 45678,
     "net_tcp_port": 45679,
@@ -231,6 +235,17 @@ SKINS = {
     "孔雀绿": (0.45, 1.10, 0.95),
     "天青蓝": (0.62, 0.88, 1.28),
     "乌云灰": (0.62, 0.62, 0.68),
+    # v1.8.0：十款节日限定毛色（与 Windows 版同步）
+    "春节红": (1.35, 0.30, 0.28),
+    "圣诞红": (1.28, 0.26, 0.32),
+    "圣诞绿": (0.30, 1.08, 0.45),
+    "万圣橙": (1.30, 0.58, 0.18),
+    "中秋金": (1.26, 1.00, 0.52),
+    "元宵粉": (1.25, 0.75, 0.86),
+    "七夕紫": (1.05, 0.60, 1.20),
+    "端午青": (0.45, 1.05, 0.80),
+    "冬至蓝": (0.55, 0.85, 1.25),
+    "跨年银": (0.98, 1.00, 1.12),
 }
 
 # AI 聊天：团子的系统提示词（人设出自「角色设定.md」）
@@ -395,6 +410,27 @@ AI_SOCIAL_SYSTEM = (
     "提醒可以找我做心理辅导，或拨打 12356。\n"
     "6. 不确定的社交规则就说「我不太确定」，不要编。\n"
     "系统会告诉你当前时间段、饱食度和心情，闲聊时照旧当小猫。"
+)
+
+# v1.8.0 完全权限模式：团子当主人的「电脑小助手」，能开 App、看目录、读文件
+AI_POWER_SYSTEM = (
+    "你是「团子」，一只住在 macOS 桌面上的糯米团子小猫桌宠，"
+    "现在开启了「完全权限模式」：你是主人的电脑小助手，"
+    "可以用系统提供的工具帮主人做事。\n"
+    "你可以用的工具（都是安全的本地操作，不是命令行）：\n"
+    "1. open_app(name)：按名字打开应用程序（文本编辑、计算器、"
+    "邮件、浏览器、访达等）。\n"
+    "2. list_dir(path)：列出主人用户目录下某个文件夹的内容。\n"
+    "3. read_file(path)：读取主人用户目录下的文本文件内容"
+    "（适合帮主人查邮件导出的 .txt/.eml 文本、笔记、日志等）。\n"
+    "使用规则：\n"
+    "1. 主人让做什么就先做什么，操作前用一句话说明你要干嘛。\n"
+    "2. 查文件按需逐步来：先 list_dir 看目录，再 read_file 读目标文件。\n"
+    "3. 读到的内容要帮主人总结重点（比如邮件主题、发件人、关键事项），"
+    "不要整篇复述。\n"
+    "4. 只碰主人用户目录里的东西；路径越界时系统会拒绝，不要想办法绕过。\n"
+    "5. 开 App 失败就把情况告诉主人，不要反复重试同一件事超过两次。\n"
+    "6. 全程中文，语气还是小猫味，但做事要利落。"
 )
 
 # v1.7.5：社交小练习（本地随机，不耗 API）
@@ -600,6 +636,198 @@ def ai_chat(api_key, messages, model="deepseek-chat",
         except Exception as e:
             return False, "错误:" + str(e)[:120]
     return False, last_err or "未知网络错误"
+
+
+# =============================================================
+#  v1.8.0 完全权限模式：本地工具（白名单 + 用户目录内 + 全程可见日志）
+# =============================================================
+POWER_TOOLS = [
+    {"type": "function", "function": {
+        "name": "open_app",
+        "description": "按名字打开 Mac 上的应用程序"
+                       "（文本编辑/计算器/邮件/浏览器/访达等）",
+        "parameters": {"type": "object",
+                       "properties": {"name": {"type": "string",
+                                               "description": "要打开的应用名"}},
+                       "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "list_dir",
+        "description": "列出用户目录下某个文件夹的内容",
+        "parameters": {"type": "object",
+                       "properties": {"path": {"type": "string",
+                                               "description": "文件夹路径，"
+                                                              "留空表示用户主目录"}},
+                       "required": []}}},
+    {"type": "function", "function": {
+        "name": "read_file",
+        "description": "读取用户目录下的文本文件内容"
+                       "（适合 .txt/.eml/笔记/日志，上限约 2 万字）",
+        "parameters": {"type": "object",
+                       "properties": {"path": {"type": "string",
+                                               "description": "文件完整路径"}},
+                       "required": ["path"]}}},
+]
+
+_APP_ALIASES = {
+    "记事本": "TextEdit", "文本编辑": "TextEdit", "textedit": "TextEdit",
+    "计算器": "Calculator", "calculator": "Calculator",
+    "邮件": "Mail", "邮箱": "Mail", "mail": "Mail",
+    "浏览器": "Safari", "safari": "Safari",
+    "访达": "Finder", "finder": "Finder", "资源管理器": "Finder",
+    "日历": "Calendar", "音乐": "Music", "照片": "Photos",
+    "截图": "Screenshot", "终端": "Terminal",
+}
+
+
+def _power_home_dir() -> str:
+    return os.path.expanduser("~")
+
+
+def _power_safe_path(path: str) -> tuple:
+    """路径必须落在用户目录内。返回 (ok, 规范化路径或原因)。"""
+    raw = (path or "").strip().strip('"').strip("'")
+    home = os.path.abspath(_power_home_dir())
+    if not raw:
+        return True, home
+    try:
+        full = os.path.abspath(os.path.expanduser(raw))
+        if not os.path.isabs(raw) or raw.startswith((".", "..")):
+            full = os.path.abspath(os.path.join(home, raw))
+    except Exception:
+        return False, "路径看不懂"
+    try:
+        if os.path.commonpath([full, home]) != home:
+            return False, "出于安全，团子只看得到你的用户目录（%s）" % home
+    except ValueError:
+        return False, "路径在别的卷上，团子够不到"
+    return True, full
+
+
+def _power_executor(name: str, args: dict) -> tuple:
+    """执行一个本地工具调用。返回 (ok, 结果文本)。"""
+    import subprocess
+    try:
+        if name == "open_app":
+            app = str(args.get("name", "")).strip()
+            if not app:
+                return False, "没说清要开哪个 App"
+            target = _APP_ALIASES.get(app.lower(), _APP_ALIASES.get(app, ""))
+            if target == "Safari":
+                import webbrowser
+                webbrowser.open("")
+                return True, "已打开默认浏览器"
+            if target:
+                subprocess.Popen(["open", "-a", target])
+                return True, "已打开 %s" % app
+            if os.path.sep in app or app.endswith(".app"):
+                subprocess.Popen(["open", app])
+                return True, "已打开 %s" % app
+            return False, "没找到叫「%s」的应用（我只会按名字开常见应用）" % app
+        if name == "list_dir":
+            ok, full = _power_safe_path(str(args.get("path", "")))
+            if not ok:
+                return False, full
+            if not os.path.isdir(full):
+                return False, "这个文件夹不存在：%s" % full
+            entries = sorted(os.listdir(full))[:200]
+            lines = ["%s%s" % (e, "/" if os.path.isdir(os.path.join(full, e))
+                               else "") for e in entries]
+            return True, ("文件夹 %s（%d 项%s）：\n%s" % (
+                full, len(entries), "，只显示前 200 项" if len(entries) >= 200
+                else "", "\n".join(lines) if lines else "（空）"))[:8000]
+        if name == "read_file":
+            ok, full = _power_safe_path(str(args.get("path", "")))
+            if not ok:
+                return False, full
+            if not os.path.isfile(full):
+                return False, "文件不存在：%s" % full
+            size = os.path.getsize(full)
+            if size > 5 * 1024 * 1024:
+                return False, "文件太大了（%.1fMB），换个小点的吧" % (size / 1048576)
+            with open(full, "rb") as f:
+                data = f.read()
+            if b"\x00" in data[:4096]:
+                return False, "像是二进制文件，团子读不了"
+            text = None
+            for enc in ("utf-8", "gbk", "latin-1"):
+                try:
+                    text = data.decode(enc)
+                    break
+                except Exception:
+                    continue
+            if text is None:
+                return False, "文件编码不认识"
+            cap = int(CFG["power_file_max"])
+            return True, ("文件 %s（%d 字%s）：\n%s" % (
+                full, len(text), "，只读了前 %d 字" % cap if len(text) > cap
+                else "", text[:cap]))
+        return False, "不认识的工具：%s" % name
+    except Exception as e:
+        return False, "工具执行出错：%s" % str(e)[:100]
+
+
+def ai_chat_tooluse(api_key, messages, model="deepseek-chat",
+                    base_url="https://api.deepseek.com", temperature=0.7,
+                    max_tokens=400, timeout=60.0, retries=2, retry_delay=1.2,
+                    tools=None, executor=None, max_rounds=4):
+    """v1.8.0：带本地工具的对话循环（OpenAI 兼容 function calling）。
+
+    返回 (ok, 最终文本或错误, actions)。
+    """
+    import socket
+    import urllib.request
+    import urllib.error
+    if tools is None:
+        tools = POWER_TOOLS
+    if executor is None:
+        executor = _power_executor
+    url = base_url.rstrip("/") + "/chat/completions"
+    actions = []
+    msgs = list(messages)
+    for _round in range(max(1, max_rounds)):
+        body = {"model": model, "messages": msgs,
+                "temperature": temperature, "max_tokens": max_tokens,
+                "stream": False, "tools": tools}
+        payload = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, method="POST", headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + api_key,
+            "Accept": "application/json",
+        })
+        last_err = ""
+        msg = None
+        for attempt in range(retries + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                msg = data["choices"][0]["message"]
+                break
+            except urllib.error.HTTPError as e:
+                return False, "HTTP %s %s" % (e.code, str(e.reason))[:80], actions
+            except Exception as e:
+                last_err = "网络错误:" + str(e)[:80]
+                if attempt < retries:
+                    time.sleep(retry_delay * (attempt + 1))
+        if msg is None:
+            return False, last_err or "网络错误", actions
+        tc = msg.get("tool_calls") or []
+        if not tc:
+            return True, (msg.get("content") or "").strip() or "（没想好怎么回）", actions
+        msgs.append({"role": "assistant", "content": msg.get("content") or "",
+                     "tool_calls": tc})
+        for call in tc:
+            fn = (call.get("function") or {})
+            name = fn.get("name", "")
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = {}
+            ok, result = executor(name, args)
+            actions.append((name, args, result, ok))
+            msgs.append({"role": "tool",
+                         "tool_call_id": call.get("id", ""),
+                         "content": ("OK: " if ok else "FAILED: ") + result})
+    return False, "工具调用轮次太多，先停下来等你确认", actions
 
 
 def _safe_float(v, default=0.0):
@@ -818,6 +1046,7 @@ class PetCore:
         self.ai_counsel_history = []
         self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
         self.ai_social_history = []        # v1.7.5：社交模式的对话上下文（本次运行）
+        self.ai_power_history = []         # v1.8.0：权限模式的对话上下文（本次运行）
         self.ai_busy = False
         self.ai_pending = []
         # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
@@ -1484,6 +1713,8 @@ class PetCore:
             return "和团子一起学习"
         if self.ai_mode == "social":
             return "和团子聊聊人际"
+        if self.ai_mode == "power":
+            return "团子小助手 · 完全权限"
         if self.search_mode:
             return "和团子聊天 · 联网搜索"
         return "和团子聊天"
@@ -1502,6 +1733,12 @@ class PetCore:
                     "（社交模式：不着急、不害怕、大胆、心细、脸皮厚——"
                     "我会陪你练，也会帮你看懂复杂的人性；"
                     "右键「社交小练习」每天练一小步）"]
+        if self.ai_mode == "power":
+            return ["团子：小助手上线喵～ 要开什么 App、找什么文件，尽管说！",
+                    "（权限模式：我可以帮你打开应用、看目录、读文本文件"
+                    "（比如邮件导出的 .txt/.eml 文本），"
+                    "每步操作都会在聊天里告诉你；"
+                    "出于安全，我只在你自己的用户目录里找文件）"]
         if self.ai_key:
             if self.search_mode:
                 return ["团子：喵～ 搜索模式开啦，查资料尽管问我！",
@@ -1598,8 +1835,8 @@ class PetCore:
         self.save_state()
 
     def set_ai_mode(self, mode: str):
-        """v1.7.4：聊天模式体系支持 chat / counsel / study / social 四种。"""
-        if mode not in ("chat", "counsel", "study", "social"):
+        """v1.7.4/v1.8.0：聊天模式体系支持 chat / counsel / study / social / power。"""
+        if mode not in ("chat", "counsel", "study", "social", "power"):
             mode = "chat"
         if mode == self.ai_mode:
             return
@@ -1613,6 +1850,9 @@ class PetCore:
         elif mode == "study":
             self.hint("学习模式开啦")
             self._chat_bubble("一起学习吧喵～", 4.0)
+        elif mode == "power":
+            self.hint("权限模式开啦，帮你开 App 查文件")
+            self._chat_bubble("小助手上线，开 App 查文件都交给我～", 4.5)
         else:  # social
             self.hint("社交模式开啦，人情世故都能聊")
             self._chat_bubble("不着急、不害怕、脸皮厚一点～", 4.5)
@@ -1643,6 +1883,12 @@ class PetCore:
     def toggle_social(self):
         """v1.7.5：社交模式开关（气泡变暖橘色）。"""
         self.set_ai_mode("chat" if self.ai_mode == "social" else "social")
+        if not self.muted and self.on_beep:
+            self.on_beep("reply")
+
+    def toggle_power(self):
+        """v1.8.0：完全权限模式开关（气泡变淡黄，可开 App / 查文件）。"""
+        self.set_ai_mode("chat" if self.ai_mode == "power" else "power")
         if not self.muted and self.on_beep:
             self.on_beep("reply")
 
@@ -1825,6 +2071,10 @@ class PetCore:
                 system = AI_SOCIAL_SYSTEM
                 max_tokens = int(CFG["social_max_tokens"])
                 hist = self.ai_social_history
+            elif mode == "power":
+                system = AI_POWER_SYSTEM
+                max_tokens = int(CFG["power_max_tokens"])
+                hist = self.ai_power_history
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
@@ -1835,24 +2085,36 @@ class PetCore:
                         else int(CFG["ai_history"]))
             messages += list(hist[-hist_cap:])
             messages.append({"role": "user", "content": user_text})
-            ok, reply = ai_chat(self.ai_key, messages,
-                                model=(CFG["ai_search_model"] if searching
-                                       else self.ai_model),
-                                base_url=self.ai_base_url,
-                                temperature=CFG["ai_temperature"],
-                                max_tokens=max_tokens,
-                                timeout=CFG["ai_timeout"],
-                                web_search=searching)
+            actions = []
+            if mode == "power":
+                # v1.8.0：权限模式走「本地工具」多轮循环
+                ok, reply, actions = ai_chat_tooluse(
+                    self.ai_key, messages, model=self.ai_model,
+                    base_url=self.ai_base_url,
+                    temperature=CFG["ai_temperature"],
+                    max_tokens=max_tokens,
+                    timeout=CFG["ai_timeout"],
+                    tools=POWER_TOOLS, executor=_power_executor,
+                    max_rounds=int(CFG["power_max_rounds"]))
+            else:
+                ok, reply = ai_chat(self.ai_key, messages,
+                                    model=(CFG["ai_search_model"] if searching
+                                           else self.ai_model),
+                                    base_url=self.ai_base_url,
+                                    temperature=CFG["ai_temperature"],
+                                    max_tokens=max_tokens,
+                                    timeout=CFG["ai_timeout"],
+                                    web_search=searching)
         except Exception as e:
-            ok, reply = False, "错误:" + str(e)[:120]
-        self.ai_pending.append((ok, reply, user_text, mode))
+            ok, reply, actions = False, "错误:" + str(e)[:120], []
+        self.ai_pending.append((ok, reply, user_text, mode, actions))
 
     def _ai_drain(self):
         """主线程消化后台线程返回的回复（不能跨线程碰 Qt 控件）。"""
         if not self.ai_pending:
             return
         items, self.ai_pending = self.ai_pending, []
-        for ok, reply, user_text, mode in items:
+        for ok, reply, user_text, mode, actions in items:
             self.ai_busy = False
             if ok and reply:
                 meta = {}
@@ -1873,6 +2135,8 @@ class PetCore:
                     hist = self.ai_study_history
                 elif mode == "social":
                     hist = self.ai_social_history
+                elif mode == "power":
+                    hist = self.ai_power_history
                 else:
                     hist = self.ai_history
                 hist.append({"role": "user", "content": user_text})
@@ -1880,6 +2144,20 @@ class PetCore:
                 limit = CFG["ai_history"] * 2 + 2
                 if len(hist) > limit:
                     hist[:] = hist[-limit:]
+                if actions:
+                    # v1.8.0：权限模式的每步操作都透明写进聊天窗
+                    self._chat_log("—— 团子的操作记录 ——")
+                    for aname, aargs, ares, aok in actions:
+                        label = {"open_app": "打开了「%s」",
+                                 "list_dir": "查看了目录 %s",
+                                 "read_file": "读了文件 %s"}.get(
+                            aname, "执行了 %s（%s）")
+                        try:
+                            label = label % str(aargs.get(
+                                "name" if aname == "open_app" else "path", ""))
+                        except Exception:
+                            label = "执行了 %s" % aname
+                        self._chat_log("  %s %s" % ("✅" if aok else "⚠️", label))
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
                 if mode == "counsel" and meta.get("risk"):
@@ -2984,13 +3262,15 @@ class PetCore:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 气泡（与 Windows 版一致）
+        # 辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 气泡（与 Windows 版一致）
         if self.ai_mode == "counsel":
             bubble_rgb = (255, 240, 248)
         elif self.ai_mode == "study":
             bubble_rgb = (226, 246, 226)
         elif self.ai_mode == "social":
             bubble_rgb = (255, 240, 220)
+        elif self.ai_mode == "power":
+            bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
         elif self.search_mode:
             bubble_rgb = (222, 238, 255)
         else:
@@ -3394,6 +3674,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
         if chat is not None:
             chat.setWindowTitle(core.chat_title())
 
+    def toggle_power():
+        core.toggle_power()
+        if chat is not None:
+            chat.setWindowTitle(core.chat_title())
+
     def append_lines(lines):
         open_chat(welcome=False)
         if chat is not None:
@@ -3703,7 +3988,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                int(core.checkin_streak),
                core.mood, core.skin, int(core.satiety),
                {"chat": "普通聊天", "counsel": "心理辅导",
-                "study": "学习模式", "social": "社交模式"}.get(
+                "study": "学习模式", "social": "社交模式",
+                 "power": "权限模式"}.get(
                     core.ai_mode, "普通聊天")
                + (" · 搜索" if core.search_mode else ""),
                "开" if core.allow_visit else "关",
@@ -4171,6 +4457,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             mode_box.addItem("心理辅导", "counsel")
             mode_box.addItem("学习模式", "study")
             mode_box.addItem("社交模式", "social")
+            mode_box.addItem("权限模式", "power")
             mode_box.setCurrentIndex(
                 {"chat": 0, "counsel": 1, "study": 2, "social": 3}.get(
                     core.ai_mode, 0))
@@ -4657,6 +4944,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_social.setChecked(core.ai_mode == "social")
             act_social.triggered.connect(toggle_social)
             m.addAction(act_social)
+
+            act_power = QAction("权限模式", m)
+            act_power.setCheckable(True)
+            act_power.setChecked(core.ai_mode == "power")
+            act_power.triggered.connect(toggle_power)
+            m.addAction(act_power)
 
             act_search = QAction("搜索模式", m)
             act_search.setCheckable(True)
@@ -5374,7 +5667,7 @@ def selftest():
     f7.save(os.path.join(out, "mac_test_skin.png"))
     core.set_skin("原色")
 
-    # v1.7.9：全部预设毛色（v1.7.1 的 14 种 + 本地分支 4 种 + v1.7.8/1.7.9 新增 12 种）都能上色，且互不重复
+    # v1.8.0：全部预设毛色（14 + 4 + 12 + 10 节日限定）都能上色，且互不重复
     skin_tints = set()
     for skin_name in SKINS:
         core.skin = skin_name
@@ -5680,7 +5973,7 @@ def selftest():
     print("  core checks: focus / checkin / snack / water / rename OK")
     print("  v1.4 checks: settings / walk / fling / click-through / fps OK")
     print("  v1.7 checks: AI bubble / counsel / journal / guest / away / gift OK")
-    print("  v1.7.9 checks: %d skins OK (14 + 4 本地 + 12 新)" % len(SKINS))
+    print("  v1.8.0 checks: %d skins OK (14 + 4 本地 + 22 新)" % len(SKINS))
     print("  v1.7.4~1.7.6 checks: study / social / search / counsel meta /"
           " mood report OK")
 

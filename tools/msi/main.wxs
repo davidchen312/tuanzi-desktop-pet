@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="团子桌宠" Language="2052" Version="1.7.9"
+  <Product Id="*" Name="团子桌宠" Language="2052" Version="1.8.0"
            Manufacturer="TuanziPet" Codepage="936"
            UpgradeCode="7C4D5F1E-9B2A-4C6D-8E3F-1A2B3C4D5E6F">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Platform="x64" InstallPrivileges="limited"
-             Description="团子 · 桌面猫猫桌宠 v1.7.9" Comments="每用户安装，无需管理员权限" />
+             Description="团子 · 桌面猫猫桌宠 v1.8.0" Comments="每用户安装，无需管理员权限" />
     <MajorUpgrade DowngradeErrorMessage="本机已安装更新版本。" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="app.ico" />
