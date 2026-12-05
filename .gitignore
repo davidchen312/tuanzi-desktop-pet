@@ -32,3 +32,12 @@ _diag.bat
 _dump.json
 uitest_*.png
 mac_test_*.png
+
+# 签名私钥等敏感文件（严禁入库）
+*.pfx
+*.p12
+*.key
+*.pem
+*.jks
+*.snk
+*.mobileprovision
