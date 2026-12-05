@@ -1,4 +1,4 @@
-﻿#!/bin/bash
+#!/bin/bash
 # =============================================================
 #  团子桌宠 · macOS 打包 + 签名脚本
 #  必须在 macOS 上运行（Apple 的打包和签名工具只存在于 macOS）
@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="团子桌宠"
 BUNDLE_ID="com.deskcat.pet"
-APP_VERSION="1.7.7"
+APP_VERSION="1.7.8"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
