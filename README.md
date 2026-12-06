@@ -128,6 +128,10 @@ python tools\make_dist.py
 （tkinter + Pillow，`--skin xiaolv|dahu`），放进团子 exe 同目录（或 `_internal`），
 打包后的团子右键「伙伴」即可召唤它们；不打包伙伴时菜单会给出提示。
 
+> 懒人方案：仓库 Actions 里的 **build-windows** 工作流可云端一键完成
+> exe → MSI → MSIX → 签名 → 发布 Release。需要先在 Settings → Secrets 配置
+> `WIN_CERT_P12_BASE64`（签名证书 .pfx 的 base64）和 `WIN_CERT_PASSWORD`（证书密码）。
+
 ### MSI
 
 用 [WiX Toolset](https://wixtoolset.org/) 的 `candle` / `light` 编译 `tools/msi/main.wxs`，
