@@ -61,8 +61,7 @@
     </DirectoryRef>
 
     <Feature Id="MainFeature" Title="团子桌宠" Level="1">
-      <ComponentGroupRef Id="InternalGroup" />
-      <ComponentGroupRef Id="PartnersGroup" />
+      <ComponentGroupRef Id="AppFilesGroup" />
       <ComponentRef Id="MainExe" />
       <ComponentRef Id="Readme" />
       <ComponentRef Id="BuddyXl" />
