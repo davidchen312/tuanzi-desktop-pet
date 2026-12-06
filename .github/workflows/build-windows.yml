@@ -92,14 +92,16 @@ jobs:
           & "$wix\heat.exe" dir "msi_stage" -gg -srd -dr INSTALLFOLDER -cg AppFilesGroup -out tools\msi\appfiles.wxs
           # heat 生成的 SourceFile 带 "SourceDir" 前缀，统一改回 msi_stage 相对路径
           @"
-          import re, pathlib
+          import pathlib
           p = pathlib.Path(r'tools\msi\appfiles.wxs')
           s = p.read_text(encoding='utf-8')
-          s = re.sub(r'SourceFile="SourceDir[/\\]', 'SourceFile="msi_stage\\', s)
+          s = s.replace('SourceFile="SourceDir/', 'SourceFile="msi_stage/')
+          s = s.replace('SourceFile="SourceDir\\', 'SourceFile="msi_stage\\')
           p.write_text(s, encoding='utf-8')
           print('paths fixed')
           "@ | Set-Content fix_paths.py -Encoding UTF8
           python fix_paths.py
+          Select-String 'SourceFile' tools\msi\appfiles.wxs | Select-Object -First 2 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(90, $_.Line.Length)) }
           & "$wix\candle.exe" tools\msi\main.wxs tools\msi\appfiles.wxs -o tools\msi\
           if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
           & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
