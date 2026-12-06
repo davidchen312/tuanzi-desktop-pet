@@ -1,0 +1,155 @@
+name: Build Windows Packages
+
+# 云端 Windows 构建：打 exe → MSI → MSIX → 签名 → 发布 GitHub Release
+# 使用前提：仓库 Settings → Secrets and variables → Actions 添加两个 Secret：
+#   WIN_CERT_P12_BASE64  签名证书 .pfx 的 base64（一行）
+#   WIN_CERT_PASSWORD    证书密码
+# 然后在本页手动 Run workflow 即可。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      APP_VERSION: "1.8.2"
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 检查签名证书 Secrets
+        shell: pwsh
+        env:
+          WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WIN_CERT_P12_BASE64 -or -not $env:WIN_CERT_PASSWORD) {
+            Write-Error "缺少 WIN_CERT_P12_BASE64 / WIN_CERT_PASSWORD Secret。"
+            Write-Error "请到仓库 Settings → Secrets and variables → Actions 添加后重跑。"
+            exit 1
+          }
+          Write-Host "Secrets 已就绪"
+
+      - name: 安装依赖
+        run: python -m pip install pillow paho-mqtt pyinstaller
+
+      - name: 打包团子 exe（onedir）
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name 团子桌宠 --icon app.ico pet.py
+
+      - name: 打包伙伴 exe（一套换肤，三个名字）
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name 伙伴 partners/main.pyw
+          Copy-Item "dist\伙伴\伙伴.exe" "小绿.exe" -Force
+          Copy-Item "小绿.exe" "大虎.exe" -Force
+          Copy-Item "小绿.exe" "小耄.exe" -Force
+          if (Test-Path "伙伴_internal") { Remove-Item "伙伴_internal" -Recurse -Force }
+          Move-Item "dist\伙伴\_internal" "伙伴_internal"
+
+      - name: 导入证书并签名 exe
+        shell: pwsh
+        env:
+          WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("$pwd\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_P12_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          foreach ($f in @("dist\团子桌宠\团子桌宠.exe", "小绿.exe", "大虎.exe", "小耄.exe")) {
+            & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD /t http://timestamp.digicert.com $f
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "带时间戳签名失败，改为不带时间戳重试: $f"
+              & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD $f
+              if ($LASTEXITCODE -ne 0) { Write-Error "签名失败: $f"; exit 1 }
+            }
+          }
+          Remove-Item cert.pfx
+
+      - name: 生成绿色版 zip（展平已签名 exe）
+        run: python tools\make_dist.py
+
+      - name: 安装 WiX 并构建 MSI
+        shell: pwsh
+        run: |
+          choco install wixtoolset -y --no-progress
+          $wix = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
+          & "$wix\heat.exe" dir "_internal" -gg -srd -dr INSTALLFOLDER -cg InternalGroup -out tools\msi\internal.wxs
+          & "$wix\heat.exe" dir "伙伴_internal" -gg -srd -dr INSTALLFOLDER -cg PartnersGroup -out tools\msi\partners.wxs
+          & "$wix\candle.exe" tools\msi\main.wxs tools\msi\internal.wxs tools\msi\partners.wxs -o tools\msi\
+          if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
+          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\internal.wixobj tools\msi\partners.wixobj -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
+          if ($LASTEXITCODE -ne 0) { Write-Error "light 失败"; exit 1 }
+
+      - name: 生成 MSIX 图标资源并打包
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; import os; im=Image.open('assets/icon_1024.png'); os.makedirs('msix_stage/Assets', exist_ok=True); [im.resize((s,s)).save(f'msix_stage/Assets/{n}.png') for s,n in [(50,'StoreLogo'),(150,'Square150x150Logo'),(44,'Square44x44Logo')]]"
+          New-Item -ItemType Directory -Force -Path msix_stage | Out-Null
+          Copy-Item "团子桌宠.exe" "msix_stage\pet.exe" -Force
+          Copy-Item "_internal" "msix_stage\_internal" -Recurse -Force
+          Copy-Item "tools\msix\AppxManifest.xml" "msix_stage\AppxManifest.xml" -Force
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $makeappx.FullName pack /d msix_stage /p "TuanziPet-$env:APP_VERSION-x64.msix" /o
+          if ($LASTEXITCODE -ne 0) { Write-Error "makeappx 失败"; exit 1 }
+
+      - name: 签名 MSI / MSIX
+        shell: pwsh
+        env:
+          WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("$pwd\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_P12_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          foreach ($f in @("TuanziDeskPet-Setup-$env:APP_VERSION.msi", "TuanziPet-$env:APP_VERSION-x64.msix")) {
+            & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD /t http://timestamp.digicert.com $f
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "带时间戳签名失败，改为不带时间戳重试: $f"
+              & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD $f
+              if ($LASTEXITCODE -ne 0) { Write-Error "签名失败: $f"; exit 1 }
+            }
+          }
+          Remove-Item cert.pfx
+
+      - name: 发布 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = "v$env:APP_VERSION"
+          Rename-Item "团子桌宠_安装包.zip" "TuanziPet-$env:APP_VERSION-green.zip"
+          gh release create $v `
+            "TuanziPet-$env:APP_VERSION-x64.msix" `
+            "TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
+            "TuanziPet-$env:APP_VERSION-green.zip" `
+            "TuanziPet-Cert.cer" `
+            --latest `
+            --title "团子桌宠 v$env:APP_VERSION · Windows" `
+            --notes "## 更新内容`n`n- 🎨 新增十款毛色（共 49 色）：午夜蓝、橄榄绿、砖红、杏仁白、品红、芥末黄、银灰、紫藤、陶土橙、深海青`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Release 已存在，改为上传资产"
+            gh release upload $v `
+              "TuanziPet-$env:APP_VERSION-x64.msix" `
+              "TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
+              "TuanziPet-$env:APP_VERSION-green.zip" `
+              "TuanziPet-Cert.cer" --clobber 2>&1
+          }
+
+      - name: 上传构建产物（备份）
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuanziPet-Windows-v${{ env.APP_VERSION }}
+          path: |
+            TuanziPet-*.msix
+            TuanziDeskPet-Setup-*.msi
+            TuanziPet-*-green.zip
+          if-no-files-found: error
