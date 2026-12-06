@@ -90,6 +90,8 @@ jobs:
           Copy-Item "_internal" "msi_stage\_internal" -Recurse -Force
           Copy-Item "伙伴_internal" "msi_stage\伙伴_internal" -Recurse -Force
           & "$wix\heat.exe" dir "msi_stage" -gg -srd -dr INSTALLFOLDER -cg AppFilesGroup -out tools\msi\appfiles.wxs
+          # heat 生成的 SourceFile 带 "SourceDir\" 前缀，改回真实的 msi_stage 相对路径
+          (Get-Content tools\msi\appfiles.wxs -Raw) -replace 'SourceFile="SourceDir\\', 'SourceFile="msi_stage\' | Set-Content tools\msi\appfiles.wxs -NoNewline
           & "$wix\candle.exe" tools\msi\main.wxs tools\msi\appfiles.wxs -o tools\msi\
           if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
           & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
