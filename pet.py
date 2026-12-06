@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.8.2
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.8.3
 =============================================================
   v1.2.1 改用「目录版」打包（exe + _internal 文件夹，两者必须
   放在一起），不再解压到系统临时目录，兼容被安全软件拦截的机器。
@@ -30,8 +30,9 @@
       本周报告 + 危机本地安全网（12356）
     · 学习模式（v1.7.4）：讲解概念 / 出题批改 / 学习计划 + 番茄钟
       + 自动保存学习笔记（study.json）
-    · 换皮肤（v1.7.6~v1.8.2）：右键「皮肤」选色，
-      49 种毛色任选（含 10 款节日限定色 + v1.8.2 十款新毛色）
+    · 换皮肤（v1.7.6~v1.8.3）：右键「皮肤」选色，
+      54 种毛色任选（含 10 款节日限定色 + v1.8.2/v1.8.3 十五款新毛色）
+    · 重叠模式（v1.8.3）：右键「重叠模式」可选两个聊天模式一起生效，气泡变紫色
     · 权限模式（v1.8.0）：右键「权限模式：开」后气泡变淡黄，
       团子当你的电脑小助手：帮你开 App、看目录、读文本文件
       （比如查邮件导出的 .txt/.eml），每步操作都会透明报备
@@ -413,6 +414,7 @@ CMD_SOCIAL_NOTE = 21                # v1.7.5：我的社交笔记
 CMD_SOCIAL_TIP = 22                 # v1.7.5：社交小练习
 CMD_SOCIAL_CLEAR = 23               # v1.7.5：清空社交笔记
 CMD_POWER = 26                      # v1.8.0：完全权限模式开关
+CMD_OVERLAP = 27                     # v1.8.3：重叠模式开关（气泡变紫）
 CMD_DRAW, CMD_GIFT = 24, 25         # v1.5：给团子画礼物 / 团子的礼物舱
 # 注意：v1.7.5 社交模式占用了 22/23（社交小练习/清空社交笔记），
 # 礼物命令因此挪到 24/25，避免菜单点击错位
@@ -423,6 +425,11 @@ CMD_ROOM, CMD_ROOM_OFF = 204, 205   # v1.6：串门暗号 / 退出暗号房间
 CMD_PARTNER_XL, CMD_PARTNER_DH = 300, 301   # v1.7：伙伴——叫小绿 / 叫大虎出来
 CMD_PARTNER_XM = 303                # v1.7.2：伙伴——叫小耄出来
 CMD_PARTNER_CLOSE = 302             # v1.7：伙伴——伙伴们都回家
+# v1.8.3 重叠模式：可选两个聊天模式一起生效（气泡变紫色）
+OVERLAP_ORDER = ["", "search", "study", "social", "counsel"]
+OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
+                 "social": "社交", "counsel": "心理辅导"}
+
 CMD_SKIN = 310                      # v1.7.6：换皮肤（310~319 皮肤项）
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
@@ -481,6 +488,12 @@ SKIN_OPTIONS = [
     ("紫藤",     (0.72, 0.58, 1.05)),
     ("陶土橙",   (1.10, 0.48, 0.32)),
     ("深海青",   (0.20, 0.72, 0.78)),
+    # v1.8.3：与 Mac 版同步的五款新毛色
+    ("琥珀",     (1.42, 0.75, 0.22)),
+    ("雾紫",     (0.78, 0.72, 0.95)),
+    ("苔绿",     (0.55, 0.62, 0.38)),
+    ("杏黄",     (1.36, 0.82, 0.66)),
+    ("湖蓝",     (0.60, 0.85, 0.95)),
 ]
 _SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
 
@@ -1444,8 +1457,14 @@ class PetApp:
         self.ai_pending = []               # 后台线程回传 [(ok, reply, user_text, mode)]
         # v1.4：心理辅导模式开关（跨重启保留）
         self.ai_mode = self.state.get("ai_mode", "chat")
-        if self.ai_mode not in ("chat", "counsel", "study", "social"):
+        if self.ai_mode not in ("chat", "counsel", "study", "social", "power"):
             self.ai_mode = "chat"
+        self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
+        if self.overlap_mode not in ("", "search", "study", "social",
+                                     "counsel"):
+            self.overlap_mode = ""
+        if self.overlap_mode == self.ai_mode:
+            self.overlap_mode = ""
         # v1.7.1：联网搜索模式开关（跨重启保留；只作用于聊天模式）
         self.search_mode = bool(self.state.get("search_mode", False))
         self.journal = _journal_load()     # v1.4：心情日记
@@ -1606,6 +1625,7 @@ class PetApp:
                     "saved_at": now,
                     "stats": self.stats,
                     "ai_mode": self.ai_mode,
+                    "overlap_mode": self.overlap_mode,
                     "search_mode": self.search_mode,
                     "skin": self.skin,
                     "allow_visit": self.allow_visit,
@@ -1844,6 +1864,9 @@ class PetApp:
             item("搜索模式：%s" % ("开" if self.search_mode else "关"),
                  CMD_SEARCH,
                  MF_STRING | (MF_CHECKED if self.search_mode else 0))
+            item("重叠模式：%s" % (OVERLAP_LABEL.get(self.overlap_mode, "") or "关"),
+                 CMD_OVERLAP,
+                 MF_STRING | (MF_CHECKED if self._overlap_active() else 0))
             item("看心情日记", CMD_JOURNAL)
             item("本周心情报告", CMD_MOOD_REPORT)
             item("我的学习笔记", CMD_STUDY_NOTE)
@@ -1965,6 +1988,8 @@ class PetApp:
             self._show_mood_report()
         elif cmd == CMD_SEARCH:
             self._toggle_search()
+        elif cmd == CMD_OVERLAP:
+            self._toggle_overlap()
         elif cmd == CMD_JOURNAL:
             self._show_journal()
         elif cmd == CMD_DRAW:
@@ -2474,19 +2499,29 @@ class PetApp:
                 import traceback
                 traceback.print_exc()
 
+    def _overlap_active(self):
+        """v1.8.3：重叠模式是否生效（第二模式存在且与主模式不同）。"""
+        return bool(self.overlap_mode
+                    and self.overlap_mode in OVERLAP_LABEL
+                    and self.overlap_mode != self.ai_mode)
+
     def _chat_title(self):
-        """v1.4/v1.7.1/v1.7.4/v1.7.5：标题随模式切换。"""
+        """v1.4/v1.7.1/v1.7.4/v1.7.5/v1.8.3：标题随模式切换，重叠模式加后缀。"""
         if self.ai_mode == "counsel":
-            return "和团子说说话 · 心理辅导"
-        if self.ai_mode == "study":
-            return "和团子一起学习"
-        if self.ai_mode == "social":
-            return "和团子聊聊人际"
-        if self.ai_mode == "power":
-            return "团子小助手 · 完全权限"
-        if self.search_mode:
-            return "和团子聊天 · 联网搜索"
-        return "和团子聊天"
+            base = "和团子说说话 · 心理辅导"
+        elif self.ai_mode == "study":
+            base = "和团子一起学习"
+        elif self.ai_mode == "social":
+            base = "和团子聊聊人际"
+        elif self.ai_mode == "power":
+            base = "团子小助手 · 完全权限"
+        elif self.search_mode:
+            base = "和团子聊天 · 联网搜索"
+        else:
+            base = "和团子聊天"
+        if self._overlap_active():
+            base += " · 重叠%s" % OVERLAP_LABEL.get(self.overlap_mode, "")
+        return base
 
     def _open_chat(self, welcome=True):
         if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
@@ -2525,6 +2560,10 @@ class PetApp:
             else:
                 self._chat_log("团子：喵……我还没有 API Key，说话没力气。")
                 self._chat_log("把 platform.deepseek.com 申请的 Key 粘贴到下面发送，我就记住啦！")
+            if self._overlap_active():
+                self._chat_log("（重叠模式：同时开启了「%s」，"
+                               "两个模式会一起生效，气泡变紫啦）"
+                               % OVERLAP_LABEL.get(self.overlap_mode, ""))
         self._force_foreground(self.chat_hwnd)
         if self.chat_input_hwnd:
             _user32.SetFocus(self.chat_input_hwnd)
@@ -2554,6 +2593,30 @@ class PetApp:
             self._chat_bubble("联网查资料模式开啦～", 4.0)
         else:
             self._hint("搜索模式关啦")
+        if not self.muted:
+            play_beep("reply")
+
+    def _toggle_overlap(self):
+        """v1.8.3：重叠模式开关——循环选择第二个聊天模式，气泡变紫色。"""
+        try:
+            idx = OVERLAP_ORDER.index(self.overlap_mode)
+        except ValueError:
+            idx = 0
+        for step in range(1, len(OVERLAP_ORDER) + 1):
+            cand = OVERLAP_ORDER[(idx + step) % len(OVERLAP_ORDER)]
+            if cand and cand == self.ai_mode:
+                continue
+            self.overlap_mode = cand
+            break
+        self._save_state()
+        if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+            _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+        if self.overlap_mode:
+            self._hint("重叠模式：叠加「%s」" % OVERLAP_LABEL[self.overlap_mode])
+            self._chat_bubble("「%s」叠上来啦，气泡变紫～"
+                              % OVERLAP_LABEL[self.overlap_mode], 4.5)
+        else:
+            self._hint("重叠模式关啦")
         if not self.muted:
             play_beep("reply")
 
@@ -2924,7 +2987,8 @@ class PetApp:
         self.last_interact = time.time()
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
-        threading.Thread(target=self._ai_worker, args=(text, self.ai_mode),
+        threading.Thread(target=self._ai_worker,
+                         args=(text, self.ai_mode, self.overlap_mode),
                          daemon=True).start()
 
     def _set_api_key(self, raw):
@@ -2945,15 +3009,18 @@ class PetApp:
         if not self.muted:
             play_beep("feed")
 
-    def _ai_worker(self, user_text, mode):
+    def _ai_worker(self, user_text, mode, overlap=""):
         """后台线程：请求 DeepSeek，把结果交回主线程。
 
         mode 在发送瞬间捕获：辅导/学习/聊天用各自的提示词和上下文，
-        中途切换模式不会串味。
+        中途切换模式不会串味。v1.8.3：overlap 为重叠的第二模式。
         """
         try:
-            searching = (mode == "chat" and self.search_mode)
-            risk = (mode == "counsel" and _risk_hit(user_text))
+            ov = overlap if (overlap in ("search", "study", "social",
+                                         "counsel") and overlap != mode) else ""
+            searching = (mode == "chat" and self.search_mode) or ov == "search"
+            risk = ((mode == "counsel" or ov == "counsel")
+                    and _risk_hit(user_text))
             if mode == "counsel":
                 system = AI_COUNSEL_SYSTEM
                 if risk:
@@ -2972,6 +3039,14 @@ class PetApp:
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
+            # v1.8.3：重叠模式把第二模式提示词并进来（search 已并入 searching）
+            if ov in ("study", "social", "counsel"):
+                secondary = {"study": AI_STUDY_SYSTEM,
+                             "social": AI_SOCIAL_SYSTEM,
+                             "counsel": AI_COUNSEL_SYSTEM}[ov]
+                system += ("\n\n（重叠模式：同时开启了「%s」，"
+                           "请把两种模式的要求融合起来一起满足。）\n%s"
+                           % (OVERLAP_LABEL[ov], secondary))
             if mode == "counsel":
                 hist = self.ai_counsel_history
             elif mode == "study":
@@ -3008,26 +3083,30 @@ class PetApp:
                                     web_search=searching)
         except Exception as e:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
-        self.ai_pending.append((ok, reply, user_text, mode, actions))
+        self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
 
     def _ai_drain(self):
         """主线程消化后台线程返回的回复（不能跨线程碰 UI）。"""
         if not self.ai_pending:
             return
         items, self.ai_pending = self.ai_pending, []
-        for ok, reply, user_text, mode, actions in items:
+        for ok, reply, user_text, mode, ov, actions in items:
             self.ai_busy = False
             if ok and reply:
-                if mode == "counsel":
+                # v1.8.3：重叠模式里第二模式的功能也要生效（记日记/笔记）
+                do_journal = (mode == "counsel" or ov == "counsel")
+                do_study = (mode == "study" or ov == "study")
+                do_social = (mode == "social" or ov == "social")
+                if do_journal:
                     reply, meta = _parse_counsel_meta(reply)
                     if not reply:
                         reply = "我在听喵。"
                     if _risk_hit(user_text):
                         meta["risk"] = True
                     self._journal_add(user_text, reply, meta)
-                if mode == "study":
+                if do_study:
                     self._study_add(user_text, reply)
-                if mode == "social":
+                if do_social:
                     self._social_add(user_text, reply)
                 if mode == "counsel":
                     hist = self.ai_counsel_history
@@ -3061,7 +3140,7 @@ class PetApp:
                             "✅" if aok else "⚠️", label))
                 self._chat_log("团子：" + reply)
                 self._chat_bubble(reply)
-                if mode == "counsel" and meta.get("risk"):
+                if (mode == "counsel" or ov == "counsel") and meta.get("risk"):
                     # 本地安全网：不依赖模型是否提了热线，再补一条明确提示
                     self._chat_log("【安全提示】如果你正在经历严重难受或有伤害自己的"
                                    "念头，请立刻联系信任的人、专业机构，"
@@ -4213,8 +4292,10 @@ class PetApp:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # —— v1.4/v1.7.1/v1.7.4/v1.7.5/v1.8.0：辅导粉 / 搜索蓝 / 学习绿 / 社交橘 / 权限淡黄 气泡 ——
-        if self.ai_mode == "counsel":
+        # —— v1.4/v1.7.1/v1.7.4/v1.7.5/v1.8.0/v1.8.3：辅导粉/搜索蓝/学习绿/社交橘/权限淡黄/重叠淡紫 ——
+        if self._overlap_active():
+            bubble_rgb = (232, 218, 255)   # v1.8.3：重叠模式淡紫气泡
+        elif self.ai_mode == "counsel":
             bubble_rgb = (255, 240, 248)
         elif self.ai_mode == "study":
             bubble_rgb = (226, 246, 226)
