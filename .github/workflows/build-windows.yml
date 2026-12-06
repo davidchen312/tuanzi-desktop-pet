@@ -104,7 +104,7 @@ jobs:
           Select-String 'SourceFile' tools\msi\appfiles.wxs | Select-Object -First 2 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(90, $_.Line.Length)) }
           & "$wix\candle.exe" tools\msi\main.wxs tools\msi\appfiles.wxs -o tools\msi\
           if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
-          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -sice:ICE38 -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
+          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -sval -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
           if ($LASTEXITCODE -ne 0) { Write-Error "light 失败"; exit 1 }
 
       - name: 生成 MSIX 图标资源并打包
