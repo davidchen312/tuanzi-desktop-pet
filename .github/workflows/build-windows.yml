@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 60
     env:
       APP_VERSION: "1.8.2"
+      PYTHONUTF8: "1"
 
     steps:
       - name: 检出代码
