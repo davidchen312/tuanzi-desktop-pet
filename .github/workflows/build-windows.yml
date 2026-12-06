@@ -84,11 +84,15 @@ jobs:
         run: |
           choco install wixtoolset -y --no-progress
           $wix = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          & "$wix\heat.exe" dir "_internal" -gg -srd -dr INSTALLFOLDER -cg InternalGroup -out tools\msi\internal.wxs
-          & "$wix\heat.exe" dir "伙伴_internal" -gg -srd -dr INSTALLFOLDER -cg PartnersGroup -out tools\msi\partners.wxs
-          & "$wix\candle.exe" tools\msi\main.wxs tools\msi\internal.wxs tools\msi\partners.wxs -o tools\msi\
+          # 单次 heat：把 _internal 和 伙伴_internal 放进同一个中转目录一起扫描，
+          # 避免两次扫描时同名子目录（PIL/tkinter）生成重复 GUID
+          New-Item -ItemType Directory -Force -Path msi_stage | Out-Null
+          Copy-Item "_internal" "msi_stage\_internal" -Recurse -Force
+          Copy-Item "伙伴_internal" "msi_stage\伙伴_internal" -Recurse -Force
+          & "$wix\heat.exe" dir "msi_stage" -gg -srd -dr INSTALLFOLDER -cg AppFilesGroup -out tools\msi\appfiles.wxs
+          & "$wix\candle.exe" tools\msi\main.wxs tools\msi\appfiles.wxs -o tools\msi\
           if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
-          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\internal.wixobj tools\msi\partners.wixobj -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
+          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
           if ($LASTEXITCODE -ne 0) { Write-Error "light 失败"; exit 1 }
 
       - name: 生成 MSIX 图标资源并打包
