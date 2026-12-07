@@ -464,7 +464,8 @@ CMD_IMPORT_SKIN = 404               # 导入自制皮肤
 CMD_GAME_RACE = 405                 # 房间小游戏：赛跑
 CMD_GAME_CATCH = 406                # 房间小游戏：接鱼干
 CMD_GAME_STOP = 407                 # 结束游戏
-CMD_CUSTOM_DEL = 450                # 删除自制皮肤（450~469）
+CMD_CUSTOM_USE = 450                # 使用自制皮肤（450~469）
+CMD_CUSTOM_DEL = 470                # 删除自制皮肤（470~489）
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -2404,15 +2405,24 @@ class PetApp:
                 _user32.AppendMenuW(sub_skin, MF_STRING |
                                     (MF_CHECKED if self.skin == name else 0),
                                     CMD_SKIN + i, name)
-            # v1.10.0：自制皮肤
+            # v1.10.0：自制皮肤（点击 = 切换，删除放在子菜单里）
             if self.custom_skins:
                 _user32.AppendMenuW(sub_skin, MF_SEPARATOR, 0, None)
+                sub_custom = _user32.CreatePopupMenu()
                 for j, cname in enumerate(sorted(self.custom_skins)):
-                    _user32.AppendMenuW(sub_skin, MF_STRING |
+                    _user32.AppendMenuW(sub_custom, MF_STRING |
                                         (MF_CHECKED if self.skin == cname else 0),
-                                        CMD_CUSTOM_DEL + j, cname)
+                                        CMD_CUSTOM_USE + j, cname)
+                _user32.AppendMenuW(sub_skin, MF_POPUP, sub_custom,
+                                    "我的自制皮肤（%d）" % len(self.custom_skins))
             _user32.AppendMenuW(sub_skin, MF_SEPARATOR, 0, None)
             item("导入自制皮肤…", CMD_IMPORT_SKIN)
+            if self.custom_skins:
+                sub_del = _user32.CreatePopupMenu()
+                for j, cname in enumerate(sorted(self.custom_skins)):
+                    _user32.AppendMenuW(sub_del, MF_STRING,
+                                        CMD_CUSTOM_DEL + j, "删除「%s」" % cname)
+                _user32.AppendMenuW(sub_skin, MF_POPUP, sub_del, "删除自制皮肤…")
             _user32.AppendMenuW(m, MF_POPUP, sub_skin, "皮肤")
             item("已摸 %d 次 · 最高连击 %d" % (self.stats["pets"], self.stats["max_combo"]),
                  902, MF_STRING | MF_GRAYED)
@@ -2422,9 +2432,11 @@ class PetApp:
                  CMD_PROACTIVE,
                  MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
             item("月度陪伴报告…", CMD_MONTH)
+            # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
+            # 子菜单必须直接用 AppendMenuW，否则会加错地方
             sub_game = _user32.CreatePopupMenu()
-            item("赛跑（30 秒）", CMD_GAME_RACE)
-            item("接鱼干（30 秒）", CMD_GAME_CATCH)
+            _user32.AppendMenuW(sub_game, MF_STRING, CMD_GAME_RACE, "赛跑（30 秒）")
+            _user32.AppendMenuW(sub_game, MF_STRING, CMD_GAME_CATCH, "接鱼干（30 秒）")
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
             item("结束游戏", CMD_GAME_STOP)
             _user32.AppendMenuW(m, MF_POPUP, sub_game, "房间小游戏")
@@ -2516,6 +2528,11 @@ class PetApp:
             self._start_game("catch")
         elif cmd == CMD_GAME_STOP:
             self._stop_game()
+        elif CMD_CUSTOM_USE <= cmd < CMD_CUSTOM_USE + 20:
+            names = sorted(self.custom_skins)
+            j = cmd - CMD_CUSTOM_USE
+            if j < len(names):
+                self._set_skin(names[j])
         elif CMD_CUSTOM_DEL <= cmd < CMD_CUSTOM_DEL + 20:
             names = sorted(self.custom_skins)
             j = cmd - CMD_CUSTOM_DEL
