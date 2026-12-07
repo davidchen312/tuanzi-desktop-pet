@@ -83,7 +83,8 @@ class MqttLink:
     """
 
     def __init__(self, broker, port, room, pet_id, name, color,
-                 on_peer=None, on_msg=None, on_status=None):
+                 on_peer=None, on_msg=None, on_status=None,
+                 on_game_msg=None):
         self.broker = broker
         self.port = port
         self.room = room
@@ -93,6 +94,7 @@ class MqttLink:
         self.on_peer = on_peer            # fn(peer_dict)
         self.on_msg = on_msg              # fn(msg_dict)
         self.on_status = on_status        # fn("online"|"offline")
+        self.on_game_msg = on_game_msg    # v1.10.0：fn(msg_dict) 游戏广播
         self.client = None
         self._stop = threading.Event()
         self._hello_t = None
@@ -209,6 +211,14 @@ class MqttLink:
                 except Exception:
                     pass
             return
+        # v1.10.0：房间小游戏消息是广播的（没有 to），直接透传
+        if str(m.get("t", "")).startswith("game_"):
+            if self.on_game_msg:
+                try:
+                    self.on_game_msg(m)
+                except Exception:
+                    pass
+            return
         # 控制消息：只处理发给自己的
         if m.get("to") == self.pet_id and self.on_msg:
             try:
@@ -241,6 +251,8 @@ class NetManager:
         self.on_host_bye = None            # fn() 主人家发来 bye
         self.on_status_changed = None      # v1.6：fn(status) 暗号房间连接状态
         self.on_net_error = None           # v1.6.4：fn(msg) 端口被占等网络错误
+        # v1.10.0：房间小游戏消息（广播给房间内所有人）
+        self.on_game_msg = None            # fn(msg_dict)
 
         self.peers = {}                    # ip -> {host, name, color, seen}
         self._guest = None                 # 主人端：{name, color, ip, sock, via}
@@ -308,7 +320,8 @@ class NetManager:
                                    random.randint(0, 9999)),
             name=self.host_name, color=self.color,
             on_peer=self._on_mqtt_peer, on_msg=self._on_mqtt_msg,
-            on_status=self._on_mqtt_status)
+            on_status=self._on_mqtt_status,
+            on_game_msg=self._on_game_msg)
         self.mqtt.start()
         return True
 
@@ -397,6 +410,24 @@ class NetManager:
                 self.on_status_changed(self.mqtt_status)
             except Exception:
                 pass
+
+    def _on_game_msg(self, m):
+        """v1.10.0：房间内小游戏广播消息，交给平台层处理。"""
+        if self.on_game_msg:
+            try:
+                self.on_game_msg(m)
+            except Exception:
+                pass
+
+    def send_game(self, msg: dict) -> bool:
+        """v1.10.0：往暗号房间广播一条游戏消息。"""
+        if not self.mqtt:
+            return False
+        try:
+            self.mqtt.send(msg)
+            return True
+        except Exception:
+            return False
 
     def _on_mqtt_peer(self, peer):
         # v1.6.4：多实例房间用字典，不再互相顶掉
