@@ -363,6 +363,7 @@ AC_SRC_OVER = 0x00
 AC_SRC_ALPHA = 0x01
 SPI_GETWORKAREA = 0x0030
 IDC_HAND = 32649
+SWP_NOMOVE = 0x0002
 SWP_NOSIZE = 0x0001
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
@@ -2540,9 +2541,8 @@ class PetApp:
                 self._delete_skin(names[j])
         elif CMD_SKIN <= cmd < CMD_SKIN + len(SKIN_OPTIONS):
             idx = cmd - CMD_SKIN
-            self.skin = SKIN_OPTIONS[idx][0]
-            self._save_state()
-            self._hint("新皮肤「%s」穿上啦" % self.skin)
+            # 走 _set_skin：会同步清缓存、复位自制皮肤标记
+            self._set_skin(SKIN_OPTIONS[idx][0])
             if not self.muted:
                 play_beep("reply")
         elif CMD_VISIT <= cmd < CMD_VISIT + 12:
@@ -4575,6 +4575,24 @@ class PetApp:
     def _render(self):
         now = time.time() - self._t0
         hungry = self.satiety < CFG["hungry_threshold"]
+
+        # v1.10.0：自制皮肤尺寸可能和内置皮肤不同，
+        # 分层窗口的 surface 尺寸是创建时固定的，这里按需重建
+        if self.surface and (self.surface.w != self.win_w
+                             or self.surface.h != self.win_h):
+            try:
+                self.surface.dispose()
+            except Exception:
+                pass
+            try:
+                self.surface = LayeredSurface(self.hwnd, self.win_w, self.win_h)
+                # 保持当前位置，只改尺寸（SWP_NOMOVE）
+                r = self._win_rect()
+                _user32.SetWindowPos(self.hwnd, None, r[0], r[1], self.win_w,
+                                     self.win_h,
+                                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE)
+            except Exception:
+                pass
 
         breath = 1 + 0.014 * math.sin(now * 1.9)
         stretch = 0.0
