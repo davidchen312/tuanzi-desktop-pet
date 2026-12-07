@@ -17,7 +17,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      APP_VERSION: "1.8.3"
+      APP_VERSION: "1.9.0"
       PYTHONUTF8: "1"
 
     steps:
@@ -151,7 +151,7 @@ jobs:
             "TuanziPet-Cert.cer" `
             --latest `
             --title "团子桌宠 v$env:APP_VERSION · Windows" `
-            --notes "## 更新内容`n`n- 🎨 新增十款毛色（共 49 色）：午夜蓝、橄榄绿、砖红、杏仁白、品红、芥末黄、银灰、紫藤、陶土橙、深海青`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
+            --notes "## 更新内容`n`n- 🎨 皮肤扩展至 108 款（与 macOS 版对齐）：新增奶咖、薰衣草、芋泥波波、珍珠粉、孔雀蓝、南瓜色等 54 款`n- 🤖 新增本地模式：接本机 Ollama，免 API Key、不联网，聊天气泡淡青色`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Release 已存在，改为上传资产"
             gh release upload $v `

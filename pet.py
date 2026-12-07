@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================
-  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.8.3
+  团子 · 桌面猫猫桌宠   Desk Cat Pet   v1.9.0
 =============================================================
   v1.2.1 改用「目录版」打包（exe + _internal 文件夹，两者必须
   放在一起），不再解压到系统临时目录，兼容被安全软件拦截的机器。
@@ -31,8 +31,10 @@
     · 学习模式（v1.7.4）：讲解概念 / 出题批改 / 学习计划 + 番茄钟
       + 自动保存学习笔记（study.json）
     · 换皮肤（v1.7.6~v1.8.3）：右键「皮肤」选色，
-      54 种毛色任选（含 10 款节日限定色 + v1.8.2/v1.8.3 十五款新毛色）
+      108 种毛色任选（含 10 款节日限定色 + 三批扩展共 48 款）
     · 重叠模式（v1.8.3）：右键「重叠模式」可选两个聊天模式一起生效，气泡变紫色
+    · 本地模式（v1.9.0）：右键「本地模式（Ollama·免Key）」接本机 Ollama，
+      免 API Key、不联网，聊天内容只留本机，气泡变淡青色
     · 权限模式（v1.8.0）：右键「权限模式：开」后气泡变淡黄，
       团子当你的电脑小助手：帮你开 App、看目录、读文本文件
       （比如查邮件导出的 .txt/.eml），每步操作都会透明报备
@@ -104,6 +106,9 @@ CFG = {
     "ai_model": "deepseek-chat",      # 对话模型
     "ai_search_model": "deepseek-flash",  # v1.7.1：搜索模式模型（联网工具要求 deepseek-flash）
     "ai_base_url": "https://api.deepseek.com",  # API 地址
+    # —— v1.9.0 本地模式（Ollama，免 Key、不联网）——
+    "local_base_url": "http://127.0.0.1:11434/v1",
+    "local_model": "qwen2.5:0.5b",
     "ai_temperature": 0.9,            # 越高回复越俏皮（0~2）
     "ai_max_tokens": 120,             # 回复长度上限
     "ai_timeout": 30.0,               # 请求超时（秒）
@@ -415,6 +420,7 @@ CMD_SOCIAL_TIP = 22                 # v1.7.5：社交小练习
 CMD_SOCIAL_CLEAR = 23               # v1.7.5：清空社交笔记
 CMD_POWER = 26                      # v1.8.0：完全权限模式开关
 CMD_OVERLAP = 27                     # v1.8.3：重叠模式开关（气泡变紫）
+CMD_LOCAL = 28                       # v1.9.0：本地 Ollama 模式开关（气泡淡青、免 Key）
 CMD_DRAW, CMD_GIFT = 24, 25         # v1.5：给团子画礼物 / 团子的礼物舱
 # 注意：v1.7.5 社交模式占用了 22/23（社交小练习/清空社交笔记），
 # 礼物命令因此挪到 24/25，避免菜单点击错位
@@ -494,6 +500,62 @@ SKIN_OPTIONS = [
     ("苔绿",     (0.55, 0.62, 0.38)),
     ("杏黄",     (1.36, 0.82, 0.66)),
     ("湖蓝",     (0.60, 0.85, 0.95)),
+    # v1.9.0：与 Mac 版对齐，补充 54 款（共 108 款，含三批扩展 48 款）
+    ("墨墨", (0.68, 0.71, 0.80)),
+    ("森林绿", (0.42, 0.78, 0.40)),
+    ("牛仔蓝", (0.45, 0.58, 0.85)),
+    ("蜂蜜黄", (1.30, 0.80, 0.10)),
+    ("丁香紫", (0.98, 0.80, 1.12)),
+    ("鼠尾草绿", (0.82, 0.84, 0.60)),
+    ("奶咖", (1.12, 1.00, 0.45)),
+    ("玫瑰金", (1.30, 0.96, 0.80)),
+    ("薰衣草", (0.82, 0.68, 1.35)),
+    ("冰蓝", (0.74, 1.14, 1.36)),
+    ("青柠", (1.04, 1.45, 0.71)),
+    ("蜜柚", (1.00, 0.66, 0.15)),
+    ("芭比粉", (1.45, 0.46, 1.09)),
+    ("松石绿", (0.52, 1.14, 1.02)),
+    ("宝蓝", (0.26, 0.85, 1.45)),
+    ("银杏黄", (1.42, 1.16, 0.42)),
+    ("朗姆酒", (0.86, 0.56, 0.36)),
+    ("珍珠白", (1.35, 1.30, 1.35)),
+    ("黑加仑", (0.56, 0.36, 0.78)),
+    ("开心果", (0.86, 1.22, 0.76)),
+    ("蜜桃橘", (1.45, 1.09, 0.66)),
+    ("薄荷奶绿", (0.58, 1.42, 0.82)),
+    ("樱雾紫", (1.40, 0.98, 1.40)),
+    ("柠檬草", (1.37, 1.43, 0.62)),
+    ("海盐蓝", (0.38, 0.85, 1.12)),
+    ("焦糖玛奇朵", (0.93, 0.73, 0.71)),
+    ("蓝莓", (0.68, 0.42, 1.45)),
+    ("柿子橙", (1.45, 0.75, 0.45)),
+    ("抹茶拿铁", (0.62, 1.10, 0.35)),
+    ("灰粉", (0.84, 0.41, 0.69)),
+    ("暗夜紫", (0.35, 0.30, 0.68)),
+    ("奶油黄", (1.30, 1.20, 0.86)),
+    ("芋泥波波", (0.80, 0.72, 1.16)),
+    ("太妃糖", (1.02, 0.59, 0.47)),
+    ("椰奶白", (1.42, 1.36, 1.17)),
+    ("夜航黑", (0.24, 0.29, 0.43)),
+    ("火龙果", (1.32, 0.34, 0.78)),
+    ("牛油果", (0.53, 0.93, 0.36)),
+    ("桂花酿", (1.34, 1.08, 0.25)),
+    ("桑葚", (0.54, 0.26, 0.56)),
+    ("雾霭蓝", (0.73, 0.98, 1.01)),
+    ("白桃乌龙", (1.45, 1.08, 0.85)),
+    ("黑巧", (0.44, 0.34, 0.29)),
+    ("石榴红", (1.23, 0.20, 0.52)),
+    ("珍珠粉", (1.41, 1.15, 1.23)),
+    ("青提", (0.90, 1.40, 0.85)),
+    ("燕麦", (1.03, 0.99, 0.64)),
+    ("铁灰", (0.39, 0.44, 0.49)),
+    ("胭脂", (1.11, 0.50, 0.63)),
+    ("孔雀蓝", (0.32, 0.96, 1.29)),
+    ("南瓜色", (1.27, 0.70, 0.36)),
+    ("梅子", (0.74, 0.27, 0.80)),
+    ("豆沙", (0.97, 0.55, 0.79)),
+    ("象牙", (1.45, 1.45, 1.44)),
+
 ]
 _SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
 
@@ -699,6 +761,15 @@ AI_POWER_SYSTEM = (
 )
 
 # v1.7.1 联网搜索模式：团子变身「资料小助手」，可查最新信息、带引用作答
+# v1.9.0 本地模式人设：沿用团子性格，说明自己跑在本机 Ollama 上
+AI_LOCAL_SYSTEM = (
+    "你是「团子」，一只住在 Windows 桌面上的糯米团子小猫桌宠。"
+    "现在运行在「本地模式」：你由主人电脑上的 Ollama 在本地驱动，"
+    "不联网、不需要任何 API Key，聊天内容只留在本机。\n"
+    "性格：呆萌、黏人、小傲娇、容易满足，说话软乎乎的。\n"
+    "全程中文，不用 Markdown 标题和代码块，可以偶尔用「喵～」和颜文字点缀。"
+)
+
 AI_SEARCH_SYSTEM = (
     "你是「团子」，一只住在 Windows 桌面上的糯米团子小猫桌宠，"
     "现在开启了「联网搜索模式」：主人拿你查资料，你要当一个小小资料员。\n"
@@ -1448,6 +1519,8 @@ class PetApp:
         self.ai_key = str(_cfg.get("api_key", "") or "").strip()
         self.ai_model = str(_cfg.get("model", "") or CFG["ai_model"])
         self.ai_base_url = str(_cfg.get("base_url", "") or CFG["ai_base_url"])
+        self.local_base_url = str(_cfg.get("local_base_url", "") or CFG["local_base_url"])
+        self.local_model = str(_cfg.get("local_model", "") or CFG["local_model"])
         self.ai_history = []               # 聊天模式的对话上下文（本次运行）
         self.ai_counsel_history = []       # v1.4：辅导模式的对话上下文（本次运行）
         self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
@@ -1457,7 +1530,7 @@ class PetApp:
         self.ai_pending = []               # 后台线程回传 [(ok, reply, user_text, mode)]
         # v1.4：心理辅导模式开关（跨重启保留）
         self.ai_mode = self.state.get("ai_mode", "chat")
-        if self.ai_mode not in ("chat", "counsel", "study", "social", "power"):
+        if self.ai_mode not in ("chat", "counsel", "study", "social", "power", "local"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -1474,7 +1547,8 @@ class PetApp:
         self.pomo_kind = None              # None / "focus" / "break"
         self.pomo_end = 0.0
         self.pomo_minutes = int(CFG["pomodoro_minutes"])
-        self.chat_key_mode = not self.ai_key   # 还没 Key → 输入框先收 Key
+        # v1.9.0：本地模式免 Key；其他模式没 Key 时输入框先收 Key
+        self.chat_key_mode = (not self.ai_key) and self.ai_mode != "local"
         self.chat_hwnd = None
         self.chat_log_hwnd = None
         self.chat_input_hwnd = None
@@ -1625,6 +1699,8 @@ class PetApp:
                     "saved_at": now,
                     "stats": self.stats,
                     "ai_mode": self.ai_mode,
+                    "local_base_url": self.local_base_url,
+                    "local_model": self.local_model,
                     "overlap_mode": self.overlap_mode,
                     "search_mode": self.search_mode,
                     "skin": self.skin,
@@ -1861,6 +1937,9 @@ class PetApp:
             item("权限模式：%s" % ("开" if self.ai_mode == "power" else "关"),
                  CMD_POWER,
                  MF_STRING | (MF_CHECKED if self.ai_mode == "power" else 0))
+            item("本地模式（Ollama·免Key）：%s" % ("开" if self.ai_mode == "local" else "关"),
+                 CMD_LOCAL,
+                 MF_STRING | (MF_CHECKED if self.ai_mode == "local" else 0))
             item("搜索模式：%s" % ("开" if self.search_mode else "关"),
                  CMD_SEARCH,
                  MF_STRING | (MF_CHECKED if self.search_mode else 0))
@@ -1972,6 +2051,8 @@ class PetApp:
             self._toggle_social()
         elif cmd == CMD_POWER:
             self._toggle_power()
+        elif cmd == CMD_LOCAL:
+            self._toggle_local()
         elif cmd == CMD_SOCIAL_TIP:
             self._social_tip()
         elif cmd == CMD_SOCIAL_NOTE:
@@ -2079,6 +2160,7 @@ class PetApp:
                 "「学习模式」可以讲概念 / 出题批改 / 做学习计划\n"
                 "「学习番茄钟」25 分钟专注 + 5 分钟休息\n"
                 "「本周心情报告」看看这一周的心情曲线\n"
+                "「本地模式」接本机 Ollama，免 Key 不联网（气泡淡青）\n"
                 "「搜索模式」让我联网查资料（气泡会变淡蓝）\n"
                 "「和团子聊天」接的是 DeepSeek API\n"
                 "「伙伴」菜单可以叫小绿、大虎和小耄出来玩\n"                "「皮肤」菜单可以给我换颜色\n\n"
@@ -2515,6 +2597,8 @@ class PetApp:
             base = "和团子聊聊人际"
         elif self.ai_mode == "power":
             base = "团子小助手 · 完全权限"
+        elif self.ai_mode == "local":
+            base = "和团子聊天 · 本地模式"
         elif self.search_mode:
             base = "和团子聊天 · 联网搜索"
         else:
@@ -2659,6 +2743,22 @@ class PetApp:
         if self.ai_mode == "power":
             self._hint("权限模式开啦，帮你开 App 查文件")
             self._chat_bubble("小助手上线，开 App 查文件都交给我～", 4.5)
+        else:
+            self._hint("切回聊天模式")
+        if not self.muted:
+            play_beep("reply")
+
+    def _toggle_local(self):
+        """v1.9.0：本地 Ollama 模式开关（淡青气泡，免 Key、不联网）。"""
+        self.ai_mode = "local" if self.ai_mode != "local" else "chat"
+        self.ai_history = []   # 切换模式清空上下文，避免串味
+        self.chat_key_mode = (self.ai_mode != "local") and (not self.ai_key)
+        self._save_state()
+        if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+            _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+        if self.ai_mode == "local":
+            self._hint("本地模式开啦，免 Key、不联网")
+            self._chat_bubble("我在你电脑里喵～ 不用 Key 也不用联网～", 4.5)
         else:
             self._hint("切回聊天模式")
         if not self.muted:
@@ -3036,6 +3136,9 @@ class PetApp:
             elif mode == "power":
                 system = AI_POWER_SYSTEM
                 max_tokens = int(CFG["power_max_tokens"])
+            elif mode == "local":
+                system = AI_LOCAL_SYSTEM
+                max_tokens = int(CFG["ai_max_tokens"])
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
@@ -3055,6 +3158,8 @@ class PetApp:
                 hist = self.ai_social_history
             elif mode == "power":
                 hist = self.ai_power_history
+            elif mode == "local":
+                hist = self.ai_history
             else:
                 hist = self.ai_history
             messages = [{"role": "system", "content": system},
@@ -3072,6 +3177,13 @@ class PetApp:
                     timeout=CFG["ai_timeout"],
                     tools=POWER_TOOLS, executor=_power_executor,
                     max_rounds=int(CFG["power_max_rounds"]))
+            elif mode == "local":
+                ok, reply = ai_chat(
+                    "ollama", messages, model=self.local_model,
+                    base_url=self.local_base_url,
+                    temperature=CFG["ai_temperature"],
+                    max_tokens=max_tokens,
+                    timeout=CFG["ai_timeout"])
             else:
                 ok, reply = ai_chat(self.ai_key, messages,
                                     model=(CFG["ai_search_model"] if searching
@@ -4303,6 +4415,8 @@ class PetApp:
             bubble_rgb = (255, 240, 220)
         elif self.ai_mode == "power":
             bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
+        elif self.ai_mode == "local":
+            bubble_rgb = (214, 244, 240)   # v1.9.0：本地模式淡青气泡
         elif self.search_mode:
             bubble_rgb = (222, 238, 255)
         else:
