@@ -3,9 +3,14 @@
   <Product Id="*" Name="团子桌宠" Language="2052" Version="1.10.0"
            Manufacturer="TuanziPet" Codepage="936"
            UpgradeCode="7C4D5F1E-9B2A-4C6D-8E3F-1A2B3C4D5E6F">
+    <!-- SummaryInformation 的 Subject/Comments 由 light.exe 按构建机的 ANSI 代码页
+         （GitHub runner 是 en-US / 1252）写入，中文会退化成 0x7F 占位符。
+         所以这里用纯 ASCII；中文品牌名放在 Product Name 上（走 MSI 字符串池，
+         Codepage=936，控制面板/桌面/开始菜单里都能正常显示「团子桌宠」）。 -->
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Platform="x64" InstallPrivileges="limited"
-             Description="团子 · 桌面猫猫桌宠 v1.10.0" Comments="每用户安装，无需管理员权限" />
+             Description="TuanziPet Desktop Pet v1.10.0"
+             Comments="Per-user install - no administrator rights required" />
     <MajorUpgrade DowngradeErrorMessage="本机已安装更新版本。" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="app.ico" />
