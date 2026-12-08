@@ -23,6 +23,7 @@ import math
 import os
 import random
 import re
+import threading
 import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -1107,3 +1108,294 @@ def draw_game_scene(game: RoomGame, width: int, height: int,
         d.text((width - tw - int(width * 0.04), int(height * 0.02)),
                tip_txt, font=f_small, fill=(140, 118, 102, 255))
     return canvas
+
+
+# =============================================================
+#  v1.11.0：更新检查
+# =============================================================
+#  启动时后台查一次 GitHub 最新 release，有新版就在猫头顶冒个气泡。
+#  检查失败（离线 / 限流）一律静默，不打扰用户。
+#  本地会记住上次检查时间，一天最多查一次（GitHub 未认证限速 60 次/小时）。
+
+# 两个平台各自的发布仓库 —— 检查更新时要查对应平台的 release
+REPO_WINDOWS = "davidchen312/tuanzi-desktop-pet"
+REPO_MACOS = "davidchen312/tuanzi-desk-pet"
+
+LATEST_API = "https://api.github.com/repos/%s/releases/latest"
+
+# 本地状态文件：记录上次检查时间与上次见到的版本
+STATE_DIR_NAME = "DeskCatPet"
+STATE_FILE_NAME = "update_check.json"
+
+# 检查间隔：一天一次足够了，发版频率远低于此
+CHECK_INTERVAL = 24 * 3600
+
+# 网络超时（秒）—— 设短一点，不值得为更新检查让用户等太久
+NET_TIMEOUT = 8
+
+
+# =============================================================
+#  版本号比较
+# =============================================================
+
+def parse_version(text):
+    """把 'v1.10.0' / '1.10.0' / '1.10.0-beta' 解析成可比较的元组。
+
+    返回 (主, 次, 修订) 的整数元组；解析不出来返回 None。
+    """
+    if not text:
+        return None
+    m = re.match(r"^\s*v?(\d+)\.(\d+)\.(\d+)", str(text))
+    if not m:
+        return None
+    try:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_newer(candidate, current):
+    """candidate 是否比 current 新。
+
+    任何一个解析失败都返回 False —— 宁可漏报也不误报。
+    """
+    a = parse_version(candidate)
+    b = parse_version(current)
+    if a is None or b is None:
+        return False
+    return a > b
+
+
+# =============================================================
+#  本地状态（记住上次检查时间）
+# =============================================================
+
+def _state_path(data_dir):
+    """更新检查状态文件路径。"""
+    if data_dir:
+        return os.path.join(data_dir, STATE_FILE_NAME)
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+    else:
+        base = os.path.join(home, "Library", "Application Support")
+    return os.path.join(base, STATE_DIR_NAME, STATE_FILE_NAME)
+
+
+def read_state(data_dir):
+    """读本地状态；读不到就返回空 dict。"""
+    try:
+        with open(_state_path(data_dir), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_state(data_dir, data):
+    """写本地状态；失败静默（这只是个优化，不该因此打扰用户）。"""
+    path = _state_path(data_dir)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def should_check(data_dir, force=False):
+    """是否该检查更新。
+
+    force=True 时无视间隔（右键手动点「检查更新」用）。
+    """
+    if force:
+        return True
+    st = read_state(data_dir)
+    last = st.get("last_check", 0)
+    try:
+        last = float(last)
+    except (TypeError, ValueError):
+        last = 0
+    return (time.time() - last) >= CHECK_INTERVAL
+
+
+# =============================================================
+#  网络访问
+# =============================================================
+
+def _build_ssl_context():
+    """构造一个带系统根证书的 SSL context。
+
+    为什么需要这个：
+        某些 Python 安装（尤其是从源码编译或用 Homebrew 装的）不带根证书包，
+        urlopen 会抛 CERTIFICATE_VERIFY_FAILED。这在开发机上很常见。
+
+    这里按顺序找：
+        1. Python 自带的 certifi（如果装了）
+        2. 常见的系统根证书路径（macOS / Linux / Windows）
+        3. 都没有 -> 返回 None，走系统默认（可能仍然失败，但那是用户环境的真实状况）
+
+    重要：**绝不设置 verify_mode = CERT_NONE**。
+        那会让中间人攻击成为可能，为了一个「有没有新版本」的功能不值得。
+        找不到证书时宁可连不上，也不降级到不验证。
+    """
+    import ssl
+
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+
+    candidates = [
+        "/etc/ssl/cert.pem",            # macOS / Alpine
+        "/etc/ssl/certs/ca-certificates.crt",   # Debian / Ubuntu
+        "/etc/pki/tls/certs/ca-bundle.crt",     # RHEL / CentOS
+        "/etc/ssl/ca-bundle.pem",
+        "/usr/local/etc/openssl/cert.pem",      # Homebrew OpenSSL
+        "/opt/homebrew/etc/openssl@3/cert.pem",
+        r"C:\Program Files\Git\mingw64\etc\ssl\certs\ca-bundle.crt",
+        r"C:\Program Files\Git\usr\ssl\certs\ca-bundle.crt",
+    ]
+    for path in candidates:
+        try:
+            if os.path.exists(path):
+                return ssl.create_default_context(cafile=path)
+        except Exception:
+            continue
+    return None
+
+
+def fetch_latest_release(repo, timeout=NET_TIMEOUT):
+    """查 GitHub 最新 release。
+
+    返回 dict：
+        成功 -> {"ok": True, "version": "v1.11.0", "url": "...", "name": "..."}
+        失败 -> {"ok": False, "error": "..."}
+    任何异常都会被吞掉并转成 error 字段 —— 调用方不该因此崩。
+    """
+    import urllib.request
+    import urllib.error
+
+    url = LATEST_API % repo
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "TuanziDeskPet",
+    })
+
+    ctx = None
+    try:
+        ctx = _build_ssl_context()
+    except Exception:
+        ctx = None
+
+    try:
+        if ctx is not None:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                raw = resp.read()
+        else:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+    except urllib.error.HTTPError as e:
+        # 403 多半是未认证被限流；404 是仓库/tag 不对
+        if e.code == 403:
+            return {"ok": False, "error": "被 GitHub 限流了（60 次/小时），稍后再试"}
+        if e.code == 404:
+            return {"ok": False, "error": "没找到对应的发布页"}
+        return {"ok": False, "error": "GitHub 返回 %d" % e.code}
+    except Exception as e:
+        # 离线 / DNS 抽风 / 超时 —— 一律静默
+        return {"ok": False, "error": "连不上 GitHub"}
+
+    try:
+        data = json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        return {"ok": False, "error": "GitHub 返回的数据看不懂"}
+
+    tag = (data.get("tag_name") or "").strip()
+    if not tag:
+        return {"ok": False, "error": "发布页里没有版本号"}
+    return {
+        "ok": True,
+        "version": tag,
+        "url": data.get("html_url") or "",
+        "name": data.get("name") or tag,
+        "prerelease": bool(data.get("prerelease")),
+    }
+
+
+# =============================================================
+#  后台检查
+# =============================================================
+
+class UpdateChecker:
+    """后台检查更新的小工具。
+
+    用法：
+        checker = UpdateChecker(repo, current_version, data_dir)
+        checker.start()            # 后台线程去查
+        ...
+        res = checker.result       # 主循环随时读，不会阻塞
+    """
+
+    def __init__(self, repo, current_version, data_dir, timeout=NET_TIMEOUT):
+        self.repo = repo
+        self.current_version = current_version
+        self.data_dir = data_dir
+        self.timeout = timeout
+        self.result = None          # None=还没查完；否则是 fetch 的返回值
+        self._thread = None
+        self._lock = threading.Lock()
+
+    def start(self, force=False):
+        """启动后台检查（幂等：已经在跑就不重复启动）。"""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            if not should_check(self.data_dir, force=force):
+                return False
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+            return True
+
+    def _run(self):
+        res = fetch_latest_release(self.repo, timeout=self.timeout)
+        with self._lock:
+            self.result = res
+        # 只有成功才更新时间戳 —— 失败了下次还能重试
+        st = read_state(self.data_dir)
+        st["last_check"] = time.time()
+        if res.get("ok"):
+            st["last_seen_version"] = res.get("version", "")
+        write_state(self.data_dir, st)
+
+    def latest_newer(self):
+        """如果查到了比当前更新的版本，返回它；否则返回 None。
+
+        注意：prerelease 不算更新 —— 用户不该被测试版打扰。
+        """
+        res = self.result
+        if not res or not res.get("ok"):
+            return None
+        if res.get("prerelease"):
+            return None
+        if is_newer(res.get("version"), self.current_version):
+            return res
+        return None
+
+
+def update_notice(result, current_version):
+    """把检查结果变成一句给用户看的话。
+
+    result 可以是 fetch_latest_release 的返回值，也可以是 None。
+    返回 (要不要提示, 提示文字)。
+    """
+    if not result:
+        return False, ""
+    if not result.get("ok"):
+        return True, "检查更新失败：%s" % result.get("error", "未知原因")
+    ver = result.get("version", "")
+    if is_newer(ver, current_version):
+        return True, "发现新版本 %s 啦！去 GitHub 下载吧～" % ver
+    return True, "已经是最新版啦（%s）" % ver
