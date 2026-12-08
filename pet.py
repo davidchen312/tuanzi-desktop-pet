@@ -79,6 +79,8 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
+APP_VERSION = "1.10.0"   # 由 tools/sync_version.py 从 version.json 同步
+
 # =============================================================
 #  可调参数
 # =============================================================
@@ -458,6 +460,7 @@ OVERLAP_LABEL = {"search": "联网搜索", "study": "学习",
 CMD_SKIN = 310                      # v1.7.6：换皮肤（310~319 皮肤项）
 # —— v1.10.0 新功能 ——
 CMD_STICKER = 400                   # 导出表情包
+CMD_CHECK_UPDATE = 410              # v1.11.0：检查更新
 CMD_PROACTIVE = 401                 # 主动开口开关
 CMD_MONTH = 402                     # 月度陪伴报告
 CMD_MONTH_CARD = 403                # 导出月报卡片
@@ -1718,6 +1721,18 @@ class PetApp:
             threading.Timer(3.0, lambda: self._launch_partner(
                 _partner_test)).start()
 
+        # —— v1.11.0：后台检查更新（失败静默，绝不打扰）——
+        self._update_checker = None
+        self._update_notified = False
+        self._update_manual_result = None
+        self._update_manual_pending = False
+        try:
+            self._update_checker = pet_extra.UpdateChecker(
+                pet_extra.REPO_WINDOWS, APP_VERSION, DATA_DIR)
+            self._update_checker.start()
+        except Exception:
+            self._update_checker = None
+
     # ---------------- 存档 ----------------
     def _load_state(self) -> dict:
         try:
@@ -2433,6 +2448,8 @@ class PetApp:
                  CMD_PROACTIVE,
                  MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
             item("月度陪伴报告…", CMD_MONTH)
+            # —— v1.11.0：检查更新 ——
+            item("检查更新…", CMD_CHECK_UPDATE)
             # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
             # 子菜单必须直接用 AppendMenuW，否则会加错地方
             sub_game = _user32.CreatePopupMenu()
@@ -2515,6 +2532,8 @@ class PetApp:
             self._close_partners()
         elif cmd == CMD_STICKER:
             self._export_sticker()
+        elif cmd == CMD_CHECK_UPDATE:
+            self._check_update(manual=True)
         elif cmd == CMD_PROACTIVE:
             self._toggle_proactive()
         elif cmd == CMD_MONTH:
@@ -2894,6 +2913,68 @@ class PetApp:
     def _hint(self, text):
         self.hint_text = text
         self.hint_until = time.time() + 4.0
+
+    # ---------------- v1.11.0：更新检查 ----------------
+    def _drain_update_check(self, now):
+        """每帧调用：后台线程查完新版本后，冒一次气泡提示。
+
+        只提示一次（_update_notified），避免每次 tick 重复打扰。
+        """
+        # —— 手动检查的结果优先消化（用户主动点的，要立刻回话）——
+        manual = getattr(self, "_update_manual_result", None)
+        if manual is not None:
+            self._update_manual_result = None
+            show, text = manual
+            if show and text:
+                self._hint(text)
+            return
+
+        ck = getattr(self, "_update_checker", None)
+        if ck is None or getattr(self, "_update_notified", False):
+            return
+        res = ck.result
+        if res is None:
+            return          # 还没查完，下一帧再看
+        self._update_notified = True
+        newer = ck.latest_newer()
+        if newer:
+            ver = newer.get("version", "")
+            self._chat_bubble("有新版本 %s 啦～去下载吧！" % ver, secs=8.0)
+            self._hint("发现新版本 %s" % ver)
+
+    def _check_update(self, manual=False):
+        """右键「检查更新…」：立刻查一次并把结果说出来。
+
+        manual=True 时无视「一天一次」的节流。
+        """
+        ck = getattr(self, "_update_checker", None)
+        if ck is None:
+            ck = pet_extra.UpdateChecker(
+                pet_extra.REPO_WINDOWS, APP_VERSION, DATA_DIR)
+            self._update_checker = ck
+        if manual:
+            self._update_notified = True   # 手动查过就别再自动冒泡
+            self._hint("正在检查更新…")
+            self._update_manual_pending = True
+
+            def _work():
+                # 后台线程只做网络请求，结果写进实例属性；
+                # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
+                try:
+                    res = pet_extra.fetch_latest_release(pet_extra.REPO_WINDOWS)
+                    show, text = pet_extra.update_notice(res, APP_VERSION)
+                except Exception:
+                    show, text = True, "检查更新失败：连不上 GitHub"
+                self._update_manual_result = (show, text)
+
+            threading.Thread(target=_work, daemon=True).start()
+            return
+
+        # 自动检查（启动时）：结果在 _drain_update_check 里消化
+        try:
+            ck.start()
+        except Exception:
+            pass
 
     # ---------------- v1.3：AI 聊天 ----------------
     def _chat_bubble(self, text, secs=None):
@@ -4402,6 +4483,8 @@ class PetApp:
         self._game_drain()
         self._update_game(dt, now)
         self._update_proactive(now)
+        # —— v1.11.0：消化后台更新检查的结果 ——
+        self._drain_update_check(now)
         if (os.environ.get("DESKCAT_LOGFILE") and not self._logmark_done
                 and now - self._t0 > 1.5):
             self._logmark_done = True
