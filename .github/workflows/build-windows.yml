@@ -151,7 +151,7 @@ jobs:
             "TuanziPet-Cert.cer" `
             --latest `
             --title "团子桌宠 v$env:APP_VERSION · Windows" `
-            --notes "## 更新内容`n`n- 🎨 皮肤扩展至 118 款（与 macOS 版对齐）：新增藏鸦蓝、桃夭粉、素瓷青、沉香棕、紫棠、金柚、赤缇等 10 款`n- 🤖 新增本地模式：接本机 Ollama，免 API Key、不联网，聊天气泡淡青色`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
+            --notes "## 更新内容`n`n- 😺 表情包导出：右键一键把当前状态存成带白边和台词的 PNG，直接发群里`n- 💬 主动开口：不用点它也会说话——早安问候、久坐催动、周五夜里的关心`n- 🎨 自制皮肤：把任意图片拖到团子身上就变成新皮肤，跨重启保留`n- 📊 月度陪伴报告：一个月的陪伴数据画成一张可分享的卡片`n- 🏁 房间小游戏：暗号房间内实时联机，玩赛跑或接鱼干，30 秒一局`n- 🐾 皮肤扩展至 118 款（与 macOS 版对齐）：新增藏鸦蓝、桃夭粉、素瓷青、沉香棕、紫棠、金柚、赤缇等 10 款`n- 🤖 新增本地模式：接本机 Ollama，免 API Key、不联网，聊天气泡淡青色`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Release 已存在，改为上传资产"
             gh release upload $v `
