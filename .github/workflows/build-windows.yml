@@ -107,6 +107,38 @@ jobs:
           & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -sval -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
           if ($LASTEXITCODE -ne 0) { Write-Error "light 失败"; exit 1 }
 
+      - name: 校验各处版本号一致
+        shell: pwsh
+        run: |
+          @"
+          import os, re, sys, pathlib
+          v = os.environ["APP_VERSION"]
+          bad = []
+          def check(label, text, pattern, desc):
+              m = re.search(pattern, text, re.S)
+              if not m:
+                  bad.append("%s: 没找到 %s" % (label, desc)); return
+              got = m.group(1)
+              if got != v:
+                  bad.append("%s: 期望 %s，实际 %s" % (label, v, got))
+          wxs = pathlib.Path(r"tools\msi\main.wxs").read_text(encoding="utf-8")
+          check("main.wxs Product", wxs, r'<Product[^>]*?Version="([^"]+)"', "Product Version")
+          check("main.wxs Description", wxs, r'<Package[^>]*?Description="[^"]*?v([0-9.]+)"', "Package Description 里的版本")
+          appx = pathlib.Path(r"tools\msix\AppxManifest.xml").read_text(encoding="utf-8")
+          check("AppxManifest Identity", appx, r'<Identity[^>]*?Version="([0-9.]+)"', "Identity Version")
+          md = pathlib.Path(r"tools\make_dist.py").read_text(encoding="utf-8")
+          check("make_dist.py README", md, r"团子 · 桌面猫猫桌宠  v([0-9.]+)", "README 版本")
+          doc = pathlib.Path(r"使用说明.txt").read_text(encoding="utf-8")
+          check("使用说明.txt", doc, r"团子 · 桌面猫猫桌宠  v([0-9.]+)", "文档头版本")
+          if bad:
+              print("版本号不一致：")
+              for b in bad:
+                  print("  -", b)
+              sys.exit(1)
+          print("版本号一致:", v)
+          "@ | Set-Content check_version.py -Encoding UTF8
+          python check_version.py
+
       - name: 生成 MSIX 图标资源并打包
         shell: pwsh
         run: |
