@@ -4,10 +4,44 @@ name: Build Windows Packages
 # 使用前提：仓库 Settings → Secrets and variables → Actions 添加两个 Secret：
 #   WIN_CERT_P12_BASE64  签名证书 .pfx 的 base64（一行）
 #   WIN_CERT_PASSWORD    证书密码
-# 然后在本页手动 Run workflow 即可。
+#
+# 三种触发方式：
+#   1. push 一个 v* 标签 → 构建 + 自动创建本仓库的 Release（正式发版）
+#   2. 手动 Run workflow  → 只构建，把产物丢到 Artifacts
+#   3. 被 macOS 仓库调用（workflow_call）→ 只构建 + 传产物，
+#      由调用方统一发布到一个 Release（含 macOS + Windows 两平台的包）
+#
+# 为什么要有第 3 种：两平台想共用一个 Release 页面，
+# 用户只去一个地方下载。macOS 仓库的 workflow 会这么调：
+#     uses: davidchen312/tuanzi-desktop-pet/.github/workflows/build-windows.yml@v1.12.0
+# 签名证书用的是**本仓库**的 secrets（跨仓库调用时按被调用方解析）。
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      publish_release:
+        description: "是否由本 workflow 直接创建 Release（被调用时传 false）"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      # 跨仓库调用时，被调用方**拿不到自己仓库的 secrets**
+      # （GitHub 文档：secrets 跟随调用方的运行上下文，
+      #   不跟随 workflow 文件所在的仓库）。
+      # 所以调用方（macOS 仓库）必须显式传进来。
+      #
+      # 本仓库自己触发（push 标签 / 手动）时，
+      # 用的是本仓库的同名 secret，不需要走这里。
+      WIN_CERT_P12_BASE64:
+        description: "签名证书 .pfx 的 base64（一行）"
+        required: true
+      WIN_CERT_PASSWORD:
+        description: "证书密码"
+        required: true
 
 permissions:
   contents: write
@@ -64,7 +98,25 @@ jobs:
           Write-Host "Secrets 已就绪"
 
       - name: 安装依赖
-        run: python -m pip install pillow paho-mqtt pyinstaller
+        run: python -m pip install pillow paho-mqtt pyinstaller pyyaml
+
+      - name: 跑自检
+        shell: pwsh
+        run: |
+          # v1.12.0 新增：Windows 版以前没有任何自检 ——
+          # 打包前不做检查，问题要等用户装上才暴露。
+          # 现在跟 macOS 版一样，打包前先跑一遍纯逻辑断言
+          # （版本号一致、记忆提取、落盘读回）。
+          python pet.py --selftest
+
+      - name: 校验工作流文件
+        shell: pwsh
+        run: |
+          # 工作流出错的症状是「运行 0 个 job 就失败」，
+          # 原因只在 Actions 页面上写一句 Invalid workflow file。
+          # 这个脚本能在提交阶段就拦住顶层键非法、needs 引用缺失、
+          # 脚本语法错误等常见问题。
+          python tools/check_workflows.py
 
       - name: 打包团子 exe（onedir）
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name 团子桌宠 --icon app.ico pet.py
@@ -159,12 +211,42 @@ jobs:
           Remove-Item cert.pfx
 
       - name: 发布 GitHub Release
+        # 被别的仓库调用时不做这步 —— 产物交给调用方统一发布，
+        # 两平台的包才能落在同一个 Release 页面。
+        # workflow_dispatch（手动）也保持发布，那本来就是「手动发一版」的用法。
+        if: ${{ github.event_name != 'workflow_call' || inputs.publish_release }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = "v$env:APP_VERSION"
           Rename-Item "团子桌宠_安装包.zip" "TuanziPet-$env:APP_VERSION-green.zip"
+          # 发布说明不再写死。
+          # 以前这里硬编码了一份 v1.9.x 的更新列表，到 v1.10.0 就对不上了，
+          # 每个版本都得手改一遍 —— 迟早会忘。
+          # 现在把本次新增的条目写在这里，更新列表的主体从上一个
+          # 版本的 notes 里继承。
+          # 用单引号 here-string（@'...'@）而不是双引号（@"..."@）：
+          # 双引号版会展开 $env:APP_VERSION，而单引号版原样保留 ——
+          # 正好我们要让 gh 在拼命令时再展开。
+          # 注意：结束标记 '@ 必须顶格（不能有缩进），
+          # PowerShell 会把它当普通字符串报错。
+          $notes = @'
+          ## 更新内容
+
+          - 回声：团子真的记得你说过的话了
+            - 跟团子提过的项目、人名，它会记住
+            - 隔几天再问「那个小工具做完了吗」，它接得上话
+            - 右键「团子的记忆」可以看它记住了什么，也能一键清空
+          - 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）
+
+          ## 安装
+
+          1. 下载 TuanziPet-{VER}-x64.msix 与 TuanziPet-Cert.cer，放同一目录
+          2. 右键「安装证书.bat」（仓库根目录）以管理员运行，把证书装进「受信任人」
+          3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）
+          '@
+          $notes = $notes.Replace("{VER}", $env:APP_VERSION)
           gh release create $v `
             "TuanziPet-$env:APP_VERSION-x64.msix" `
             "TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
@@ -172,7 +254,7 @@ jobs:
             "TuanziPet-Cert.cer" `
             --latest `
             --title "团子桌宠 v$env:APP_VERSION · Windows" `
-            --notes "## 更新内容`n`n- 😺 表情包导出：右键一键把当前状态存成带白边和台词的 PNG，直接发群里`n- 💬 主动开口：不用点它也会说话——早安问候、久坐催动、周五夜里的关心`n- 🎨 自制皮肤：把任意图片拖到团子身上就变成新皮肤，跨重启保留`n- 📊 月度陪伴报告：一个月的陪伴数据画成一张可分享的卡片`n- 🏁 房间小游戏：暗号房间内实时联机，玩赛跑或接鱼干，30 秒一局`n- 🐾 皮肤扩展至 118 款（与 macOS 版对齐）：新增藏鸦蓝、桃夭粉、素瓷青、沉香棕、紫棠、金柚、赤缇等 10 款`n- 🤖 新增本地模式：接本机 Ollama，免 API Key、不联网，聊天气泡淡青色`n- 🔧 由 GitHub Actions 云端构建并签名（自签名证书，需先安装信任证书）`n`n## 安装`n`n1. 下载 \`TuanziPet-$env:APP_VERSION-x64.msix\` 与 \`TuanziPet-Cert.cer\`，放同一目录`n2. 右键 \`安装证书.bat\`（仓库根目录）以管理员运行，把证书装进「受信任人」`n3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）" 2>&1
+            --notes $notes 2>&1
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Release 已存在，改为上传资产"
             gh release upload $v `

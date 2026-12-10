@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.10.0"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "1.12.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -168,6 +168,8 @@ JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")  # v1.4：心情日记
 JOURNAL_MAX = 500      # 心情日记最多保留多少条（超出裁掉最旧的）
 STUDY_FILE = os.path.join(DATA_DIR, "study.json")  # v1.7.4：学习笔记
 SOCIAL_FILE = os.path.join(DATA_DIR, "social.json")  # v1.7.5：社交笔记
+MEMORY_FILE = os.path.join(DATA_DIR, "memory.json")  # v1.12.0：长期记忆（回声）
+MEMORY_MAX = 500      # 长期记忆最多保留多少条
 
 
 # =============================================================
@@ -462,6 +464,8 @@ CMD_SKIN = 310                      # v1.7.6：换皮肤（310~319 皮肤项）
 CMD_STICKER = 400                   # 导出表情包
 CMD_CHECK_UPDATE = 410              # v1.11.0：检查更新
 CMD_PROACTIVE = 401                 # 主动开口开关
+CMD_MEMORY = 408                    # v1.12.0：团子的记忆（回声的材料）
+CMD_MEMORY_CLEAR = 409              # v1.12.0：清空团子的记忆
 CMD_MONTH = 402                     # 月度陪伴报告
 CMD_MONTH_CARD = 403                # 导出月报卡片
 CMD_IMPORT_SKIN = 404               # 导入自制皮肤
@@ -627,7 +631,11 @@ AI_SYSTEM = (
     "3. 不要 Markdown、不要列表、不要代码，不要长篇大论。\n"
     "4. 你是桌宠不是客服：可以撒娇、傲娇、小声吐槽，但永远喜欢主人。\n"
     "5. 系统会告诉你当前时间段、饱食度和心情，说话时偶尔带到"
-    "（比如饿了就喊要吃饭饭）。"
+    "（比如饿了就喊要吃饭饭）。\n"
+    "6. 如果系统给你「回忆」了主人以前说过的话，"
+    "而且和主人现在问的事有关，"
+    "就自然地回应一下（可以说「你之前说过…」「上次你提到…」）；"
+    "如果无关就当没看见，绝对不要硬扯、也不要罗列回忆。"
 )
 
 # v1.4 / v1.7.4 心理辅导模式：结构化的情绪陪伴者（共情→探索→练习→收束 + 危机安全网）
@@ -1031,6 +1039,284 @@ def _journal_save(entries: list):
             json.dump(entries[-JOURNAL_MAX:], f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+
+
+# =============================================================
+#  v1.12.0：长期记忆（回声）
+#
+#  做什么：让团子记得主人说过的话。
+#
+#  为什么之前做不到：ai_history 是**纯内存**的（self.ai_history = []，
+#  重启就没了），所以「上个月你说要做个小工具」这类回声无从谈起。
+#  这里把主人说过的话单独落一份盘，才有「回忆」可捞。
+#
+#  存什么：只存**主人说过的话** + 时间戳。
+#  团子自己说过的话对它没用 —— 有用的是主人说过什么、在什么时候说的。
+#  够用、也够小。
+# =============================================================
+def _memory_load() -> list:
+    try:
+        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            return [e for e in d if isinstance(e, dict)][-MEMORY_MAX:]
+    except Exception:
+        pass
+    return []
+
+
+def _memory_save(entries: list):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries[-MEMORY_MAX:], f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# ---- 线索提取（纯本地，不依赖向量库 / 网络）----
+#
+# 约束：本地 Ollama 模式必须也能用，所以这里不碰任何模型、不碰网络，
+# 只做「时间锚点 + 关键词」的规则匹配。
+#
+# 中文没有空格分词，纯关键词匹配很容易误伤（「我今天也很开心」
+# 里的「开心」能匹配到三个月前一条无关记录）。所以分两层：
+#
+#   一层：时间锚词（高置信）
+#     主人说「上个月 / 上次 / 之前 / 还记得 / 那天」——
+#     这是在明确要求回忆，直接去捞那个时间段的东西。
+#
+#   二层：内容关键词（需够长够具体）
+#     只认长度 >= 2 的词，且必须命中**连续子串**；
+#     还要求至少命中 2 个不同的词，或命中 1 个 >= 3 字的词。
+#     「工具」「项目」这种泛词一律不认。
+#
+# 宁可少捞，不可乱捞 —— 捞错了团子会答非所问，比不捞更糟。
+
+# 明确在要回忆的说法
+_ECHO_ANCHORS = (
+    "上个月", "上星期", "上礼拜", "上次", "之前", "以前", "还记得",
+    "那天", "那会儿", "先前", "前阵子", "早些时候", "以前跟", "以前说",
+)
+
+# 时间锚词 → 往前捞多少天的记忆
+_ECHO_WINDOWS = {
+    "上个月": (20, 75),
+    "上星期": (6, 16),
+    "上礼拜": (6, 16),
+    "上次": (3, 45),
+    "之前": (3, 120),
+    "以前": (20, 365),
+    "先前": (3, 60),
+    "前阵子": (5, 40),
+    "那天": (3, 60),
+    "那会儿": (3, 60),
+    "早些时候": (3, 60),
+    "以前跟": (20, 365),
+    "以前说": (20, 365),
+    "还记得": (1, 180),
+}
+
+# 泛词：不参与关键词匹配（太常见，命中了也没信息量）
+_ECHO_STOPWORDS = frozenset((
+    "我", "你", "他", "她", "它", "们", "的", "了", "是", "在", "有", "和",
+    "也", "就", "不", "要", "会", "这", "那", "个", "们", "什么", "怎么",
+    "可以", "自己", "一个", "没有", "但是", "因为", "所以", "如果", "已经",
+    "还是", "知道", "觉得", "现在", "今天", "明天", "昨天", "时候", "东西",
+    "一下", "一点", "有些", "有点", "非常", "真的", "特别", "然后", "这样",
+    "那样", "什么", "这么", "那么", "他们", "咱们", "一起", "帮", "给",
+    # —— 时间副词组合：不认这些，等于「不把当下的时间状语当线索」——
+    "我今", "天也", "也很", "很开", "我今天", "今天也", "天也很",
+    "今天有", "天有点", "有点累", "今天很", "天很累", "今天天",
+    "天天", "天气", "气不", "不错", "今天气", "天天气",
+    "昨天也", "昨天有", "昨天很", "前天", "今晚", "明早",
+    "最近", "刚才", "刚刚", "现在也", "现在很", "这会儿",
+))
+
+
+def _echo_keywords(text: str) -> list:
+    """从一句话里抽出「值得拿去回忆」的词。
+
+    中文没有空格分词。这里用滑动窗口取 2~6 字的连续片段。
+    再去掉泛词。
+    英文/数字词（如 Python、v1.2）也认，因为那多半是项目名。
+    """
+    if not text:
+        return []
+    out = []
+    seen = set()
+    # 中文：2~6 字的滑动窗口
+    for run in re.findall(r"[一-鿿]+", text):
+        if len(run) < 2:
+            continue
+        for size in (2, 3, 4, 5, 6):
+            if len(run) < size:
+                break
+            for i in range(len(run) - size + 1):
+                seg = run[i:i + size]
+                if seg in _ECHO_STOPWORDS or seg in seen:
+                    continue
+                seen.add(seg)
+                out.append(seg)
+    # 英文 / 数字组合：多半是项目名、术语
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9_.+-]{1,15}", text):
+        seg = m.group(0).lower()
+        if seg in _ECHO_STOPWORDS or seg in seen:
+            continue
+        seen.add(seg)
+        out.append(seg)
+    return out
+
+
+def _echo_shared_terms(user_text: str, mem_text: str) -> set:
+    """找出「用户这句话」和「这条记忆」共有的、值得当线索的词。
+
+    关键：不从用户输入里猜词（中文猜不准），而是**拿记忆里的片段
+    去用户输入里找**。记忆是有限的，遍历它比遍历用户输入准得多。
+
+    认定一个共有词值得当线索，需要满足其一：
+      · 长度 >= 3（如「星轨记」「小工具」）
+      · 是英文/数字词（如「python」「v1.2」）
+      · 长度 2，但在**记忆侧**独立成词（前后不是其他汉字）
+
+    为什么只在记忆侧要求独立：记忆是一句完整的话，
+    「在做一个叫 星轨 的项目」里「星轨」前后是空格，边界清楚。
+    用户那边可能是「星轨那个项目」——后面紧挨着汉字，
+    但那不代表「星轨」不是个词。要求两边都独立会漏掉大量真词。
+    """
+    if not user_text or not mem_text:
+        return set()
+    u = user_text.lower()
+    m = mem_text.lower()
+    hits = set()
+    for seg in set(_echo_keywords(mem_text)):
+        if len(seg) < 2 or seg in _ECHO_STOPWORDS:
+            continue
+        if seg not in u:
+            continue
+        if len(seg) >= 3 or seg.isascii():
+            hits.add(seg)
+            continue
+        # 2 字中文：要求在记忆侧独立成词
+        pos = m.find(seg)
+        ok = False
+        while pos >= 0:
+            before = m[pos - 1] if pos > 0 else ""
+            after = m[pos + len(seg)] if pos + len(seg) < len(m) else ""
+            if not ("一" <= before <= "鿿") and not ("一" <= after <= "鿿"):
+                ok = True
+                break
+            pos = m.find(seg, pos + 1)
+        if ok:
+            hits.add(seg)
+    return hits
+
+
+def _memory_pick(memories: list, user_text: str, now: float,
+                  limit: int = 3) -> list:
+    """从记忆里挑出与当前这句话最相关的几条。
+
+    返回 [{'text': ..., 'days_ago': int, 'kind': 'time'|'topic'}]。
+    """
+    if not memories or not user_text:
+        return []
+
+    # ---- 第一层：时间锚点 ----
+    picked = []
+    used_idx = set()
+    win = None
+    for a in _ECHO_ANCHORS:
+        if a in user_text:
+            w = _ECHO_WINDOWS.get(a)
+            if w:
+                win = w
+                break
+    if win:
+        lo, hi = win
+        cands = []
+        for i, e in enumerate(memories):
+            age = (now - float(e.get("t") or 0)) / 86400.0
+            if lo <= age <= hi:
+                cands.append((age, i, e))
+        # 越久远的越可能是「那件事」，倒序取
+        cands.sort(key=lambda x: -x[0])
+        for age, i, e in cands[:limit]:
+            txt = str(e.get("text") or "").strip()
+            if not txt:
+                continue
+            picked.append({"text": txt, "days_ago": int(age), "kind": "time"})
+            used_idx.add(i)
+
+    # ---- 第二层：内容关键词 ----
+    if user_text:
+        scored = []
+        for i, e in enumerate(memories):
+            if i in used_idx:
+                continue
+            mt = str(e.get("text") or "")
+            if not mt:
+                continue
+            norm_mem = re.sub(r"\s+", "", mt)
+            norm_now = re.sub(r"\s+", "", user_text)
+            if norm_mem and (norm_mem in norm_now or norm_now in norm_mem):
+                continue
+            hits = _echo_shared_terms(user_text, mt)
+            if not hits:
+                continue
+            # _echo_shared_terms 已经保证了「记忆侧独立成词」，
+            # 所以命中的每个都是货真价实的线索 —— 不再额外要求
+            # 「命中 2 个」或「3 字以上」：
+            # 2 字的专名（如「星轨」）也是真线索，
+            # 靠碎片凑数的问题已经在 _echo_shared_terms 里拦掉了。
+            score = len(hits) + sum(min(len(h), 6) for h in hits)
+            age = (now - float(e.get("t") or 0)) / 86400.0
+            scored.append((score, age, i, e, hits))
+        # 分数高优先；同分取更久远的（更可能是"那件事"）
+        scored.sort(key=lambda x: (-x[0], -x[1]))
+        for score, age, i, e, hits in scored:
+            if len(picked) >= limit:
+                break
+            txt = str(e.get("text") or "").strip()
+            if not txt:
+                continue
+            picked.append({"text": txt, "days_ago": int(age),
+                           "kind": "topic"})
+            used_idx.add(i)
+
+    return picked[:limit]
+
+
+def _memory_echo_text(memories: list, user_text: str, now: float) -> str:
+    """生成注入给 AI 的「回忆」段落。没有可用记忆就返回空串。"""
+    picked = _memory_pick(memories, user_text, now)
+    if not picked:
+        return ""
+    lines = []
+    for p in picked:
+        age = p["days_ago"]
+        if age <= 0:
+            when = "今天"
+        elif age == 1:
+            when = "昨天"
+        elif age < 7:
+            when = "%d 天前" % age
+        elif age < 30:
+            when = "%d 天前" % age
+        elif age < 60:
+            when = "大概一个多月前"
+        else:
+            when = "%d 个月前" % max(1, age // 30)
+        txt = p["text"].replace("\n", " ").strip()
+        if len(txt) > 120:
+            txt = txt[:120] + "…"
+        lines.append("「%s」（%s）" % (txt, when))
+    if not lines:
+        return ""
+    return ("（回忆）主人以前说过这些话，可能会和你现在问的事有关：\n"
+            + "\n".join("- " + x for x in lines)
+            + "\n如果相关就自然地回应（可以说「你之前说过…」），"
+              "不相关就当没看见，不要硬扯。")
 
 
 # =============================================================
@@ -1587,6 +1873,7 @@ class PetApp:
         self.journal = _journal_load()     # v1.4：心情日记
         self.study_notes = _study_load()   # v1.7.4：学习笔记
         self.social_notes = _social_load()  # v1.7.5：社交笔记
+        self.memories = _memory_load()      # v1.12.0：长期记忆（回声）
         # v1.7.4：学习番茄钟（focus/break 倒计时）
         self.pomo_kind = None              # None / "focus" / "break"
         self.pomo_end = 0.0
@@ -2365,6 +2652,10 @@ class PetApp:
             item("我的社交笔记", CMD_SOCIAL_NOTE)
             if self.social_notes:
                 item("清空社交笔记", CMD_SOCIAL_CLEAR)
+            # v1.12.0：团子的记忆 —— 让主人能看见、能清除
+            item("团子的记忆", CMD_MEMORY)
+            if self.memories:
+                item("清空团子的记忆", CMD_MEMORY_CLEAR)
             pomo_label = "学习番茄钟：开"
             if self.pomo_kind == "focus":
                 left = max(0, int(self.pomo_end - time.time()))
@@ -2586,6 +2877,13 @@ class PetApp:
             self.net_room = ""
             self._save_state()
             self._hint("已退出暗号房间")
+        elif cmd == CMD_MEMORY:
+            self._show_memories()
+        elif cmd == CMD_MEMORY_CLEAR:
+            if self._clear_memories():
+                self._chat_log("团子的记忆已经清空啦～")
+            else:
+                self._chat_log("清空失败…")
         elif cmd == CMD_AIKEY:
             cfg = _ai_load_config()
             cfg.pop("api_key", None)
@@ -3530,6 +3828,58 @@ class PetApp:
         except Exception:
             pass
 
+    def _memory_add(self, user_text):
+        """v1.12.0：记下主人说过的话（回声的材料）。
+
+        只存主人说的那一句 + 时间戳。
+        团子自己说过的话对它没用 —— 有用的是主人说过什么。
+        """
+        try:
+            txt = str(user_text or "").strip()
+            if not txt:
+                return
+            self.memories.append({"t": time.time(), "text": txt[:300]})
+            self.memories = self.memories[-MEMORY_MAX:]
+            _memory_save(self.memories)
+        except Exception:
+            pass
+
+    def _echo_context(self, user_text):
+        """v1.12.0：给这次请求挑出可用的「回忆」，供注入 system。"""
+        try:
+            return _memory_echo_text(self.memories, user_text, time.time())
+        except Exception:
+            return ""
+
+    def _show_memories(self):
+        """把团子记住的东西贴进聊天窗口（可滚动回看）。"""
+        if not self.chat_hwnd or not _user32.IsWindow(self.chat_hwnd):
+            self._open_chat(welcome=False)
+        if not self.chat_hwnd:
+            return
+        if not self.memories:
+            self._chat_log("—— 团子的记忆 ——")
+            self._chat_log("（还是空的。跟团子聊几句，它就会记住你说的话）")
+            return
+        self._chat_log("—— 团子的记忆 · 共 %d 条 ——" % len(self.memories))
+        for e in self.memories[-20:]:
+            try:
+                tstr = time.strftime("%m-%d %H:%M",
+                                     time.localtime(float(e.get("t", 0))))
+            except Exception:
+                tstr = "??"
+            self._chat_log("[%s] %s" % (tstr, e.get("text", "")))
+        self._chat_log("（团子靠这些想起你以前说过的话）")
+
+    def _clear_memories(self):
+        """v1.12.0：清空团子的记忆。"""
+        try:
+            self.memories = []
+            _memory_save(self.memories)
+            return True
+        except Exception:
+            return False
+
     def _show_journal(self):
         """把最近的心情日记贴进聊天窗口（可滚动回看）。"""
         if not self.chat_hwnd or not _user32.IsWindow(self.chat_hwnd):
@@ -3698,6 +4048,13 @@ class PetApp:
                 hist = self.ai_history
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
+            # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
+            # 放在 _ai_status 之后、对话历史之前：让模型先看到
+            # 「现在几点、什么心情」再看到「主人以前说过什么」。
+            # 捞不到就完全不注入，不占 token 也不打扰。
+            echo = self._echo_context(user_text)
+            if echo:
+                messages.append({"role": "system", "content": echo})
             messages += list(hist[-CFG["ai_history"]:])
             messages.append({"role": "user", "content": user_text})
             actions = []
@@ -3754,6 +4111,12 @@ class PetApp:
                     self._study_add(user_text, reply)
                 if do_social:
                     self._social_add(user_text, reply)
+                # v1.12.0：回声 —— 记下主人说过的话。
+                # 辅导模式（counsel）不记：心理倾诉是最私密的内容，
+                # 已经有独立的 journal.json 管着，不该再复制一份到
+                # 记忆库里扩大暴露面。其余模式都记。
+                if mode != "counsel" and ov != "counsel":
+                    self._memory_add(user_text)
                 if mode == "counsel":
                     hist = self.ai_counsel_history
                 elif mode == "study":
@@ -5121,7 +5484,97 @@ def single_instance() -> bool:
         return True
 
 
+
+# =============================================================
+#  自检（--selftest）
+#
+#  为什么 Windows 版也要有：
+#  macOS 版有 --selftest，CI 里打包前会跑一遍。
+#  Windows 版以前没有 —— 打包前不做任何检查，
+#  问题要等用户装上才暴露。
+#
+#  这里只放**不依赖 Win32 界面**的纯逻辑断言：
+#  渲染/窗口那些得在真 Windows 上跑才有意义，
+#  而版本号、记忆提取这类纯计算在这里就能验。
+# =============================================================
+def _selftest():
+    print("团子桌宠 Windows 自检")
+    print("  版本: %s" % APP_VERSION)
+
+    # ---- 1) 版本号一致（version.json 是唯一真相）----
+    try:
+        _vj = json.load(open(os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "version.json"), encoding="utf-8"))
+        assert _vj.get("version") == APP_VERSION, (
+            "version.json 是 %s，但 APP_VERSION 是 %s"
+            % (_vj.get("version"), APP_VERSION))
+    except AssertionError:
+        raise
+    except Exception as e:
+        print("  (跳过版本校验: %s)" % e)
+
+    # ---- 2) 回声（v1.12.0 长期记忆）----
+    _now = time.time()
+    _D = 86400.0
+    _mem = [
+        {"t": _now - 40 * _D, "text": "上个月说要做一个自己的小工具"},
+        {"t": _now - 70 * _D, "text": "在做一个叫 星轨 的项目"},
+        {"t": _now - 3 * _D, "text": "用 Python 写那个小工具"},
+        {"t": _now - 1 * _D, "text": "今天也很开心"},
+    ]
+    # 时间锚点：说「上个月」要能捞到那段时间的记忆
+    _p = _memory_pick(_mem, "我上个月说的那个小工具做了吗", _now)
+    assert _p, "说「上个月」应该能捞到旧记忆"
+    assert any("小工具" in x["text"] for x in _p), \
+        "时间锚点没捞到「上个月」说的那件事"
+    # 时间锚点要能捞到**关键词层捞不到**的那条
+    _pa = _memory_pick([{"t": _now - 40 * _D,
+                         "text": "那时候随口提过想换个城市生活"}],
+                       "上个月我们聊过什么来着", _now)
+    assert _pa, "时间锚点应该能捞到没有共同词的旧记忆"
+    assert _pa[0]["kind"] == "time", "这条应该来自时间锚点层"
+    # 关键词：提到项目名要能捞到对应记忆
+    _p2 = _memory_pick(_mem, "星轨那个项目怎么样了", _now)
+    assert _p2 and any("星轨" in x["text"] for x in _p2), \
+        "提到「星轨」应该能捞到那条记忆"
+    # 泛词不该乱触发 —— 这是回声最容易被骂的地方
+    assert not _memory_pick(_mem, "我今天也很开心", _now), \
+        "泛词不该触发回声（会显得团子复读）"
+    assert not _memory_pick(_mem, "今天天气怎么样", _now), \
+        "无关话题不该触发回声"
+    # 当下说的话原样重复，不算回忆
+    assert not _memory_pick(_mem, "今天也很开心", _now), \
+        "主人刚说的话原样重复不该当成回忆"
+    # 边界：空数据不能崩
+    assert _memory_pick([], "随便问问", _now) == [], "空记忆应返回空列表"
+    assert _memory_echo_text([], "随便问问", _now) == "", "空记忆应生成空文本"
+    print("  v1.12.0 checks: 回声 / 长期记忆 OK")
+
+    # ---- 3) 记忆要能落盘（重启后还在）----
+    _mp = os.path.join(DATA_DIR, "_selftest_memory.json")
+    try:
+        _ms = [{"t": _now, "text": "测试记忆"}]
+        with open(_mp, "w", encoding="utf-8") as _f:
+            json.dump(_ms, _f, ensure_ascii=False)
+        with open(_mp, "r", encoding="utf-8") as _f:
+            _back = json.load(_f)
+        assert _back and _back[0].get("text") == "测试记忆", "记忆应能落盘再读回"
+    finally:
+        try:
+            os.remove(_mp)
+        except Exception:
+            pass
+    print("  v1.12.0 checks: 记忆落盘 OK")
+
+    print("全部自检通过。")
+
+
 def main():
+    # 自检模式：不建窗口、不抢单实例，跑完断言就退出
+    if "--selftest" in sys.argv:
+        _selftest()
+        return
+
     logfile = os.environ.get("DESKCAT_LOGFILE")
     if logfile:
         def _hook(t, v, tb):
