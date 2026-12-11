@@ -33,6 +33,11 @@ IDLE_MIN = 8.0
 IDLE_MAX = 20.0
 CHAT_MIN = 45.0
 CHAT_MAX = 90.0
+# v1.12.0：伙伴之间自己搭话的频率（秒）。
+# 太密会吵，太疏就没存在感 —— 和 CHAT_MIN/MAX 是同一档节奏，
+# 但那是伙伴对主人说话，这是伙伴对伙伴说话。
+PARTNER_CHITCHAT_MIN = 60.0
+PARTNER_CHITCHAT_MAX = 180.0
 BUBBLE_SECONDS = 4.0
 TUTORIAL_SECONDS = 7.0
 DRAG_THRESHOLD = 4.0

@@ -20,7 +20,7 @@ import tkinter as tk
 from PIL import Image, ImageTk
 from tkinter import messagebox
 
-from . import config, geometry, sprites, state as state_module, win32
+from . import bond, config, geometry, sprites, state as state_module, win32
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +182,10 @@ class PetApp:
 
         self.next_idle_at = self._last_tick + random.uniform(config.IDLE_MIN, config.IDLE_MAX)
         self.next_chat_at = self._last_tick + random.uniform(config.CHAT_MIN, config.CHAT_MAX)
+        # v1.12.0：伙伴之间的关系（跨进程共享，靠 bond.json）
+        self._next_heartbeat = 0.0
+        self._next_chitchat = self._last_tick + random.uniform(
+            config.PARTNER_CHITCHAT_MIN, config.PARTNER_CHITCHAT_MAX)
         self.next_need_at = self._last_tick + 30.0
         self.last_interaction = time.monotonic()
         self._menu_open = False
@@ -660,6 +664,7 @@ class PetApp:
             self._update_bursts(dt)
             self._update_particles(dt)
             self._update_bubble(now)
+            self._bond_tick(now)
             self._render()
             self._update_click_through()
             self._maybe_save(now)
@@ -998,6 +1003,8 @@ class PetApp:
         self._spawn_hearts(8 if double else 5)
         self._say_choice("pet_double" if double else "pet", seconds=2.5)
         self.last_interaction = time.monotonic()
+        # v1.12.0：摸摸也算一次接触，关系值 +2
+        self._bond_add(2)
         self._save()
 
     # ------------------------------------------------------------------ 菜单动作
@@ -1012,6 +1019,8 @@ class PetApp:
         self._spawn_feed_particles(4)
         self._say_choice("feed", seconds=2.5)
         self.last_interaction = time.monotonic()
+        # v1.12.0：喂食最能拉近关系，+3
+        self._bond_add(3)
         self._save()
 
     def _menu_play(self) -> None:
@@ -1022,6 +1031,8 @@ class PetApp:
         self._spawn_play_particles()
         self._say_choice("play", seconds=2.5)
         self.last_interaction = time.monotonic()
+        # v1.12.0：一起玩也拉近关系，+2
+        self._bond_add(2)
         self._save()
 
     def _menu_fire(self) -> None:
@@ -1140,6 +1151,10 @@ class PetApp:
             self._save(force=True)
         except Exception:
             log.exception("退出保存失败")
+        # v1.12.0：退出时把自己从在场名单里摘掉，
+        # 免得别的伙伴还以为你在这儿（在场记录有 TTL 兜底，
+        # 但主动摘掉更准）。
+        self._bond_leave()
         try:
             self.root.destroy()
         except tk.TclError:
@@ -1420,6 +1435,69 @@ class PetApp:
             self._update_geometry()
         except Exception:
             log.exception("渲染失败")
+
+    # ------------------------------------------------------ v1.12.0 伙伴之间的关系
+    #
+    # Windows 版的每只伙伴是独立进程，跨进程没法直接调对方的方法，
+    # 所以关系状态放在共享文件里（bond.py），
+    # 每个伙伴定期写心跳、在场名单互相可见。
+
+    def _bond_add(self, delta: int) -> None:
+        """关系值增长（互动累积）。"""
+        try:
+            bond.add_bond(config.PARTNERS_DATA_ROOT, config.SKIN, int(delta))
+        except Exception:
+            log.debug("更新关系值失败", exc_info=True)
+
+    def _bond_tick(self, now: float) -> None:
+        """心跳 + 偶尔跟别的伙伴搭话。
+
+        分成两件事，是有意的：
+
+        - **心跳**每 5 秒一次 —— 在场名单要尽快反映「谁来了 / 谁走了」，
+          慢了就显得迟钝。
+        - **搭话**按 60~180 秒的随机节奏 —— 太密会吵。
+          这是「伙伴之间自己说话」，不是对主人说话，
+          所以只在**确实有别的伙伴在场**时才发生。
+        """
+        # ---- 心跳：登记在场，顺便清掉过期的 ----
+        if now >= self._next_heartbeat:
+            self._next_heartbeat = now + bond.HEARTBEAT_INTERVAL
+            try:
+                bond.heartbeat(
+                    config.PARTNERS_DATA_ROOT, config.SKIN,
+                    bond.skin_name(config.SKIN))
+            except Exception:
+                log.debug("写入心跳失败", exc_info=True)
+
+        # ---- 搭话 ----
+        if now < self._next_chitchat:
+            return
+        self._next_chitchat = now + random.uniform(
+            config.PARTNER_CHITCHAT_MIN, config.PARTNER_CHITCHAT_MAX)
+        try:
+            others = bond.peers(config.PARTNERS_DATA_ROOT, config.SKIN)
+        except Exception:
+            return
+        if not others:
+            return
+        other = random.choice(others)
+        my_name = bond.skin_name(config.SKIN)
+        other_name = bond.skin_name(other.get("skin", ""), other.get("name", ""))
+        # 七成说搭话的话，三成说关系的话（关系深了才说得出来）
+        if random.random() < 0.7:
+            line = bond.chitchat_line(my_name, other_name)
+        else:
+            line = bond.bond_line(bond.get_bond(config.PARTNERS_DATA_ROOT, config.SKIN))
+        if line:
+            self._say(line, seconds=3.5)
+
+    def _bond_leave(self) -> None:
+        """退出时把自己从在场名单里摘掉。"""
+        try:
+            bond.leave(config.PARTNERS_DATA_ROOT, config.SKIN)
+        except Exception:
+            log.debug("清理在场记录失败", exc_info=True)
 
     # ------------------------------------------------------------------ 气泡与粒子
     def _say(self, text: str, seconds: float = config.BUBBLE_SECONDS, kind: str = "speech") -> None:

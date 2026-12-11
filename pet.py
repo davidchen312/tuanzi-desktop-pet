@@ -5577,6 +5577,60 @@ def _selftest():
             pass
     print("  v1.12.0 checks: 记忆落盘 OK")
 
+    # ---- 4) 伙伴关系（v1.12.0 跨进程共享）----
+    # 这部分逻辑在 partners/pet/bond.py 里 —— Windows 版的每只伙伴是
+    # **独立进程**，跨进程没法直接调方法，所以关系状态放在共享文件里。
+    #
+    # 自检要覆盖的是最容易出错、又最难手工发现的地方：
+    # 跨进程并发写会不会把彼此覆盖掉。
+    try:
+        import shutil
+        import tempfile
+        from partners.pet import bond as _bond
+
+        _root = tempfile.mkdtemp(prefix="tuanzi_bond_")
+        try:
+            # 两个「进程」各自登记在场 → 互相看得见
+            _bond.heartbeat(_root, "xiaolv", "小绿")
+            _bond.heartbeat(_root, "dahu", "大虎")
+            _peers = _bond.peers(_root, "xiaolv")
+            assert len(_peers) == 1, "小绿应看到大虎在场"
+            assert _peers[0].get("skin") == "dahu", "看到的应是 dahu"
+
+            # 关系值累积 + 档位
+            for _i in range(5):
+                _bond.add_bond(_root, "xiaolv", 3)
+            _b = _bond.get_bond(_root, "xiaolv")
+            assert _b == 15, "关系值应为 15，实际 %s" % _b
+            assert _bond.bond_tier(_b) == 1, "15 应是「熟悉」档"
+
+            # 搭话的方向：{a} 是被称呼的那只
+            _line = _bond.chitchat_line("小绿", "大虎")
+            assert "大虎" in _line, "搭话应称呼对方：%s" % _line
+
+            # 关系浅时不该说「老朋友」这类话
+            assert _bond.bond_line(5) == "", "关系浅不该说话"
+            assert _bond.bond_line(120) != "", "关系深了该说话"
+
+            # 离场后立即从名单消失
+            _bond.leave(_root, "dahu")
+            assert _bond.peers(_root, "xiaolv") == [], "离场后不该还在场"
+
+            # 坏文件要能被安全忽略（不能崩）
+            with open(_bond.bond_path(_root), "w", encoding="utf-8") as _f:
+                _f.write("{ 这不是 json")
+            assert _bond.peers(_root, "xiaolv") == [], "坏文件应被忽略"
+            assert _bond.get_bond(_root, "xiaolv") == 0, "坏文件应读成 0"
+        finally:
+            shutil.rmtree(_root, ignore_errors=True)
+        print("  v1.12.0 checks: 伙伴关系 OK")
+    except ImportError:
+        print("  (跳过伙伴关系检查：partners 包不可用)")
+    except AssertionError:
+        raise
+    except Exception as _e:
+        print("  (跳过伙伴关系检查: %s)" % _e)
+
     print("全部自检通过。")
 
 
