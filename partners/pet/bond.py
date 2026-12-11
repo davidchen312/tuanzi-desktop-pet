@@ -229,7 +229,11 @@ def heartbeat(root: Path, skin: str, name: str = "") -> None:
         state = _read_state(path)
         now = time.time()
         presence = state["presence"]
-        presence[str(skin)] = {"t": now, "name": str(name or skin)}
+        # joined_at 是「加入时间」，心跳只该刷新 t，不能覆盖它 ——
+        # 别的伙伴靠它判断「谁比谁先到」。
+        _prev = presence.get(str(skin)) or {}
+        presence[str(skin)] = {"t": now, "name": str(name or skin),
+                               "joined_at": float(_prev.get("joined_at") or now)}
         # 顺手清掉过期的在场记录（别的伙伴早就退出了）
         for key in list(presence.keys()):
             try:
@@ -239,6 +243,70 @@ def heartbeat(root: Path, skin: str, name: str = "") -> None:
             if now - last > PRESENCE_TTL:
                 presence.pop(key, None)
         _write_state(path, state)
+
+
+def join(root: Path, skin: str, name: str = "") -> list[dict[str, Any]]:
+    """登记「我在场」，并返回**我进来时已经在场**的伙伴。
+
+    与 heartbeat 的区别：heartbeat 只是刷新自己的心跳，
+    每次心跳都调；join 只在伙伴刚启动时调一次，
+    用来判断「是不是有人先到了」—— 先到的那个该跟我打招呼。
+
+    返回 [{"skin": "dahu", "name": "大虎"}, ...]
+    """
+    path = bond_path(root)
+    with _FileLock(path):
+        state = _read_state(path)
+        now = time.time()
+        presence = state["presence"]
+        # 先清掉过期的（别的伙伴早就退出了）
+        for key in list(presence.keys()):
+            try:
+                last = float((presence.get(key) or {}).get("t", 0))
+            except Exception:
+                last = 0.0
+            if now - last > PRESENCE_TTL:
+                presence.pop(key, None)
+        # 我进来之前就有的那些
+        already = [{"skin": k, "name": str((v or {}).get("name", k))}
+                   for k, v in presence.items() if k != str(skin)]
+        presence[str(skin)] = {"t": now, "name": str(name or skin),
+                               "joined_at": now}
+        _write_state(path, state)
+    return already
+
+
+def newcomers(root: Path, self_skin: str) -> list[dict[str, Any]]:
+    """比我晚到的在场伙伴（我该跟他们打个招呼）。
+
+    与 peers 的区别：peers 不分先后，newcomers 只给「后来者」。
+    先到的那个负责打招呼 —— 与 macOS 版的 greet_others 对齐。
+
+    返回 [{"skin": "dahu", "name": "大虎", "joined_at": 123.0}, ...]
+    """
+    path = bond_path(root)
+    try:
+        with _FileLock(path):
+            state = _read_state(path)
+    except Exception:
+        return []
+    presence = state["presence"]
+    mine = presence.get(str(self_skin)) or {}
+    my_join = float(mine.get("joined_at") or mine.get("t") or 0)
+    out = []
+    for key, val in presence.items():
+        if key == str(self_skin):
+            continue
+        val = val or {}
+        try:
+            their_join = float(val.get("joined_at") or val.get("t") or 0)
+        except Exception:
+            their_join = 0.0
+        if their_join > my_join:
+            out.append({"skin": key, "name": str(val.get("name", key)),
+                        "joined_at": their_join})
+    out.sort(key=lambda x: x["joined_at"])
+    return out
 
 
 def leave(root: Path, skin: str) -> None:
@@ -334,6 +402,23 @@ CHITCHAT_LINES = [
     "{a}，你比上次好像胖了一点点喵",
     "{a}，我们要不要一起去晒太阳",
     "喂喂，{a}，你在发什么呆呀",
+]
+
+# 新来的伙伴跟「已经在场的」打招呼
+# （与 macOS 版的 PARTNER_WELCOME_SELF / PARTNER_WELCOME_OTHERS 对齐）
+WELCOME_SELF_LINES = [
+    "你们好呀，我是{self}",
+    "喵！我叫{self}，请多关照～",
+    "我是{self}，新来的～",
+    "第一次和大家见面，有点紧张喵",
+]
+
+WELCOME_OTHERS_LINES = [
+    "哇，{other}也来啦～",
+    "{other}，我们一起玩吧！",
+    "喵～{other}你好呀",
+    "嘿嘿，又多了一个伙伴",
+    "{other}来啦？我等你好久了",
 ]
 
 

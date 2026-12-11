@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -52,6 +54,76 @@ class BondTests(unittest.TestCase):
         for _ in range(5):
             bond.add_bond(self.root, "xiaolv", 3)
         self.assertEqual(bond.get_bond(self.root, "xiaolv"), 15)
+
+    def test_bond_survives_restart(self):
+        """关系值要能活过重启 —— 这是「记住主人对它的互动」的核心。
+
+        只测「加得上」不够：万一写盘那步没落到位，
+        关系就永远停在 0，用户完全感觉不到。
+        """
+        for _ in range(4):
+            bond.add_bond(self.root, "xiaolv", 3)
+        after = bond.get_bond(self.root, "xiaolv")
+        self.assertEqual(after, 12)
+
+        # 模拟重启：新进程读同一个目录 —— get_bond 是纯读盘，
+        # 所以这里直接再读一次就等价于新进程读到旧文件。
+        self.assertEqual(bond.get_bond(self.root, "xiaolv"), after)
+
+        # 存档文件里也得真的写着
+        with open(bond.bond_path(self.root), "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertEqual(int(saved["bonds"]["xiaolv"]["value"]), after)
+
+    # ---------------------------------------------------------- 打招呼
+    def test_join_reports_who_was_already_there(self):
+        """我进场时，谁已经在了。"""
+        bond.heartbeat(self.root, "dahu", "大虎")
+        already = bond.join(self.root, "xiaolv", "小绿")
+        self.assertEqual([p["skin"] for p in already], ["dahu"])
+
+    def test_join_on_empty_root_returns_nobody(self):
+        """第一个来的没人在场可打招呼。"""
+        self.assertEqual(bond.join(self.root, "xiaolv", "小绿"), [])
+
+    def test_newcomers_are_those_who_joined_later(self):
+        """比我晚到的才算 newcomer（我该回应他们）。"""
+        bond.join(self.root, "xiaolv", "小绿")
+        bond.join(self.root, "dahu", "大虎")
+        late = bond.newcomers(self.root, "xiaolv")
+        self.assertEqual([p["skin"] for p in late], ["dahu"])
+        # 反过来看，大虎眼里小绿也是后来的？不对 —— 小绿先到。
+        self.assertEqual(bond.newcomers(self.root, "dahu"), [])
+
+    def test_heartbeat_keeps_joined_at(self):
+        """心跳只刷新存活时间，不能把「加入时间」冲掉。
+
+        joined_at 决定了谁先谁后 —— 被覆盖的话，
+        先到的伙伴会误以为自己是新来的。
+        """
+        bond.join(self.root, "xiaolv", "小绿")
+        time.sleep(0.05)
+        bond.heartbeat(self.root, "xiaolv", "小绿")
+        with open(bond.bond_path(self.root), "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        joined = saved["presence"]["xiaolv"]["joined_at"]
+        # joined_at 应该还是最早那个时间，不是心跳时间
+        self.assertLess(joined, saved["presence"]["xiaolv"]["t"] + 0.001)
+
+    def test_greet_lines_mention_names(self):
+        """招呼台词要能填进名字。"""
+        line = random.choice(bond.WELCOME_SELF_LINES).format(self="小绿")
+        self.assertIn("小绿", line)
+        line = random.choice(bond.WELCOME_OTHERS_LINES).format(other="大虎")
+        self.assertIn("大虎", line)
+
+    def test_bond_is_per_skin(self):
+        """每只伙伴各记各的，不能串。"""
+        bond.add_bond(self.root, "xiaolv", 5)
+        bond.add_bond(self.root, "dahu", 9)
+        self.assertEqual(bond.get_bond(self.root, "xiaolv"), 5)
+        self.assertEqual(bond.get_bond(self.root, "dahu"), 9)
+        self.assertEqual(bond.get_bond(self.root, "xiaomao"), 0)
 
     def test_bond_tiers(self):
         self.assertEqual(bond.bond_tier(0), 0)

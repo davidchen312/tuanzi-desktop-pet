@@ -186,6 +186,10 @@ class PetApp:
         self._next_heartbeat = 0.0
         self._next_chitchat = self._last_tick + random.uniform(
             config.PARTNER_CHITCHAT_MIN, config.PARTNER_CHITCHAT_MAX)
+        # 打招呼：启动时跟已经在场的伙伴问好，
+        # 之后每次心跳看看有没有新来的，有就回应一句。
+        self._greeted = set()          # 已经打过招呼的 skin
+        self._pending_greet = []       # 启动时在场、等着被问候的
         self.next_need_at = self._last_tick + 30.0
         self.last_interaction = time.monotonic()
         self._menu_open = False
@@ -642,6 +646,22 @@ class PetApp:
         self.next_chat_at = now + random.uniform(config.CHAT_MIN, config.CHAT_MAX)
         self.next_idle_at = now + self._idle_delay()
         self._last_tick = now
+
+        # v1.12.0：进场。看看别的伙伴是不是已经在了 ——
+        # 有的话先跟人家问个好（macOS 版是同一个意思）。
+        try:
+            self._pending_greet = bond.join(
+                config.PARTNERS_DATA_ROOT, config.SKIN,
+                bond.skin_name(config.SKIN))
+            # 已经打过招呼的记下来，免得重复问候同一个人
+            for other in self._pending_greet:
+                if other.get("skin"):
+                    self._greeted.add(other["skin"])
+            if self._pending_greet:
+                self._bond_greet()
+        except Exception:
+            log.debug("进场登记失败", exc_info=True)
+
         self._tick()
 
     def _tick(self) -> None:
@@ -1469,6 +1489,8 @@ class PetApp:
                     bond.skin_name(config.SKIN))
             except Exception:
                 log.debug("写入心跳失败", exc_info=True)
+            # 顺便看看有没有新来的伙伴 —— 有就回应一句
+            self._bond_greet()
 
         # ---- 搭话 ----
         if now < self._next_chitchat:
@@ -1491,6 +1513,42 @@ class PetApp:
             line = bond.bond_line(bond.get_bond(config.PARTNERS_DATA_ROOT, config.SKIN))
         if line:
             self._say(line, seconds=3.5)
+
+    def _bond_greet(self) -> None:
+        """跟别的伙伴打招呼（启动时 + 有新来的时候）。
+
+        分两个方向，跟 macOS 版一致：
+
+        - **我先到，对方后到** → 我说一句「哇，小虎也来啦～」
+        - **对方先到，我后到** → 我说一句「你们好呀，我是小绿」
+
+        为什么两边都要说：先到的那个可能正忙着（主人刚跟它互动），
+        所以新来的也主动打个招呼，保证「至少有一方开口」。
+        """
+        my_name = bond.skin_name(config.SKIN)
+        try:
+            # 我进场时已经在这儿的人 —— 我先问好
+            if self._pending_greet:
+                others = self._pending_greet[:2]
+                self._pending_greet = []
+                for other in others:
+                    other_name = bond.skin_name(other.get("skin", ""),
+                                                other.get("name", ""))
+                    self._say(random.choice(bond.WELCOME_SELF_LINES).format(
+                        self=my_name), seconds=3.0)
+
+            # 我在这儿之后才来的人 —— 我回应
+            for other in bond.newcomers(config.PARTNERS_DATA_ROOT,
+                                        config.SKIN):
+                key = other.get("skin", "")
+                if not key or key in self._greeted:
+                    continue
+                self._greeted.add(key)
+                other_name = bond.skin_name(key, other.get("name", ""))
+                self._say(random.choice(bond.WELCOME_OTHERS_LINES).format(
+                    other=other_name), seconds=3.0)
+        except Exception:
+            log.debug("打招呼失败", exc_info=True)
 
     def _bond_leave(self) -> None:
         """退出时把自己从在场名单里摘掉。"""
