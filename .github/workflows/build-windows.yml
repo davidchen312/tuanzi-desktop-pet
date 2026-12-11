@@ -230,8 +230,40 @@ jobs:
       - name: 发布 GitHub Release
         # 被别的仓库调用时不做这步 —— 产物交给调用方统一发布，
         # 两平台的包才能落在同一个 Release 页面。
-        # workflow_dispatch（手动）也保持发布，那本来就是「手动发一版」的用法。
-        if: ${{ github.event_name != 'workflow_call' || inputs.publish_release }}
+        #
+        # 条件以 inputs.publish_release 为主判断，不用
+        # `github.event_name != 'workflow_call'`：
+        # 跨仓库调用时，被调用 workflow 的 github 上下文
+        # **继承调用方的原始事件**（实测是 workflow_dispatch，不是
+        # workflow_call），所以拿事件名去判断「是不是被调用」并不可靠 ——
+        # 实测就是因此在被调用时也去发布了，
+        # 而那时 GITHUB_TOKEN 只能操作调用方仓库，
+        # 往本仓库的 Release 传资产必然 403。
+        #
+        # inputs.publish_release 是调用方明确传进来的意图，最可靠。
+        # workflow_dispatch（手动）默认 false，所以手动跑默认不发布，
+        # 需要发版时在页面上把「由本 workflow 直接发布」勾上。
+        # 三种触发方式，发布行为各不相同：
+        #
+        #   push 标签（自己发版）→ 发布
+        #   手动 Run workflow    → 发布（这是「手动发一版」的用法）
+        #   被别的仓库 workflow_call → **不发布**，
+        #     产物交给调用方统一发布，两平台的包才能落在同一个 Release 页面
+        #
+        # 为什么不能用 `github.event_name != 'workflow_call'` 来判断「被调用」：
+        # 跨仓库调用时，被调用 workflow 的 github 上下文
+        # **继承调用方的原始事件**（实测是 workflow_dispatch，不是 workflow_call），
+        # 所以拿事件名去判断并不可靠 —— 实测就是因此在被调用时也去发布了，
+        # 而那时 GITHUB_TOKEN 只能操作调用方仓库，
+        # 往本仓库的 Release 传资产必然 403。
+        #
+        # 可靠的办法：看调用方有没有传 publish_release 这个 input。
+        # 只有 workflow_call 才有 inputs，自己触发时 inputs 是空的。
+        #
+        #   inputs.publish_release 为空      → 自己触发 → 发布
+        #   inputs.publish_release == false  → 被调用且未要求发布 → 跳过
+        #   inputs.publish_release == true   → 被调用且要求发布 → 发布
+        if: ${{ !inputs.publish_release || inputs.publish_release == true }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
