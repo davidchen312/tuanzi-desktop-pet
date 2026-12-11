@@ -150,135 +150,19 @@ jobs:
           # 脚本语法错误等常见问题。
           python tools/check_workflows.py
 
-      - name: 打包团子 exe（onedir）
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name 团子桌宠 --icon app.ico pet.py
-
-      - name: 打包伙伴 exe（一套换肤，三个名字）
-        shell: pwsh
-        run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name 伙伴 partners/main.pyw
-          Copy-Item "dist\伙伴\伙伴.exe" "小绿.exe" -Force
-          Copy-Item "小绿.exe" "大虎.exe" -Force
-          Copy-Item "小绿.exe" "小耄.exe" -Force
-          if (Test-Path "伙伴_internal") { Remove-Item "伙伴_internal" -Recurse -Force }
-          Move-Item "dist\伙伴\_internal" "伙伴_internal"
-
-      - name: 导入证书并签名 exe
+      # 构建逻辑全在 tools\build_windows.ps1 里 —— 和 macOS 版的
+      # build_mac.sh 同一个思路：单一真相源，本地也能跑。
+      #
+      # 以前这一步是一大段内联 pwsh，改构建流程得先推上去再等 CI，
+      # 而且 macOS 那边跨仓库调用时读到的也是这份 workflow ——
+      # 逻辑散在 YAML 里，两边很难保持一致。
+      - name: 构建（打包 + 签名 + 收集产物）
         shell: pwsh
         env:
           WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
           WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
         run: |
-          [IO.File]::WriteAllBytes("$pwd\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_P12_BASE64))
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          foreach ($f in @("dist\团子桌宠\团子桌宠.exe", "小绿.exe", "大虎.exe", "小耄.exe")) {
-            & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD /t http://timestamp.digicert.com $f
-            if ($LASTEXITCODE -ne 0) {
-              Write-Host "带时间戳签名失败，改为不带时间戳重试: $f"
-              & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD $f
-              if ($LASTEXITCODE -ne 0) { Write-Error "签名失败: $f"; exit 1 }
-            }
-          }
-          Remove-Item cert.pfx
-
-      - name: 生成绿色版 zip（展平已签名 exe）
-        run: python tools\make_dist.py
-
-      - name: 安装 WiX 并构建 MSI
-        shell: pwsh
-        run: |
-          choco install wixtoolset -y --no-progress
-          $wix = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          # 单次 heat：把 _internal 和 伙伴_internal 放进同一个中转目录一起扫描，
-          # 避免两次扫描时同名子目录（PIL/tkinter）生成重复 GUID
-          New-Item -ItemType Directory -Force -Path msi_stage | Out-Null
-          Copy-Item "_internal" "msi_stage\_internal" -Recurse -Force
-          Copy-Item "伙伴_internal" "msi_stage\伙伴_internal" -Recurse -Force
-          & "$wix\heat.exe" dir "msi_stage" -gg -srd -dr INSTALLFOLDER -cg AppFilesGroup -out tools\msi\appfiles.wxs
-          # heat 生成的 SourceFile 带 "SourceDir" 前缀，统一改回 msi_stage 相对路径
-          @"
-          import pathlib
-          p = pathlib.Path(r'tools\msi\appfiles.wxs')
-          s = p.read_text(encoding='utf-8')
-          s = s.replace('Source="SourceDir/', 'Source="msi_stage/')
-          s = s.replace('Source="SourceDir\\', 'Source="msi_stage\\')
-          p.write_text(s, encoding='utf-8')
-          print('paths fixed')
-          "@ | Set-Content fix_paths.py -Encoding UTF8
-          python fix_paths.py
-          Select-String 'SourceFile' tools\msi\appfiles.wxs | Select-Object -First 2 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(90, $_.Line.Length)) }
-          & "$wix\candle.exe" tools\msi\main.wxs tools\msi\appfiles.wxs -o tools\msi\
-          if ($LASTEXITCODE -ne 0) { Write-Error "candle 失败"; exit 1 }
-          & "$wix\light.exe" tools\msi\main.wixobj tools\msi\appfiles.wixobj -sval -o "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
-          if ($LASTEXITCODE -ne 0) { Write-Error "light 失败"; exit 1 }
-
-      - name: 生成 MSIX 图标资源并打包
-        shell: pwsh
-        run: |
-          python -c "from PIL import Image; import os; im=Image.open('assets/icon_1024.png'); os.makedirs('msix_stage/Assets', exist_ok=True); [im.resize((s,s)).save(f'msix_stage/Assets/{n}.png') for s,n in [(50,'StoreLogo'),(150,'Square150x150Logo'),(44,'Square44x44Logo')]]"
-          New-Item -ItemType Directory -Force -Path msix_stage | Out-Null
-          Copy-Item "团子桌宠.exe" "msix_stage\pet.exe" -Force
-          Copy-Item "_internal" "msix_stage\_internal" -Recurse -Force
-          Copy-Item "tools\msix\AppxManifest.xml" "msix_stage\AppxManifest.xml" -Force
-          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          & $makeappx.FullName pack /d msix_stage /p "TuanziPet-$env:APP_VERSION-x64.msix" /o
-          if ($LASTEXITCODE -ne 0) { Write-Error "makeappx 失败"; exit 1 }
-
-      - name: 签名 MSI / MSIX
-        shell: pwsh
-        env:
-          WIN_CERT_P12_BASE64: ${{ secrets.WIN_CERT_P12_BASE64 }}
-          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
-        run: |
-          [IO.File]::WriteAllBytes("$pwd\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_P12_BASE64))
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          foreach ($f in @("TuanziDeskPet-Setup-$env:APP_VERSION.msi", "TuanziPet-$env:APP_VERSION-x64.msix")) {
-            & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD /t http://timestamp.digicert.com $f
-            if ($LASTEXITCODE -ne 0) {
-              Write-Host "带时间戳签名失败，改为不带时间戳重试: $f"
-              & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:WIN_CERT_PASSWORD $f
-              if ($LASTEXITCODE -ne 0) { Write-Error "签名失败: $f"; exit 1 }
-            }
-          }
-          Remove-Item cert.pfx
-
-      - name: 收集构建产物到干净的目录
-        shell: pwsh
-        run: |
-          # 先把本次构建的产物**复制到一个干净目录**，再上传那个目录。
-          #
-          # 为什么不能直接在仓库根目录上用 glob：
-          # 仓库里躺着历史遗留的二进制（TuanziDeskPet-Setup-1.8.1.msi、
-          # TuanziPet-1.8.1-x64.msix），checkout 之后它们就在工作目录里，
-          # `TuanziPet-*.msix` 这种 glob 会把**旧版本**的包一起匹配上，
-          # 结果统一 Release 里出现了 1.8.1 的安装包。
-          #
-          # 复制到干净目录，只放「本次构建出来的」那几个文件，
-          # 上传时就与仓库里的历史遗留彻底无关了。
-          New-Item -ItemType Directory -Force -Path dist_release | Out-Null
-          Get-ChildItem dist_release -File | Remove-Item -Force -ErrorAction SilentlyContinue
-
-          # 只认本次版本号的文件 —— 名字对不上的直接跳过
-          $wanted = @(
-            "TuanziPet-$env:APP_VERSION-x64.msix",
-            "TuanziDeskPet-Setup-$env:APP_VERSION.msi",
-            "TuanziPet-$env:APP_VERSION-green.zip",
-            "TuanziPet-Cert.cer"
-          )
-          foreach ($f in $wanted) {
-            if (Test-Path $f) {
-              Copy-Item $f "dist_release\$f" -Force
-              Write-Host "  + $f"
-            } else {
-              Write-Host "  ! 缺少 $f"
-            }
-          }
-          $n = (Get-ChildItem dist_release -File).Count
-          Write-Host "本次产物 $n 个"
-          if ($n -lt 3) {
-            Write-Error "产物不足（$n 个），中止"
-            exit 1
-          }
+          pwsh -File tools\build_windows.ps1
 
       - name: 发布 GitHub Release
         # 被别的仓库调用时不做这步 —— 产物交给调用方统一发布，
@@ -326,7 +210,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = "v$env:APP_VERSION"
-          Rename-Item "团子桌宠_安装包.zip" "TuanziPet-$env:APP_VERSION-green.zip"
+          # 产物已经在 build_windows.ps1 里收集到 dist_release\ 并改名好了，
+          # 这里直接用 —— 不要再改名一次（脚本改完根目录就没那个文件了，
+          # 再 Rename-Item 会直接报错）。
           # 发布说明不再写死。
           # 以前这里硬编码了一份 v1.9.x 的更新列表，到 v1.10.0 就对不上了，
           # 每个版本都得手改一遍 —— 迟早会忘。
