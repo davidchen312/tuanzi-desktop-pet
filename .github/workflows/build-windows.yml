@@ -242,6 +242,44 @@ jobs:
           }
           Remove-Item cert.pfx
 
+      - name: 收集构建产物到干净的目录
+        shell: pwsh
+        run: |
+          # 先把本次构建的产物**复制到一个干净目录**，再上传那个目录。
+          #
+          # 为什么不能直接在仓库根目录上用 glob：
+          # 仓库里躺着历史遗留的二进制（TuanziDeskPet-Setup-1.8.1.msi、
+          # TuanziPet-1.8.1-x64.msix），checkout 之后它们就在工作目录里，
+          # `TuanziPet-*.msix` 这种 glob 会把**旧版本**的包一起匹配上，
+          # 结果统一 Release 里出现了 1.8.1 的安装包。
+          #
+          # 复制到干净目录，只放「本次构建出来的」那几个文件，
+          # 上传时就与仓库里的历史遗留彻底无关了。
+          New-Item -ItemType Directory -Force -Path dist_release | Out-Null
+          Get-ChildItem dist_release -File | Remove-Item -Force -ErrorAction SilentlyContinue
+
+          # 只认本次版本号的文件 —— 名字对不上的直接跳过
+          $wanted = @(
+            "TuanziPet-$env:APP_VERSION-x64.msix",
+            "TuanziDeskPet-Setup-$env:APP_VERSION.msi",
+            "TuanziPet-$env:APP_VERSION-green.zip",
+            "TuanziPet-Cert.cer"
+          )
+          foreach ($f in $wanted) {
+            if (Test-Path $f) {
+              Copy-Item $f "dist_release\$f" -Force
+              Write-Host "  + $f"
+            } else {
+              Write-Host "  ! 缺少 $f"
+            }
+          }
+          $n = (Get-ChildItem dist_release -File).Count
+          Write-Host "本次产物 $n 个"
+          if ($n -lt 3) {
+            Write-Error "产物不足（$n 个），中止"
+            exit 1
+          }
+
       - name: 发布 GitHub Release
         # 被别的仓库调用时不做这步 —— 产物交给调用方统一发布，
         # 两平台的包才能落在同一个 Release 页面。
@@ -315,32 +353,30 @@ jobs:
           3. 双击 msix 安装；或改用 MSI / 绿色版（无需证书）
           '@
           $notes = $notes.Replace("{VER}", $env:APP_VERSION)
+          # 从干净目录传 —— 和上传 artifact 用的是同一份文件，
+          # 仓库根目录的历史遗留不会混进来。
           gh release create $v `
-            "TuanziPet-$env:APP_VERSION-x64.msix" `
-            "TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
-            "TuanziPet-$env:APP_VERSION-green.zip" `
-            "TuanziPet-Cert.cer" `
+            "dist_release\TuanziPet-$env:APP_VERSION-x64.msix" `
+            "dist_release\TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
+            "dist_release\TuanziPet-$env:APP_VERSION-green.zip" `
+            "dist_release\TuanziPet-Cert.cer" `
             --latest `
             --title "团子桌宠 v$env:APP_VERSION · Windows" `
             --notes $notes 2>&1
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Release 已存在，改为上传资产"
             gh release upload $v `
-              "TuanziPet-$env:APP_VERSION-x64.msix" `
-              "TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
-              "TuanziPet-$env:APP_VERSION-green.zip" `
-              "TuanziPet-Cert.cer" --clobber 2>&1
+              "dist_release\TuanziPet-$env:APP_VERSION-x64.msix" `
+              "dist_release\TuanziDeskPet-Setup-$env:APP_VERSION.msi" `
+              "dist_release\TuanziPet-$env:APP_VERSION-green.zip" `
+              "dist_release\TuanziPet-Cert.cer" --clobber 2>&1
           }
 
       - name: 上传构建产物（备份）
         uses: actions/upload-artifact@v4
         with:
           name: TuanziPet-Windows-v${{ env.APP_VERSION }}
+          # 只传干净目录里的东西 —— 仓库根目录的历史遗留不会跟进来
           path: |
-            TuanziPet-*.msix
-            TuanziDeskPet-Setup-*.msi
-            TuanziPet-*-green.zip
-            # 证书也要带上 —— 装 msix 的人得先装这个证书才能装上，
-            # 少传它的话，从统一 Release 下载的人会装不了。
-            TuanziPet-Cert.cer
+            dist_release/*
           if-no-files-found: error

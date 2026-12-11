@@ -26,7 +26,21 @@ _msi/
 
 # 历史/临时产物
 desktop-pet/
-团子桌宠_安装包Windows.zip
+# 用通配符而不是完整中文文件名 ——
+# macOS 的文件系统会把中文名拆成 NFD，gitignore 匹配的是 NFC，
+# 写死中文名有时候匹配不上（实测就是匹配不上）。
+团子桌宠_安装包*.zip
+*_安装包.zip
+# 发版产物一律不入库 —— 由 GitHub Actions 构建并签名，
+# 放在 Releases 页面里。
+# 入库有两个害处：
+#   1) 仓库臃肿（旧版本光安装包就 70MB+）
+#   2) **CI 的 glob 会把旧包一起传上去** ——
+#      实测统一 Release 里出现了 v1.8.1 的 msi/msix，
+#      就是因为 `TuanziPet-*.msix` 匹配到了仓库里躺着的旧文件。
+*.msi
+*.msix
+tuanzi_mac.zip
 _diag.bat
 *.log
 _dump.json

@@ -16,13 +16,14 @@ Windows 与 macOS 双平台，共用同一套 AI / 网络 / 礼物识别模块�
 
 ### 方式一：MSIX 安装包（推荐）
 
-仓库根目录提供已签名的 `TuanziPet-1.8.1-x64.msix`（自签名，有效期到 2036 年）：
+从 [Releases](https://github.com/davidchen312/tuanzi-desktop-pet/releases/latest) 下载
+`TuanziPet-<版本>-x64.msix` 和 `TuanziPet-Cert.cer`（自签名，有效期到 2036 年）：
 
-1. 下载 [TuanziPet-1.8.1-x64.msix](https://github.com/davidchen312/tuanzi-desktop-pet/raw/main/TuanziPet-1.8.1-x64.msix)
-   和 [TuanziPet-Cert.cer](https://github.com/davidchen312/tuanzi-desktop-pet/raw/main/TuanziPet-Cert.cer)
+1. 下载 `TuanziPet-<版本>-x64.msix` 和 `TuanziPet-Cert.cer`
+   （都在上面那个 Release 页面里）
 2. 把两者放到同一目录，右键 `安装证书.bat` → **以管理员身份运行**
    （或运行 `install_cert.ps1`，脚本会自动弹 UAC 提权，把证书装进「受信任人」）
-3. 双击 `TuanziPet-1.8.1-x64.msix`，点「安装」即可
+3. 双击 `TuanziPet-<版本>-x64.msix`，点「安装」即可
 
 > **为什么装证书？** MSIX 必须带签名。本包用的是自签名证书 `CN=TuanziPet`，
 > 先把它的**公钥证书**导入「受信任人」商店，系统才会信任这个包。
@@ -33,15 +34,15 @@ Windows 与 macOS 双平台，共用同一套 AI / 网络 / 礼物识别模块�
 
 ### 方式二：MSI 安装包
 
-`TuanziDeskPet-Setup-1.8.1.msi`：每用户安装，**无需管理员权限**。
+`TuanziDeskPet-Setup-<版本>.msi`：每用户安装，**无需管理员权限**。
 
 双击一路下一步即可；卸载在控制面板「程序和功能」或 设置 → 应用 里进行。
 安装失败时可运行 `诊断安装.bat` 生成日志用于排查。
 
 ### 方式三：绿色版（免安装）
 
-下载 [团子桌宠_安装包.zip](https://github.com/davidchen312/tuanzi-desktop-pet/raw/main/%E5%9B%A2%E5%AD%90%E6%A1%8C%E5%AE%A0_%E5%AE%89%E8%A3%85%E5%8C%85.zip)
-解压后：
+从 [Releases](https://github.com/davidchen312/tuanzi-desktop-pet/releases/latest) 下载
+`TuanziPet-<版本>-green.zip` 解压后：
 
 - 双击 `安装.bat` —— 解压到 `%LOCALAPPDATA%` 并创建桌面快捷方式
 - 或直接双击 `启动桌宠.bat` —— 原地启动
@@ -121,18 +122,20 @@ python pet.py                     # 无控制台窗口可用 pythonw pet.py
 | `pet_mac.py` | macOS 版主程序（PyQt6 + Pillow），打包用；v1.7.5 起与 Windows 版功能一致（辅导/学习/社交/搜索/番茄钟/笔记/心情报告） |
 | `pet_gift.py` | 礼物共享模块（调色板 / 画布 / 形状识别 / 礼物舱 / AI 起名） |
 | `pet_net.py` | 串门共享模块（UDP 发现 + TCP 会话 + MQTT 暗号房间） |
-| `TuanziPet-1.8.1-x64.msix` | Windows MSIX 安装包（x64，自签名，需先装信任证书） |
-| `TuanziDeskPet-Setup-1.8.1.msi` | Windows MSI 安装包（每用户，无需管理员） |
+（以下安装包**不入库**，每次发版由 GitHub Actions 构建并签名，
+放在 [Releases](https://github.com/davidchen312/tuanzi-desktop-pet/releases/latest) 页面里）
+
+| `TuanziPet-<版本>-x64.msix` | Windows MSIX 安装包（x64，自签名，需先装信任证书） |
+| `TuanziDeskPet-Setup-<版本>.msi` | Windows MSI 安装包（每用户，无需管理员） |
+| `TuanziPet-<版本>-green.zip` | Windows 绿色版（exe + `_internal` + 安装/卸载脚本） |
 | `TuanziPet-Cert.cer` | 自签名公钥证书（装到「受信任人」用于信任 msix） |
 | `安装证书.bat` / `install_cert.ps1` | 证书一键安装脚本（ps1 自动 UAC 提权） |
-| `团子桌宠_安装包.zip` | Windows 绿色版（exe + `_internal` + 安装/卸载脚本） |
 | `安装.bat` / `卸载.bat` / `启动桌宠.bat` / `诊断安装.bat` | 绿色版安装 / 卸载 / 启动 / 诊断 |
 | `伙伴小屋.bat` | 家族总启动器（单开 / 全家都出来 / 伙伴们都回家） |
 | `partners/` | 伙伴们：小绿 + 大虎（一套换肤 tkinter 程序）+ 绵绵羊（macOS 项目），详见 `partners/README.md` |
 | `tools/make_dist.py` | Windows 打包脚本（生成 bat/vbs/说明 + 展平 PyInstaller 产物） |
 | `tools/msi/main.wxs` | MSI 构建源文件（WiX） |
 | `tools/msix/AppxManifest.xml` | MSIX 应用清单源文件 |
-| `tuanzi_mac.zip` | macOS 源码包（含 build_mac.sh / 共享模块 / GitHub Actions 工作流） |
 | `角色设定.md` / `使用说明.txt` | 角色设定集 / 用户说明（随 Windows 安装包分发） |
 
 ## 构建
@@ -162,7 +165,7 @@ python tools\make_dist.py
 
 用 Windows SDK 的 `makeappx pack`（清单源文件 `tools/msix/AppxManifest.xml`），
 再用 `signtool` 等工具以发布证书签名。发布目录需同时分发：
-`TuanziPet-1.8.1-x64.msix` + `TuanziPet-Cert.cer` + `install_cert.ps1` + `安装证书.bat`。
+`TuanziPet-<版本>-x64.msix` + `TuanziPet-Cert.cer` + `install_cert.ps1` + `安装证书.bat`。
 
 > 签名私钥（.pfx）**严禁入库**，仓库 .gitignore 已屏蔽常见私钥扩展名。
 
@@ -170,7 +173,7 @@ python tools\make_dist.py
 
 ```bash
 bash build_mac.sh            # 临时签名，自用
-# 正式签名+公证见 tuanzi_mac.zip 内 macOS打包说明.md
+# 正式签名+公证见 macOS 仓库里的《macOS打包说明》
 ```
 
 绵绵羊（`partners/mianmianyang/`）是独立的 macOS Swift + Web 项目，
