@@ -194,17 +194,28 @@ jobs:
         # 而那时 GITHUB_TOKEN 只能操作调用方仓库，
         # 往本仓库的 Release 传资产必然 403。
         #
-        # 可靠的办法：看调用方有没有传 publish_release 这个 input。
-        # 只有 workflow_call 才有 inputs，自己触发时 inputs 是空的。
+        # 可靠的办法：比较两个仓库上下文。
         #
-        #   inputs.publish_release 为空      → 自己触发 → 发布
-        #   inputs.publish_release == false  → 被调用且未要求发布 → 跳过
-        #   inputs.publish_release == true   → 被调用且要求发布 → 发布
+        #   github.repository        → **调用方**仓库（谁在跑这个 run）
+        #   job.workflow_repository  → **被调用方**仓库（workflow 文件所在仓库）
         #
-        # 注意是 `!= false` 而不是 `!inputs.publish_release`：
-        # 后者对 false 求值是 !false = true —— 恰好跟意图相反，
-        # 被调用时反而会去发布（实测就是这么 403 的）。
-        if: ${{ inputs.publish_release != false }}
+        # 自己触发（push 标签 / 手动）时两者相同 → 发布；
+        # 被别的仓库 workflow_call 时两者不同 → 交给调用方统一发布，
+        # 两平台的包才能落在同一个 Release 页面。
+        #
+        # 为什么不用 inputs 判别：
+        # 自己触发时 inputs 上下文**根本不存在**（求值为 null），
+        # 而 GitHub 表达式里 null 与 false 比较**相等** ——
+        # 所以 `inputs.publish_release != false` 在自己触发时
+        # 求值为**假**，发布步骤会被直接 skip 掉
+        # （实测：Windows 仓库自己的 tag 触发了，但发布步骤 skipped，
+        #   Release 一直停在上一版的旧资产）。
+        # 同理 `!inputs.publish_release` 也是错的：
+        # !false == true，恰好跟意图相反，被调用时反而会去发布。
+        #
+        # inputs.publish_release 仍保留，作为显式覆盖：
+        # 被调用时传 true 就自己发，传 false（或不传）就交给调用方。
+        if: ${{ github.repository == job.workflow_repository || inputs.publish_release == true }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
