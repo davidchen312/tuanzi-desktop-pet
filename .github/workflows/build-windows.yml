@@ -133,13 +133,21 @@ jobs:
           # 里面最要紧的是 bond.py —— 跨进程共享关系状态，
           # 并发写会不会互相覆盖，只能靠多进程测试验出来。
           #
-          # 只跑这两组：
-          #   test_bond  —— v1.12.0 新增，跨进程关系（纯逻辑，最稳）
-          #   test_state —— 存档读写
+          # 跑这三组：
+          #   test_bond          —— v1.12.0 新增，跨进程关系（纯逻辑，最稳）
+          #   test_state         —— 存档读写
+          #   test_v110_features —— 表情包 / 自制皮肤 / 月报 / 房间游戏
+          #
+          # test_v110_features 测的是 pet_extra 里的纯逻辑，
+          # 不碰窗口也不碰 Win32 —— 所以它在本机（macOS）也能跑，
+          # 改了这几个功能不必等 CI 才发现问题。
+          #
           # 不跑 test_render —— 它要在本机渲染中文字体，
           # 不同机器上的字体不一样，画出来可能不一样，
           # 拿渲染像素做断言本来就脆（实测在 macOS 上就因为缺字体失败）。
-          python -m unittest partners.tests.test_bond partners.tests.test_state -v
+          python -m unittest partners.tests.test_bond `
+            partners.tests.test_state `
+            partners.tests.test_v110_features -v
 
       - name: 校验工作流文件
         shell: pwsh
