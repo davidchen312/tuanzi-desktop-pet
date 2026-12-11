@@ -140,11 +140,44 @@ class BondTests(unittest.TestCase):
                          "时间戳相同时也要靠序号分出先后")
 
     def test_greet_lines_mention_names(self):
-        """招呼台词要能填进名字。"""
-        line = random.choice(bond.WELCOME_SELF_LINES).format(self="小绿")
-        self.assertIn("小绿", line)
-        line = random.choice(bond.WELCOME_OTHERS_LINES).format(other="大虎")
-        self.assertIn("大虎", line)
+        """招呼台词要能填进名字。
+
+        不是每句都带名字（「第一次和大家见面，有点紧张喵」就没有），
+        所以只要求**带占位符的那些**能正确替换。
+        """
+        for tpl in bond.WELCOME_SELF_LINES:
+            line = tpl.format(self="小绿")
+            if "{self}" in tpl:
+                self.assertIn("小绿", line)
+        for tpl in bond.WELCOME_OTHERS_LINES:
+            line = tpl.format(other="大虎")
+            if "{other}" in tpl:
+                self.assertIn("大虎", line)
+
+    def test_safe_format_survives_missing_placeholder(self):
+        """台词里漏了占位符不能崩 —— 崩了伙伴一句话都说不出来。"""
+        self.assertEqual(bond.safe_format("你好，{self}", self="小绿"),
+                         "你好，小绿")
+        # 没给 self → 不该抛 KeyError
+        out = bond.safe_format("你好，{self}")
+        self.assertIsInstance(out, str)
+        self.assertNotIn("{self}", out)
+        # 完全陌生的占位符也不该崩
+        out = bond.safe_format("你好，{unknown}")
+        self.assertIsInstance(out, str)
+
+    def test_greet_lines_have_no_unknown_placeholders(self):
+        """台词里不能有没被替换的占位符。
+
+        漏一个占位符，格式化时就会 KeyError —— 打招呼直接崩。
+        """
+        import string
+        for tpl in bond.WELCOME_SELF_LINES + bond.WELCOME_OTHERS_LINES:
+            names = {f[1] for f in string.Formatter().parse(tpl)
+                     if f[1] is not None}
+            unknown = names - {"self", "other"}
+            self.assertFalse(unknown,
+                             "台词里有未知占位符 %s: %r" % (unknown, tpl))
 
     def test_bond_is_per_skin(self):
         """每只伙伴各记各的，不能串。"""

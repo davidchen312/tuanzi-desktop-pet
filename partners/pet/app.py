@@ -1534,7 +1534,8 @@ class PetApp:
                 for other in others:
                     other_name = bond.skin_name(other.get("skin", ""),
                                                 other.get("name", ""))
-                    self._say(random.choice(bond.WELCOME_SELF_LINES).format(
+                    self._say(bond.safe_format(
+                        random.choice(bond.WELCOME_SELF_LINES),
                         self=my_name), seconds=3.0)
 
             # 我在这儿之后才来的人 —— 我回应
@@ -1545,7 +1546,8 @@ class PetApp:
                     continue
                 self._greeted.add(key)
                 other_name = bond.skin_name(key, other.get("name", ""))
-                self._say(random.choice(bond.WELCOME_OTHERS_LINES).format(
+                self._say(bond.safe_format(
+                    random.choice(bond.WELCOME_OTHERS_LINES),
                     other=other_name), seconds=3.0)
         except Exception:
             log.debug("打招呼失败", exc_info=True)

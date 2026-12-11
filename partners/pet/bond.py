@@ -446,6 +446,42 @@ WELCOME_OTHERS_LINES = [
 ]
 
 
+def safe_format(template: str, **kw) -> str:
+    """填台词里的占位符，缺的不报错。
+
+    为什么不用 str.format 直接填：
+    台词是给用户看的文案，偶尔有一句忘了占位符很正常
+    （macOS 版的「第一次和大家见面，有点紧张喵」就没有名字）。
+    用 format 的话，多一个 {xxx} 就直接 KeyError ——
+    打招呼整个崩掉，伙伴一句话都说不出来。
+
+    缺哪个占位符就留空（或者去掉花括号），
+    宁可话说得不完整，也不能崩。
+    """
+    import string
+
+    try:
+        return template.format(**kw)
+    except (KeyError, IndexError, ValueError):
+        pass
+    # 有未知占位符时，逐个替换，只填认识的
+    out = template
+    for key, val in kw.items():
+        out = out.replace("{%s}" % key, str(val))
+    # 剩下的 {xxx} 是没填的，去掉花括号留着内容
+    try:
+        return string.Formatter().vformat(template, (), SafeDict(kw))
+    except Exception:
+        return out
+
+
+class SafeDict(dict):
+    """缺键时返回空串，而不是抛 KeyError。"""
+
+    def __missing__(self, key):
+        return ""
+
+
 def bond_tier(bond: int) -> int:
     """关系值 → 档位。0 生疏 / 1 熟悉 / 2 亲近 / 3 老朋友。"""
     b = _clamp(bond, 0, BOND_MAX)
@@ -483,6 +519,6 @@ def chitchat_line(speaker_name: str, listener_name: str) -> str:
     """
     import random
 
-    return random.choice(CHITCHAT_LINES).format(
-        a=str(listener_name or "伙伴"),
-        b=str(speaker_name or "伙伴"))
+    return safe_format(random.choice(CHITCHAT_LINES),
+                       a=str(listener_name or "伙伴"),
+                       b=str(speaker_name or "伙伴"))
