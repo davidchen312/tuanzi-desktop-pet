@@ -56,6 +56,23 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          # 必须显式指定 repository。
+          #
+          # 被别的仓库 workflow_call 调用时，github 上下文指向的是**调用方**
+          # （文档：github.repository / github.ref 都属于调用方的运行上下文），
+          # 所以不写的话 checkout 会检出调用方的代码 —— 对 macOS 仓库来说
+          # 就是检出了一份 macOS 源码，里面根本没有 pet.py，
+          # 于是自检那一步报 "can't open file pet.py"。
+          #
+          # job.workflow_* 才是「当前 job 实际由哪个仓库的哪个文件定义」：
+          #   job.workflow_repository → 本仓库（定义了这个 workflow 的仓库）
+          #   job.workflow_sha        → 该 workflow 文件所在的那个提交
+          #
+          # 用 job.workflow_sha 而不是 ref：跨仓库调用时 github.ref 是
+          # 调用方的 tag（如 refs/tags/v1.12.0），本仓库不一定有这个 ref。
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
 
       - name: 安装 Python
         uses: actions/setup-python@v5
