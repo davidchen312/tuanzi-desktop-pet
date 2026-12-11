@@ -110,6 +110,35 @@ class BondTests(unittest.TestCase):
         # joined_at 应该还是最早那个时间，不是心跳时间
         self.assertLess(joined, saved["presence"]["xiaolv"]["t"] + 0.001)
 
+    def test_newcomers_works_with_identical_timestamps(self):
+        """时间戳完全相同时也要能分出先后。
+
+        Windows 的 time.time() 分辨率约 15.6ms，
+        两个伙伴几乎同时启动时时间戳会**一模一样**。
+        那时如果只靠时间比较，后来的伙伴不会被认成 newcomer
+        —— 没人打招呼。
+
+        （这条在 Windows CI 上真的复现过：newcomers 返回空。）
+
+        所以这里把时间戳强行改成一样，验证序号（seq）能兜住。
+        """
+        bond.join(self.root, "xiaolv", "小绿")
+        bond.join(self.root, "dahu", "大虎")
+        # 把两个伙伴的时间戳抹成完全相同 —— 模拟 Windows 的低精度时钟
+        path = bond.bond_path(self.root)
+        with open(path, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        same_ts = 1700000000.0
+        for key in saved["presence"]:
+            saved["presence"][key]["joined_at"] = same_ts
+            saved["presence"][key]["t"] = same_ts
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+
+        late = bond.newcomers(self.root, "xiaolv")
+        self.assertEqual([p["skin"] for p in late], ["dahu"],
+                         "时间戳相同时也要靠序号分出先后")
+
     def test_greet_lines_mention_names(self):
         """招呼台词要能填进名字。"""
         line = random.choice(bond.WELCOME_SELF_LINES).format(self="小绿")

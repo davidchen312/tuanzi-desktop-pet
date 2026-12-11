@@ -233,7 +233,8 @@ def heartbeat(root: Path, skin: str, name: str = "") -> None:
         # 别的伙伴靠它判断「谁比谁先到」。
         _prev = presence.get(str(skin)) or {}
         presence[str(skin)] = {"t": now, "name": str(name or skin),
-                               "joined_at": float(_prev.get("joined_at") or now)}
+                               "joined_at": float(_prev.get("joined_at") or now),
+                               "seq": int(_prev.get("seq") or 0)}
         # 顺手清掉过期的在场记录（别的伙伴早就退出了）
         for key in list(presence.keys()):
             try:
@@ -270,8 +271,23 @@ def join(root: Path, skin: str, name: str = "") -> list[dict[str, Any]]:
         # 我进来之前就有的那些
         already = [{"skin": k, "name": str((v or {}).get("name", k))}
                    for k, v in presence.items() if k != str(skin)]
+        # 序号：全局递增，用来定「谁先谁后」。
+        #
+        # 为什么不用时间戳：Windows 的 time.time() 分辨率约 15.6ms，
+        # 两个伙伴几乎同时启动时时间戳会**完全相同** ——
+        # 那时 their_join > my_join 就不成立，
+        # 后来的伙伴不会被认成 newcomer，也就不会有人打招呼。
+        # （实测在 Windows CI 上就复现了：newcomers 返回空。）
+        #
+        # 序号是整数，严格递增，没有精度问题。
+        seq = 0
+        for _k, _v in presence.items():
+            try:
+                seq = max(seq, int((_v or {}).get("seq", 0)))
+            except Exception:
+                pass
         presence[str(skin)] = {"t": now, "name": str(name or skin),
-                               "joined_at": now}
+                               "joined_at": now, "seq": seq + 1}
         _write_state(path, state)
     return already
 
@@ -292,20 +308,28 @@ def newcomers(root: Path, self_skin: str) -> list[dict[str, Any]]:
         return []
     presence = state["presence"]
     mine = presence.get(str(self_skin)) or {}
+    my_seq = int(mine.get("seq") or 0)
     my_join = float(mine.get("joined_at") or mine.get("t") or 0)
     out = []
     for key, val in presence.items():
         if key == str(self_skin):
             continue
         val = val or {}
-        try:
-            their_join = float(val.get("joined_at") or val.get("t") or 0)
-        except Exception:
-            their_join = 0.0
-        if their_join > my_join:
+        # 优先用序号（严格递增，不受时间精度影响）；
+        # 没有序号的（老存档）退回时间戳比较。
+        their_seq = int(val.get("seq") or 0)
+        if their_seq:
+            later = their_seq > my_seq
+        else:
+            try:
+                later = float(val.get("joined_at") or val.get("t") or 0) > my_join
+            except Exception:
+                later = False
+        if later:
             out.append({"skin": key, "name": str(val.get("name", key)),
-                        "joined_at": their_join})
-    out.sort(key=lambda x: x["joined_at"])
+                        "joined_at": float(val.get("joined_at") or 0),
+                        "seq": their_seq})
+    out.sort(key=lambda x: (x["seq"], x["joined_at"]))
     return out
 
 
