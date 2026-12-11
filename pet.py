@@ -5551,15 +5551,26 @@ def _selftest():
     print("  v1.12.0 checks: 回声 / 长期记忆 OK")
 
     # ---- 3) 记忆要能落盘（重启后还在）----
+    # 用**真实的** _memory_save / _memory_load 走一遍，
+    # 而不是手搓一遍 json —— 手搓只能证明 json 能写，
+    # 证不了「落盘函数」本身没问题（建目录、编码、上限截断都在里面）。
+    #
+    # 临时把模块级的 MEMORY_FILE 指到测试路径，测完还原。
     _mp = os.path.join(DATA_DIR, "_selftest_memory.json")
+    _orig_mem_file = MEMORY_FILE
     try:
+        # 目录可能还不存在 —— 真实用户第一次启动时也是这样。
+        os.makedirs(DATA_DIR, exist_ok=True)
+        globals()["MEMORY_FILE"] = _mp
         _ms = [{"t": _now, "text": "测试记忆"}]
-        with open(_mp, "w", encoding="utf-8") as _f:
-            json.dump(_ms, _f, ensure_ascii=False)
-        with open(_mp, "r", encoding="utf-8") as _f:
-            _back = json.load(_f)
+        _memory_save(_ms)
+        _back = _memory_load()
         assert _back and _back[0].get("text") == "测试记忆", "记忆应能落盘再读回"
+        # 清空后也要能正常读写（清掉记忆再重启不能崩）
+        _memory_save([])
+        assert _memory_load() == [], "清空后应读回空列表"
     finally:
+        globals()["MEMORY_FILE"] = _orig_mem_file
         try:
             os.remove(_mp)
         except Exception:
