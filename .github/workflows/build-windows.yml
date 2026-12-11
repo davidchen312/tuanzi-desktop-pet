@@ -263,7 +263,11 @@ jobs:
         #   inputs.publish_release 为空      → 自己触发 → 发布
         #   inputs.publish_release == false  → 被调用且未要求发布 → 跳过
         #   inputs.publish_release == true   → 被调用且要求发布 → 发布
-        if: ${{ !inputs.publish_release || inputs.publish_release == true }}
+        #
+        # 注意是 `!= false` 而不是 `!inputs.publish_release`：
+        # 后者对 false 求值是 !false = true —— 恰好跟意图相反，
+        # 被调用时反而会去发布（实测就是这么 403 的）。
+        if: ${{ inputs.publish_release != false }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
