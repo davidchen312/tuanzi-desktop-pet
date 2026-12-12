@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 
 # =============================================================
 #  通用小工具
@@ -760,9 +760,12 @@ class RoomGame:
         self._next_fish = 0.0
         self._fish_seq = 0
         self._boost_cd = 0.0
+        # v1.15.0：本地 AI 伙伴（在场的猫），不参与网络同步。
+        self._ai_ids = set()       # 哪些 pid 是本地 AI 伙伴
+        self._ai_state = {}        # pid -> {next_boost}
 
     # ---------- 生命周期 ----------
-    def start(self, now: float, players=None):
+    def start(self, now: float, players=None, companions=None):
         self.active = True
         self.ended = False
         self.started_at = float(now)
@@ -772,10 +775,15 @@ class RoomGame:
         self._fish_seq = 0
         self._boost_cd = 0.0
         self.players = {}
+        self._ai_ids = set()
+        self._ai_state = {}
         self._ensure_player(self.self_id, self.self_name, self.self_color)
         for p in (players or []):
             self._ensure_player(str(p.get("id", "")), str(p.get("name", "团子")),
                                 tuple(p.get("color", (255, 150, 90))))
+        # v1.15.0：把在场的伙伴作为本地 AI 玩家拉进来一起玩
+        for c in (companions or []):
+            self.add_companion(c, now=now)
         self.leader_id = self.self_id
 
     def _ensure_player(self, pid, name, color):
@@ -792,6 +800,61 @@ class RoomGame:
         if self.active and not self.ended:
             self._ensure_player(pid, name, color)
             self._broadcast_players()
+
+    # ---------- v1.15.0：本地 AI 伙伴玩家 ----------
+    #
+    # 伙伴和主团子在同一台机器上（macOS 同进程、Windows 同机跨进程），
+    # 它们没法像远端玩家那样真的发网络包来操作。做法是：开局时把在场的
+    # 伙伴作为「本地 AI 玩家」加进 players，由 update() 每帧替它们操作
+    # （赛跑自动冲刺、接鱼干自动追鱼）。这些玩家不进 state() 的网络快照，
+    # 免得和另一端各自生成的 AI 玩家 id 撞车、互相覆盖。
+
+    def add_companion(self, companion: dict, now=None) -> str:
+        """加入一只本地 AI 伙伴，返回它的玩家 id。
+
+        companion: {"id": 稳定id, "name": 名字, "color": (r,g,b)}
+        """
+        if not isinstance(companion, dict):
+            return ""
+        pid = "pet-" + str(companion.get("id") or companion.get("name") or "")
+        if pid == "pet-" or pid == self.self_id:
+            return ""
+        color = tuple(companion.get("color", (255, 150, 90)) or (255, 150, 90))
+        self._ensure_player(pid, str(companion.get("name") or "伙伴"), color)
+        self._ai_ids.add(pid)
+        self._ai_state[pid] = {"next_boost": float(now or 0) + random.uniform(0.4, 1.6)}
+        return pid
+
+    def _drive_companions(self, now: float, dt: float):
+        """每帧替本地 AI 伙伴做操作。"""
+        if not self._ai_ids or not self.active or self.ended:
+            return
+        for pid in list(self._ai_ids):
+            p = self.players.get(pid)
+            if not p:
+                continue
+            if self.type == "race":
+                # 赛跑：到点了就自动冲刺（比真人手速略慢，给玩家赢面）
+                st = self._ai_state.get(pid) or {}
+                if now >= st.get("next_boost", 0):
+                    p["boost"] = 1.0
+                    st["next_boost"] = now + random.uniform(1.8, 3.2)
+                    self._ai_state[pid] = st
+            else:
+                # 接鱼干：追最近的鱼，带点手抖别百发百中
+                target = None
+                best_y = -1.0
+                for f in self.fishes:
+                    if f.get("alive") and f.get("y", 0) > best_y:
+                        best_y, target = f.get("y", 0), f
+                if target is not None:
+                    cur = float(p.get("x", 0.5))
+                    tx = float(target.get("x", 0.5))
+                    # 加点随机瞄准误差，再限制每帧移动速度
+                    tx += random.uniform(-0.05, 0.05)
+                    step = 1.4 * dt
+                    p["x"] = cur + max(-step, min(step, tx - cur))
+                    p["x"] = max(0.0, min(1.0, p["x"]))
 
     def remove_player(self, pid):
         self.players.pop(str(pid), None)
@@ -838,6 +901,8 @@ class RoomGame:
         if elapsed >= self.duration:
             self._finish()
             return
+        # v1.15.0：先替本地伙伴操作，再走统一的速度/碰撞判定
+        self._drive_companions(now, dt)
         if self.type == "race":
             for p in self.players.values():
                 if p.get("boost", 0) > 0:
@@ -927,6 +992,8 @@ class RoomGame:
                  "score": p.get("score", 0),
                  "x": round(p.get("x", 0.5), 3)}
                 for p in self.players.values()
+                # v1.15.0：本地 AI 伙伴不上网，避免两端 id 撞车互相覆盖
+                if p["id"] not in self._ai_ids
             ],
             "fishes": [
                 {"id": f["id"], "x": round(f["x"], 3),
@@ -965,7 +1032,8 @@ class RoomGame:
             return
         for p in (msg.get("players") or []):
             pid = str(p.get("id", ""))
-            if not pid or pid == self.self_id:
+            # v1.15.0：跳过本地 AI 伙伴，防止远端旧快照覆盖本地状态
+            if not pid or pid == self.self_id or pid in self._ai_ids:
                 continue
             rec = self._ensure_player(pid, str(p.get("name", "团子")),
                                        tuple(p.get("color", (255, 150, 90))))
@@ -1000,6 +1068,8 @@ class RoomGame:
                 "players": [
                     {"id": p["id"], "name": p["name"], "color": p["color"]}
                     for p in self.players.values()
+                    # v1.15.0：本地 AI 伙伴不发给远端，避免显示成冻结的幽灵玩家
+                    if p["id"] not in self._ai_ids
                 ]}
 
 

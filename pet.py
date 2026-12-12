@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.14.0"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "1.15.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -1952,6 +1952,8 @@ class PetApp:
         # —— v1.10.0：房间小游戏 ——
         self.game = None                   # pet_extra.RoomGame
         self.game_pending = []
+        # v1.15.0：在场伙伴提供者（默认从 bond.json 读，自检时可替换）
+        self.companion_provider = None
         self._draw_proc = _WNDPROC(self._draw_wndproc)
         self._gallery_proc = _WNDPROC(self._gallery_wndproc)
         self._game_proc = _WNDPROC(self._game_wndproc)
@@ -2331,6 +2333,46 @@ class PetApp:
             pass
         return "local-%d" % os.getpid()
 
+    # v1.15.0：伙伴是独立进程，在场名单放在共享的 bond.json 里。
+    # 从那里读出现在的伙伴，作为本地 AI 玩家一起玩。core 不写死依赖，
+    # 自检时可以替换 companion_provider。
+    _PARTNER_COLORS = {
+        "xiaolv": (126, 200, 148),
+        "dahu": (111, 139, 164),
+        "xiaomao": (232, 140, 80),
+    }
+
+    def _game_companions(self) -> list:
+        try:
+            if callable(self.companion_provider):
+                return list(self.companion_provider() or [])
+        except Exception:
+            pass
+        # 默认：从共享 bond.json 读在场伙伴
+        try:
+            from partners.pet import bond as _bond
+            peers = _bond.peers(self._bond_root(), "")
+            out = []
+            for p in peers:
+                skin = str(p.get("skin", ""))
+                out.append({
+                    "id": skin,
+                    "name": str(p.get("name") or skin),
+                    "color": self._PARTNER_COLORS.get(skin, (255, 150, 90)),
+                })
+            return out
+        except Exception:
+            return []
+
+    def _bond_root(self):
+        """bond.json 所在根目录：与伙伴进程用同一个路径。"""
+        try:
+            from partners.pet import config as _cfg
+            return _cfg.PARTNERS_DATA_ROOT
+        except Exception:
+            import tempfile
+            return tempfile.gettempdir()
+
     def _start_game(self, game_type: str):
         if game_type not in pet_extra.GAME_TYPES:
             return
@@ -2339,7 +2381,7 @@ class PetApp:
             return
         self.game = pet_extra.RoomGame(
             game_type, self._game_self_id(), "团子", self.pet_color)
-        self.game.start(time.time())
+        self.game.start(time.time(), companions=self._game_companions())
         for pr in (self.net_peers or []):
             pid = str(pr.get("mqtt_id") or pr.get("ip") or "")
             if pid:
@@ -2394,7 +2436,8 @@ class PetApp:
                         self.game = pet_extra.RoomGame(
                             gt or "race", self._game_self_id(),
                             "团子", self.pet_color)
-                        self.game.start(time.time())
+                        self.game.start(time.time(),
+                                        companions=self._game_companions())
                     self.game.apply_remote(m)
                 elif m.get("t") == "game_state":
                     if self.game:
