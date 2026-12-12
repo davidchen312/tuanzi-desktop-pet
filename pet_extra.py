@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.15.1"
+APP_VERSION = "1.15.2"
 
 # =============================================================
 #  通用小工具
@@ -731,6 +731,29 @@ def month_report_lines(data: dict) -> list:
 #    catch —— 接鱼干：鱼干从上往下掉，接住多的赢
 GAME_TYPES = ("race", "catch")
 GAME_ROUND_SECONDS = 30
+
+
+# v1.15.2：把皮肤名换算成游戏里代表色。
+# 桌面上猫的颜色 = 底图平均色 × 皮肤倍率（见各平台 _tinted）；
+# 游戏里的小球是纯色圆，没法叠底图，所以用同一套公式取代表色，
+# 让伙伴/自己在不同皮肤下一眼能分清（否则全用默认橙色，全是橙球）。
+SKIN_BASE_RGB = (161, 157, 144)   # assets/cat.png 不透明像素平均色
+
+
+def skin_color(skin, skin_table, fallback=(255, 150, 90)):
+    """皮肤名 → 游戏里用的 RGB 代表色。
+
+    skin_table: {皮肤名: (rm, gm, bm)} —— 平台层的 SKINS / 皮肤倍率 dict。
+    自制皮肤 / 未知皮肤没有倍率，退回 fallback（通常传 pet_color）。
+    """
+    mult = None
+    try:
+        mult = skin_table.get(skin)
+    except Exception:
+        pass
+    if not mult:
+        return tuple(fallback)
+    return tuple(min(255, int(SKIN_BASE_RGB[i] * mult[i])) for i in range(3))
 
 
 class RoomGame:

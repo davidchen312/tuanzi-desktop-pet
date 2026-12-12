@@ -112,6 +112,30 @@ class TestCompanionPlayers(unittest.TestCase):
         # 第二只伙伴的色块应在更靠右的另一道，而不是和第一只重叠
         self.assertGreater(min(xs), 180, "伙伴色块不该挤在第一道（会盖住）")
 
+    def test_skin_color_distinct(self):
+        """v1.15.2：不同皮肤在游戏里必须是不同颜色，不能全是默认橙。"""
+        table = {"薄荷": (0.82, 1.16, 1.02),
+                 "樱桃红": (1.28, 0.38, 0.46),
+                 "蓝猫": (0.84, 0.94, 1.16)}
+        c1 = pet_extra.skin_color("薄荷", table)
+        c2 = pet_extra.skin_color("樱桃红", table)
+        c3 = pet_extra.skin_color("蓝猫", table)
+        self.assertNotEqual(c1, c2)
+        self.assertNotEqual(c2, c3)
+        self.assertNotEqual(c1, (255, 150, 90), "不该再是默认橙色")
+        self.assertNotEqual(c2, (255, 150, 90))
+        # 薄荷偏绿：G 应明显高于 R
+        self.assertGreater(c1[1], c1[0])
+        # 樱桃红偏红：R 应明显高于 G
+        self.assertGreater(c2[0], c2[1])
+
+    def test_skin_color_unknown_falls_back(self):
+        """未知/自制皮肤退回传入的 pet_color。"""
+        self.assertEqual(pet_extra.skin_color("自制皮", {}, (20, 30, 40)),
+                         (20, 30, 40))
+        self.assertEqual(pet_extra.skin_color(None, {"x": (1, 1, 1)}, (7, 8, 9)),
+                         (7, 8, 9))
+
     def test_bad_companion_ignored(self):
         g = pet_extra.RoomGame("race", self_id="me")
         g.start(time.time(), companions=[None, "x", {}, {"id": ""}])

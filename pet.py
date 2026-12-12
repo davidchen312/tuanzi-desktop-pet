@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.15.1"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "1.15.2"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -2381,7 +2381,8 @@ class PetApp:
             self._hint("先召唤几只伙伴，或加入暗号房间才能联机玩")
             return
         self.game = pet_extra.RoomGame(
-            game_type, self._game_self_id(), "团子", self.pet_color)
+            game_type, self._game_self_id(), "团子",
+            pet_extra.skin_color(self.skin, _SKIN_BY_NAME, self.pet_color))
         self.game.start(time.time(), companions=self._game_companions())
         for pr in (self.net_peers or []):
             pid = str(pr.get("mqtt_id") or pr.get("ip") or "")
@@ -2436,7 +2437,8 @@ class PetApp:
                     if not self.game:
                         self.game = pet_extra.RoomGame(
                             gt or "race", self._game_self_id(),
-                            "团子", self.pet_color)
+                            "团子",
+                            pet_extra.skin_color(self.skin, _SKIN_BY_NAME, self.pet_color))
                         self.game.start(time.time(),
                                         companions=self._game_companions())
                     self.game.apply_remote(m)
