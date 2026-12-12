@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.15.0"
+APP_VERSION = "1.15.1"
 
 # =============================================================
 #  通用小工具
@@ -1103,7 +1103,13 @@ def draw_game_scene(game: RoomGame, width: int, height: int,
         for i, p in enumerate(game.players.values()):
             cx = int(lane_w * (i + 0.5))
             frac = min(1.0, p.get("dist", 0) / max_dist)
-            x = int(lane_w * 0.1 + (lane_w * 0.8) * frac)
+            # v1.15.1 修：色块必须落在自己的赛道里（加 i*lane_w）。
+            # 原公式只按进度算 x、不分道，多人时所有色块叠在第一道，
+            # 后画的盖住先画的 —— 表现就是「伙伴不显示」。
+            x = int(i * lane_w + lane_w * 0.1 + (lane_w * 0.8) * frac)
+            # 领先者的色块别被画面边缘裁掉
+            r_keep = int(height * 0.09)
+            x = max(r_keep, min(width - r_keep, x))
             color = tuple(p.get("color", (255, 150, 90))) + (255,)
             is_me = (p["id"] == self_id)
             if is_me and cat_img is not None:
@@ -1113,8 +1119,8 @@ def draw_game_scene(game: RoomGame, width: int, height: int,
                 img = img.resize((tw, th), Image.LANCZOS)
                 canvas.alpha_composite(img, (x - tw // 2, ground_y - th))
             else:
-                r = int(height * 0.09)
-                d.ellipse([x - r, ground_y - r * 2, x + r, ground_y], fill=color)
+                d.ellipse([x - r_keep, ground_y - r_keep * 2,
+                           x + r_keep, ground_y], fill=color)
             # 名字和距离上下分开排，避免叠字
             name = p["name"] + ("（我）" if is_me else "")
             name_y = int(height * 0.085)

@@ -3,7 +3,7 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="rescap">
-  <Identity Name="David312.TuanziPet" Publisher="CN=TuanziPet" Version="1.15.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="David312.TuanziPet" Publisher="CN=TuanziPet" Version="1.15.1.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>团子桌宠</DisplayName>
     <PublisherDisplayName>TuanziPet</PublisherDisplayName>

@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.15.0"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "1.15.1"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -2376,8 +2376,9 @@ class PetApp:
     def _start_game(self, game_type: str):
         if game_type not in pet_extra.GAME_TYPES:
             return
-        if not self.net_room:
-            self._hint("先加入暗号房间才能联机玩")
+        # v1.15.1：有伙伴在场就能玩纯本地局，不必先加暗号房间
+        if not self.net_room and not self._game_companions():
+            self._hint("先召唤几只伙伴，或加入暗号房间才能联机玩")
             return
         self.game = pet_extra.RoomGame(
             game_type, self._game_self_id(), "团子", self.pet_color)

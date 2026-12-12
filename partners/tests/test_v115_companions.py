@@ -93,6 +93,25 @@ class TestCompanionPlayers(unittest.TestCase):
         ]})
         self.assertEqual(g.players["pet-xiaolv"]["dist"], 88.0)
 
+    def test_race_companions_render_in_separate_lanes(self):
+        """v1.15.1：赛跑色块必须分道画，不能被叠在第一道盖住。"""
+        g = self._game("race")
+        t0 = time.time()
+        for i in range(60):
+            g.update(t0 + i * 0.05, 0.05)
+        img = pet_extra.draw_game_scene(
+            g, 560, 320, self_id="__nobody__").convert("RGB")
+        # 找到小绿(126,200,148)色块的横向范围
+        xs = []
+        for y in range(220, 260):
+            for x in range(560):
+                px = img.getpixel((x, y))
+                if all(abs(px[i] - (126, 200, 148)[i]) < 12 for i in range(3)):
+                    xs.append(x)
+        self.assertTrue(xs, "应能看见伙伴的色块")
+        # 第二只伙伴的色块应在更靠右的另一道，而不是和第一只重叠
+        self.assertGreater(min(xs), 180, "伙伴色块不该挤在第一道（会盖住）")
+
     def test_bad_companion_ignored(self):
         g = pet_extra.RoomGame("race", self_id="me")
         g.start(time.time(), companions=[None, "x", {}, {"id": ""}])
