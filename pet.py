@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.18.0"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "1.19.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -107,6 +107,10 @@ CFG = {
     "group_chat_max": 3,
     "group_chat_stagger": 0.9,
     "persona_enabled": True,   # v1.17.0：模式即人格面具
+    # v1.19.0：多 Key 故障转移（网络/限流错误换下一家，本地 Ollama 兜底）
+    "ai_failover": True,
+    "ai_failover_local": True,
+    "persona_skin_enabled": True,  # v1.19.1：切面具时猫染成气泡同色系
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -488,6 +492,7 @@ CMD_PROVIDER_BASE = 500             # v1.16.0：AI 服务商切换（500~504，�
 CMD_MOOD_MIRROR = 510               # v1.17.0：情绪皮肤开关
 CMD_GROUP_CHAT = 511                # v1.17.0：多猫群聊开关
 CMD_PERSONA = 512                   # v1.17.0：人格面具开关
+CMD_MODE_SKIN = 520                 # v1.19.2：人格面具皮肤（520~535，16款，见 MODE_SKIN_ORDER）
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -1621,6 +1626,33 @@ def ai_chat(api_key, messages, model="deepseek-chat",
     return False, last_err or "未知网络错误"
 
 
+def ai_chat_failover(candidates, messages, temperature=0.9, max_tokens=120,
+                     timeout=30.0, web_search=False):
+    """v1.19.0：按候选顺序逐个试 ai_chat，任一成功即返回。
+    返回 (ok, 文本, 实际使用的候选 dict)。认证/余额错误不转移。"""
+    if not candidates:
+        return False, "没配 AI Key，也没开本地模型（去设置里填一下喵～）", None
+    last_err = ""
+    last_used = None
+    for idx, c in enumerate(candidates):
+        local = bool(c.get("is_local"))
+        key = "ollama" if local else str(c.get("key", ""))
+        model = str(c.get("model", "") or "deepseek-chat")
+        base = str(c.get("base_url", "") or "https://api.deepseek.com")
+        use_search = bool(web_search) and not local and "deepseek" in base.lower()
+        ok, reply = ai_chat(key, messages, model=model, base_url=base,
+                            temperature=temperature, max_tokens=max_tokens,
+                            timeout=timeout, retries=1, web_search=use_search)
+        if ok:
+            return True, reply, c
+        last_err, last_used = reply, c
+        if idx < len(candidates) - 1:
+            _later_has_local = any(x.get("is_local") for x in candidates[idx + 1:])
+            if not pet_extra.should_failover(reply) and not _later_has_local:
+                break
+    return False, last_err, last_used
+
+
 # =============================================================
 #  v1.8.0 完全权限模式：本地工具（白名单 + 用户目录内 + 全程可见日志）
 # =============================================================
@@ -1997,7 +2029,8 @@ class PetApp:
         # v1.4：心理辅导模式开关（跨重启保留）
         self.ai_mode = self.state.get("ai_mode", "chat")
         if self.ai_mode not in ("chat", "counsel", "study", "social", "power",
-                                "local", "nostalgia"):
+                                "local", "nostalgia", "code", "translate", "writing",
+                                "rant", "kitchen", "sleep", "group"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -2883,6 +2916,18 @@ class PetApp:
             item("重叠模式：%s" % (OVERLAP_LABEL.get(self.overlap_mode, "") or "关"),
                  CMD_OVERLAP,
                  MF_STRING | (MF_CHECKED if self._overlap_active() else 0))
+            # —— v1.19.5：7 个新聊天模式进右键主菜单（此前只在皮肤子菜单里）——
+            sub_newmodes = _user32.CreatePopupMenu()
+            for _i, _md in enumerate(pet_extra.MODE_SKIN_ORDER[9:]):
+                # v1.19.9：右键菜单显示正式模式名（编程/翻译/…）而非皮肤面具名（小码/…）
+                _nm = pet_extra.mode_display_name(_md)
+                _on = self.ai_mode == _md
+                _user32.AppendMenuW(
+                    sub_newmodes,
+                    MF_STRING | (MF_CHECKED if _on else 0),
+                    CMD_MODE_SKIN + 9 + _i,
+                    ("✓ " if _on else "") + "%s模式" % _nm)
+            _user32.AppendMenuW(m, MF_POPUP, sub_newmodes, "更多聊天模式")
             item("看心情日记", CMD_JOURNAL)
             item("本周心情报告", CMD_MOOD_REPORT)
             item("我的学习笔记", CMD_STUDY_NOTE)
@@ -2963,6 +3008,18 @@ class PetApp:
             item("心情：%s" % self.mood, 901, MF_STRING | MF_GRAYED)
             # —— v1.7.6：皮肤子菜单 ——
             sub_skin = _user32.CreatePopupMenu()
+            # v1.19.2：人格面具皮肤区——换上即开对应模式（名字取面具）
+            sub_mode_skin = _user32.CreatePopupMenu()
+            for i, (_m, _pname, _mrgb) in enumerate(pet_extra.mode_skin_entries()):
+                _on = pet_extra.mode_skin_is_active(
+                    _m, self.ai_mode, self.search_mode, self._overlap_active())
+                _user32.AppendMenuW(sub_mode_skin, MF_STRING |
+                                    (MF_CHECKED if _on else 0),
+                                    CMD_MODE_SKIN + i,
+                                    ("✓ " if _on else "") + _pname)
+            _user32.AppendMenuW(sub_skin, MF_POPUP, sub_mode_skin,
+                                "人格面具皮肤（换上就开模式）")
+            _user32.AppendMenuW(sub_skin, MF_SEPARATOR, 0, None)
             for i, (name, _rgb) in enumerate(SKIN_OPTIONS):
                 _user32.AppendMenuW(sub_skin, MF_STRING |
                                     (MF_CHECKED if self.skin == name else 0),
@@ -3036,16 +3093,22 @@ class PetApp:
             self._open_chat()
         elif cmd == CMD_COUNSEL:
             self._toggle_counsel()
+            self._apply_persona_skin()
         elif cmd == CMD_STUDY:
             self._toggle_study()
+            self._apply_persona_skin()
         elif cmd == CMD_SOCIAL:
             self._toggle_social()
+            self._apply_persona_skin()
         elif cmd == CMD_POWER:
             self._toggle_power()
+            self._apply_persona_skin()
         elif cmd == CMD_LOCAL:
             self._toggle_local()
+            self._apply_persona_skin()
         elif cmd == CMD_NOSTALGIA:
             self._toggle_nostalgia()
+            self._apply_persona_skin()
         elif cmd == CMD_SOCIAL_TIP:
             self._social_tip()
         elif cmd == CMD_SOCIAL_NOTE:
@@ -3106,6 +3169,9 @@ class PetApp:
             j = cmd - CMD_CUSTOM_DEL
             if j < len(names):
                 self._delete_skin(names[j])
+        elif CMD_MODE_SKIN <= cmd < CMD_MODE_SKIN + len(pet_extra.MODE_SKIN_ORDER):
+            idx = cmd - CMD_MODE_SKIN
+            self.set_mode_skin(pet_extra.MODE_SKIN_ORDER[idx])
         elif CMD_SKIN <= cmd < CMD_SKIN + len(SKIN_OPTIONS):
             idx = cmd - CMD_SKIN
             # 走 _set_skin：会同步清缓存、复位自制皮肤标记
@@ -3735,11 +3801,87 @@ class PetApp:
         else:
             base = "和团子聊天"
         if getattr(self, "persona_enabled", True):
-            _pm = pet_extra.effective_persona_mode(self.ai_mode, self.search_mode)
+            _pm = pet_extra.effective_persona_mode(
+                self.ai_mode, self.search_mode, self._overlap_active())
             base += " · " + pet_extra.mode_persona_badge(_pm)
         if self._overlap_active():
             base += " · 重叠%s" % OVERLAP_LABEL.get(self.overlap_mode, "")
         return base
+
+    def _apply_persona_skin(self):
+        """v1.19.1：面具联动改为气泡色染色，在 _tinted 渲染层完成。
+        这里不再改 self.skin（不污染图鉴、不覆盖手动皮肤），保留空方法兼容调用点。"""
+        return
+
+    def set_mode_skin(self, mode):
+        """v1.19.2：皮肤面板里"换上人格面具皮肤" = 打开对应模式。
+
+        名字/配色由 pet_extra.mode_skin_entries() 提供；这里只负责切换状态。
+        搜索是小书童面具：落到聊天模式并打开搜索开关，气泡走淡蓝同源色。
+        不碰 self.skin，图鉴收集与手动皮肤都不受影响。
+        """
+        if mode not in pet_extra.MODE_SKIN_ORDER:
+            return False
+        if mode == "search":
+            if self.ai_mode != "chat":
+                self.ai_mode = "chat"
+                self.ai_history = []
+                self.chat_key_mode = (not self.ai_key)
+            if self.overlap_mode:
+                self.overlap_mode = ""   # 小书童与重叠互斥，先脱小叠
+            if not self.search_mode:
+                self._toggle_search()
+            else:
+                self._save_state()
+                if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+                    _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+            self._hint("换上了「小书童」皮肤")
+        elif mode == "overlap":
+            # v1.19.3：换上「小叠」= 打开重叠模式（气泡淡紫、戴小叠面具）
+            if self.search_mode:
+                self._toggle_search()   # 脱下小书童，避免气泡串成淡蓝
+            if not self._overlap_active():
+                # 重叠第二模式不能等于主模式；_toggle_overlap 会跳过同名的那个
+                self._toggle_overlap()
+            self._save_state()
+            if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+                _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+            self._hint("换上了「小叠」皮肤（重叠模式）")
+        else:
+            if self.search_mode:
+                self._toggle_search()   # 脱下小书童，避免气泡串成淡蓝
+            if self.overlap_mode:
+                self.overlap_mode = ""   # 换回主模式皮肤时脱下小叠
+            if self.ai_mode != mode:
+                self.ai_mode = mode
+                self.ai_history = []
+                self.chat_key_mode = (mode != "local") and (not self.ai_key)
+                if self.overlap_mode == mode:
+                    self.overlap_mode = ""
+                self._save_state()
+                if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
+                    _user32.SetWindowTextW(self.chat_hwnd, self._chat_title())
+                if mode == "nostalgia":
+                    try:
+                        _open = pet_extra.nostalgia_opening(
+                            getattr(self, "memories", []), self.stats,
+                            self.days_together(), self.name)
+                        self._chat_bubble(_open[0].split("：", 1)[-1], 5.0)
+                    except Exception:
+                        self._chat_bubble("翻到旧账啦，我们聊过的都记得喵～", 5.0)
+                # v1.19.4：多猫群聊——换上「小群」时确保伙伴接话开关打开
+                if mode == "group" and not self.group_chat_enabled:
+                    self.group_chat_enabled = True
+                    _cfg = _ai_load_config()
+                    _cfg["group_chat_enabled"] = True
+                    _ai_save_config(_cfg)
+            _hint_name = pet_extra.mode_persona(mode)["name"]
+            if mode == "group":
+                _hint_name = "小群（多猫群聊）"
+            self._hint("换上了「%s」皮肤" % _hint_name)
+        if not self.muted:
+            play_beep("reply")
+        return True
 
     def _open_chat(self, welcome=True):
         if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
@@ -4220,6 +4362,15 @@ class PetApp:
                        % (prog["unlocked"], prog["total"]))
         self._chat_log("★☆☆ 普通　★★☆ 稀有　★★★ 隐藏"
                        "（隐藏满足条件后点亮，不影响换肤）")
+        # v1.19.0：收集里程碑条
+        _ms = pet_extra.codex_milestones(prog)
+        _nxt = pet_extra.milestone_next(prog)
+        self._chat_log("里程碑：" + "　".join(
+            ("%s %s" % ("✓" if m["reached"] else "○", m["title"]))
+            for m in _ms))
+        if _nxt:
+            self._chat_log("下一档「%s」还差 %d 款"
+                           % (_nxt["title"], _nxt["remain"]))
         for e in entries:
             if e["is_current"]:
                 self._chat_log("[在用] %s %s %s" %
@@ -4354,6 +4505,13 @@ class PetApp:
             return
         cfg = _ai_load_config()
         cfg.update(_ai_provider_apply(provider, key, base_url, model))
+        # v1.19.0：记进 provider_keys，供故障转移换用
+        saved = cfg.get("provider_keys")
+        if not isinstance(saved, dict):
+            saved = {}
+        saved[provider] = {"key": key, "model": cfg["model"],
+                           "base_url": cfg["base_url"]}
+        cfg["provider_keys"] = saved
         _ai_save_config(cfg)
         self.ai_provider = cfg["provider"]
         self.ai_key = key
@@ -4399,6 +4557,10 @@ class PetApp:
                 # v1.18.0 回忆杀：主动翻旧账，旧账段在下面 messages 里注入
                 system = pet_extra.NOSTALGIA_SYSTEM
                 max_tokens = int(CFG["ai_max_tokens"])
+            elif mode in pet_extra.NEW_MODE_SYSTEMS:
+                # v1.19.4：7 个新聊天模式，system 是纯字符串常量（0 token）
+                system = pet_extra.NEW_MODE_SYSTEMS[mode]
+                max_tokens = int(CFG["ai_max_tokens"])
             else:
                 system = AI_SEARCH_SYSTEM if searching else AI_SYSTEM
                 max_tokens = (220 if searching else CFG["ai_max_tokens"])
@@ -4411,8 +4573,10 @@ class PetApp:
                            "请把两种模式的要求融合起来一起满足。）\n%s"
                            % (OVERLAP_LABEL[ov], secondary))
             # v1.17.0：模式即人格面具——按主模式叠加面具口吻
+            # v1.19.3：重叠态戴「小叠」面具（优先级与气泡色一致）
             if getattr(self, "persona_enabled", True):
-                _pm = pet_extra.effective_persona_mode(mode, searching)
+                _pm = pet_extra.effective_persona_mode(
+                    mode, searching, bool(ov))
                 system = pet_extra.mode_persona_system(_pm, system)
             if mode == "counsel":
                 hist = self.ai_counsel_history
@@ -4466,15 +4630,46 @@ class PetApp:
                 # deepseek-flash 模型）。换到别的厂商后没有这套工具，
                 # 降级为该厂商自己的模型的普通对话，避免带上专有参数被拒。
                 _ds_search = searching and getattr(self, "ai_provider", "") == "deepseek"
-                ok, reply = ai_chat(self.ai_key, messages,
-                                    model=(CFG["ai_search_model"] if _ds_search
-                                           else self.ai_model),
-                                    base_url=self.ai_base_url,
-                                    temperature=CFG["ai_temperature"],
-                                    max_tokens=(CFG["ai_search_max_tokens"]
-                                                if _ds_search else max_tokens),
-                                    timeout=CFG["ai_timeout"],
-                                    web_search=_ds_search)
+                # v1.19.0：多 Key 故障转移——当前厂商失败自动换下一家，本地兜底
+                _chain = []
+                if CFG.get("ai_failover", True):
+                    try:
+                        _saved = (_ai_load_config().get("provider_keys", {}) or {})
+                    except Exception:
+                        _saved = {}
+                    _saved = dict(_saved)
+                    _saved[getattr(self, "ai_provider", "deepseek")] = {
+                        "key": self.ai_key, "model": self.ai_model,
+                        "base_url": self.ai_base_url}
+                    _chain = pet_extra.failover_candidates(
+                        getattr(self, "ai_provider", "deepseek"), _saved,
+                        AI_PROVIDERS, self.local_base_url, self.local_model,
+                        local_ready=bool(CFG.get("ai_failover_local", True)))
+                if _chain:
+                    ok, reply, _used = ai_chat_failover(
+                        _chain, messages, temperature=CFG["ai_temperature"],
+                        max_tokens=(CFG["ai_search_max_tokens"]
+                                    if _ds_search else max_tokens),
+                        timeout=CFG["ai_timeout"], web_search=_ds_search)
+                    if ok and _used and _used.get("provider") not in (
+                            None, getattr(self, "ai_provider", "")):
+                        self.ai_pending.append((
+                            True, "［已自动切换到%s］" % (
+                                "本地模型" if _used.get("is_local")
+                                else AI_PROVIDERS.get(
+                                    _used.get("provider"), {}).get(
+                                        "label", _used.get("provider"))),
+                            user_text, mode, ov, []))
+                else:
+                    ok, reply = ai_chat(self.ai_key, messages,
+                                        model=(CFG["ai_search_model"] if _ds_search
+                                               else self.ai_model),
+                                        base_url=self.ai_base_url,
+                                        temperature=CFG["ai_temperature"],
+                                        max_tokens=(CFG["ai_search_max_tokens"]
+                                                    if _ds_search else max_tokens),
+                                        timeout=CFG["ai_timeout"],
+                                        web_search=_ds_search)
         except Exception as e:
             ok, reply, actions = False, "错误:" + str(e)[:120], []
         self.ai_pending.append((ok, reply, user_text, mode, ov, actions))
@@ -5380,7 +5575,15 @@ class PetApp:
 
     # ---------------- 绘制 ----------------
     def _tinted(self, rm: float, gm: float, bm: float) -> Image.Image:
-        """按 RGB 倍率给猫上色；1.0 表示不变。支持红(饿)/粉(开心)/蓝(委屈)。"""
+        """按 RGB 倍率给猫上色；1.0 表示不变。支持红(饿)/粉(开心)/蓝(委屈)。
+        v1.19.1：面具联动时叠加该模式气泡的同色系倍率（不改皮肤/图鉴）。"""
+        if CFG.get("persona_skin_enabled", True):
+            _bt = pet_extra.persona_bubble_tint_for_mode(
+                getattr(self, "ai_mode", "chat"),
+                getattr(self, "search_mode", False),
+                self._overlap_active())
+            if _bt:
+                rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
         if rm == 1.0 and gm == 1.0 and bm == 1.0:
             return self.base
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
@@ -5398,8 +5601,18 @@ class PetApp:
 
     def _sprite(self, sx: float, sy: float, tint) -> Image.Image:
         # v1.6.4：量化到 0.02——呼吸动画的连续变化会导致缓存永不命中
-        key = (round(tint[0], 3), round(tint[1], 3), round(tint[2], 3),
-               round(sx, 2), round(sy, 2))
+        # v1.19.7：把面具联动倍率纳入 key，切模式后即使心情倍率和量化
+        # 尺寸没变，也不会再命中旧模式颜色的缓存图（猫色闪跳根因）。
+        sm = (1.0, 1.0, 1.0)
+        if CFG.get("persona_skin_enabled", True):
+            _bt = pet_extra.persona_bubble_tint_for_mode(
+                getattr(self, "ai_mode", "chat"),
+                getattr(self, "search_mode", False),
+                self._overlap_active())
+            if _bt:
+                sm = _bt
+        key = (round(tint[0] * sm[0], 3), round(tint[1] * sm[1], 3),
+               round(tint[2] * sm[2], 3), round(sx, 2), round(sy, 2))
         img = self._sprite_cache.get(key)
         if img is None:
             b = self._tinted(tint[0], tint[1], tint[2])
@@ -5475,8 +5688,13 @@ class PetApp:
 
         # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 无=平静 ——
         if self.mood == "饿慌":
-            s = 0.5 + 0.5 * math.sin(now * 3.4)
-            tint = (1 + 0.30 * s, 1 - 0.55 * s, 1 - 0.58 * s)
+            # v1.19.6：原来是 sin(now*3.4) 配 0.55/0.58 大振幅，每 1.85 秒
+            # 在"通红"与"原色"间来回摆，看起来像皮肤一闪一闪地跳。
+            # 改为恒定的温和红晕 + 极慢极小呼吸，只表达"饿了"，不再闪。
+            breathe = 0.5 + 0.5 * math.sin(now * 0.8)
+            tint = (1 + 0.12 + 0.02 * breathe,
+                    1 - 0.20 - 0.02 * breathe,
+                    1 - 0.22 - 0.02 * breathe)
         elif self.mood == "开心":
             s = 0.5 + 0.5 * math.sin(now * 1.6)
             tint = (1 + 0.10 * (0.6 + 0.4 * s), 1 + 0.02 * s, 1 - 0.06 * (0.6 + 0.4 * s))
@@ -5822,25 +6040,9 @@ class PetApp:
         y = max(sc(2), cat_top - total_h - pad * 2 - sc(10))
         layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
-        # —— v1.4/v1.7.1/v1.7.4/v1.7.5/v1.8.0/v1.8.3/v1.18.0：辅导粉/搜索蓝/学习绿/社交橘/权限淡黄/重叠淡紫/回忆杀淡橙红 ——
-        if self._overlap_active():
-            bubble_rgb = (232, 218, 255)   # v1.8.3：重叠模式淡紫气泡
-        elif self.ai_mode == "counsel":
-            bubble_rgb = (255, 240, 248)
-        elif self.ai_mode == "study":
-            bubble_rgb = (226, 246, 226)
-        elif self.ai_mode == "social":
-            bubble_rgb = (255, 240, 220)
-        elif self.ai_mode == "power":
-            bubble_rgb = (255, 248, 200)   # v1.8.0：权限模式淡黄气泡
-        elif self.ai_mode == "local":
-            bubble_rgb = (214, 244, 240)   # v1.9.0：本地模式淡青气泡
-        elif self.ai_mode == "nostalgia":
-            bubble_rgb = (255, 215, 200)   # v1.18.0：回忆杀模式淡橙红气泡
-        elif self.search_mode:
-            bubble_rgb = (222, 238, 255)
-        else:
-            bubble_rgb = (255, 252, 245)
+        # —— v1.19.1：气泡色与猫染色共用 pet_extra.PERSONA_BUBBLE_RGB，严格同源 ——
+        bubble_rgb = pet_extra.persona_bubble_rgb(
+            self.ai_mode, self._overlap_active(), self.search_mode)
         d.rounded_rectangle([x, y, x + box_w, y + total_h + pad * 2],
                             radius=sc(10),
                             fill=(bubble_rgb[0], bubble_rgb[1], bubble_rgb[2],
@@ -6093,6 +6295,34 @@ def _selftest():
     assert pet_extra.codex_checks()
     assert "nostalgia" in pet_extra.MODE_PERSONAS
     print("  v1.18.0 checks: 回忆杀 + 皮肤图鉴 OK")
+    # ---- v1.19.1 故障转移 + 里程碑 + 面具气泡色染色 ----
+    assert pet_extra.failover_checks()
+    assert pet_extra.milestone_checks()
+    assert pet_extra.persona_bubble_checks()
+    assert callable(ai_chat_failover)
+    assert CFG["ai_failover"] and CFG["persona_skin_enabled"]
+    _gt = pet_extra.persona_bubble_tint_for_mode("study")
+    assert _gt[1] > _gt[0]
+    assert pet_extra.persona_bubble_rgb("nostalgia") == (255, 215, 200)
+    print("  v1.19.1 checks: 故障转移 + 里程碑 + 面具气泡色 OK")
+    # ---- v1.19.2 模式皮肤：人格面具做成皮肤面板入口 ----
+    assert pet_extra.mode_skin_checks()
+    assert len(pet_extra.mode_skin_entries()) == 16
+    assert CMD_MODE_SKIN == 520
+    # 命令段不与已有段重叠：皮肤入口 520~535（16款），避开服务商 500~504
+    assert CMD_MODE_SKIN > CMD_PROVIDER_BASE + len(AI_PROVIDERS)
+    assert CMD_MODE_SKIN + len(pet_extra.MODE_SKIN_ORDER) <= 540
+    assert getattr(PetApp, "set_mode_skin", None) is not None, "缺 set_mode_skin 方法"
+    assert pet_extra.mode_persona("overlap")["name"] == "小叠"
+    assert pet_extra.effective_persona_mode("study", True, True) == "overlap"
+    # v1.19.4：7 个新模式的面具/system/气泡色齐备
+    for _k, _nm in (("code", "小码"), ("translate", "小译"), ("writing", "小笔"),
+                    ("rant", "小炮"), ("kitchen", "小厨"), ("sleep", "小眠"),
+                    ("group", "小群")):
+        assert pet_extra.mode_persona(_k)["name"] == _nm
+        assert pet_extra.NEW_MODE_SYSTEMS[_k]
+        assert pet_extra.persona_bubble_rgb(_k) == pet_extra.PERSONA_BUBBLE_RGB[_k]
+    print("  v1.19.4 checks: 7 个新聊天模式（含小群群聊）OK")
 
     print("全部自检通过。")
 

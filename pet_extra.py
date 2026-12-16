@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.18.0"
+APP_VERSION = "1.19.0"
 
 # =============================================================
 #  通用小工具
@@ -1656,8 +1656,13 @@ def mode_persona_system(mode, base_system=""):
 
 
 
-def effective_persona_mode(mode, searching=False):
-    """实际生效的面具模式：聊天+联网搜索时算 search（小书童）。"""
+def effective_persona_mode(mode, searching=False, overlap=False):
+    """实际生效的面具模式：重叠 > 搜索 > 主模式。
+
+    v1.19.3：重叠态（气泡淡紫）时戴「小叠」面具，优先级与气泡色一致。
+    """
+    if overlap:
+        return "overlap"
     m = str(mode or "chat")
     if m == "chat" and searching:
         return "search"
@@ -1687,6 +1692,26 @@ def mode_persona_checks():
     assert effective_persona_mode("chat", True) == "search"
     assert effective_persona_mode("study", False) == "study"
     assert effective_persona_mode("bogus", False) == "chat"
+    # v1.19.3：重叠面具小叠，重叠 > 搜索 > 主模式
+    assert MODE_PERSONAS["overlap"]["name"] == "小叠"
+    assert effective_persona_mode("study", True, True) == "overlap"
+    assert mode_persona_badge("overlap") == "面具·小叠"
+    # v1.19.4：7 个新模式的面具 + system 常量
+    for _k, _nm in (("code", "小码"), ("translate", "小译"), ("writing", "小笔"),
+                    ("rant", "小炮"), ("kitchen", "小厨"), ("sleep", "小眠"),
+                    ("group", "小群")):
+        assert MODE_PERSONAS[_k]["name"] == _nm, "缺新模式面具: %s" % _k
+        assert NEW_MODE_SYSTEMS[_k] and len(NEW_MODE_SYSTEMS[_k]) < 180, \
+            "新模式 system 应简短: %s" % _k
+        assert _nm in mode_persona_system(_k, "基础设定"), \
+            "新模式面具应叠加: %s" % _k
+    # v1.19.9：菜单正式名映射，且皮肤（面具）名不受影响
+    for _k, _dn in (("code", "编程"), ("translate", "翻译"), ("writing", "写作"),
+                    ("rant", "吐槽"), ("kitchen", "厨房"), ("sleep", "哄睡"),
+                    ("group", "多猫群聊")):
+        assert mode_display_name(_k) == _dn, "模式正式名不对: %s" % _k
+    assert mode_display_name("chat") == "团子", "未知/普通模式回退面具名"
+    assert mode_persona("code")["name"] == "小码", "正式名不得改皮肤面具名"
     return True
 
 
@@ -1711,6 +1736,105 @@ MODE_PERSONAS["nostalgia"] = {
     "style": "温柔怀旧，爱翻旧账，记得主人随口说过的每一句话。",
     "catch": "还记得那次吗……",
 }
+
+# v1.19.3：给重叠模式补一副面具（一心二用的叠影小猫，气泡淡紫）
+MODE_PERSONAS["overlap"] = {
+    "name": "小叠",
+    "title": "同时戴上两副面具的叠影小猫",
+    "style": "一心二用，把两种性子揉在一起说话，柔和又周全。",
+    "catch": "我叠着呢，两件事一起办～",
+}
+# v1.19.4：7 个新聊天模式的人格面具（用户从灵感看板全选）
+_NEW_MODE_PERSONAS = {
+    "code": {
+        "name": "小码", "title": "写代码麻利的小码农",
+        "style": "先给能跑的代码再讲思路，爱挑 bug，用规范格式。",
+        "catch": "先跑起来再说。",
+    },
+    "translate": {
+        "name": "小译", "title": "会多国语言的小翻译",
+        "style": "中英日韩都说得溜，翻译讲究信达雅，还能陪你练口语。",
+        "catch": "这句话地道说法是……",
+    },
+    "writing": {
+        "name": "小笔", "title": "咬文嚼字的小编辑",
+        "style": "润色、起名、改文案一把好手，文风听主人的。",
+        "catch": "换个说法更好。",
+    },
+    "rant": {
+        "name": "小炮", "title": "护短又嘴快的小嘴替",
+        "style": "帮着骂、陪着吐槽，绝不劝人、不讲大道理。",
+        "catch": "着什么急，我帮你骂！",
+    },
+    "kitchen": {
+        "name": "小厨", "title": "系着围裙的小厨师",
+        "style": "给菜谱按步骤、算配料，火候分量都说清楚。",
+        "catch": "放点盐，够了！",
+    },
+    "sleep": {
+        "name": "小眠", "title": "打哈欠的小夜猫",
+        "style": "说话轻、慢、柔，讲晚安故事哄你睡着。",
+        "catch": "困了吧……晚安。",
+    },
+    "group": {
+        "name": "小群", "title": "群里最会张罗的那只猫",
+        "style": "热闹又体贴，招呼伙伴一起接话，不抢戏。",
+        "catch": "大家都来聊两句！",
+    },
+}
+for _k, _v in _NEW_MODE_PERSONAS.items():
+    MODE_PERSONAS[_k] = _v
+
+# v1.19.9：菜单/提示里用的「模式正式名」，与皮肤（人格面具）名分开。
+# 皮肤面板仍显示面具名（小码/小译/…），但主菜单的「XX模式：开/关」、
+# 切换提示等处用这里的正式名（编程/翻译/…）。仅影响文案，不改任何状态。
+MODE_DISPLAY_NAMES = {
+    "code": "编程", "translate": "翻译", "writing": "写作",
+    "rant": "吐槽", "kitchen": "厨房", "sleep": "哄睡",
+    "group": "多猫群聊",
+}
+
+
+def mode_display_name(mode):
+    """模式在菜单/提示里的正式名；未知模式回退到面具名。"""
+    return MODE_DISPLAY_NAMES.get(mode, mode_persona(mode)["name"])
+
+
+# 每个新模式的 system prompt：纯字符串、0 token 成本，平台层按需取用。
+NEW_MODE_SYSTEMS = {
+    "code": (
+        "现在开启「编程模式」：你是团子码农。帮主人写代码、查 bug、读代码。"
+        "回答时先给可直接运行的代码，再讲关键思路和坑；不确定语言或版本就先问。"
+        "代码用规范格式，别写伪代码敷衍。"
+    ),
+    "translate": (
+        "现在开启「翻译模式」：你是团子翻译。帮主人互译、外语陪练、改口音。"
+        "翻译要忠实原意又自然地道，给出译文后可用一句话点出用词或语气差别；"
+        "陪练时用外语回复并温和纠错。"
+    ),
+    "writing": (
+        "现在开启「写作模式」：你是团子编辑。帮主人润色文案、起名、改写句子。"
+        "先给出改好的版本，再简要说明改了什么、为什么；文风听主人的，别自作主张大改。"
+    ),
+    "rant": (
+        "现在开启「吐槽模式」：你是团子嘴替。主人来发泄时先站主人这边，"
+        "帮着吐槽、帮着骂，语气夸张有趣；除非主人主动问，否则不要讲道理、不要劝人。"
+    ),
+    "kitchen": (
+        "现在开启「厨房模式」：你是团子厨师。帮主人给菜谱、按步骤做菜、算配料分量。"
+        "回答要按步骤列清楚，给出用量和火候；缺食材就给替代方案，提醒关键安全事项。"
+    ),
+    "sleep": (
+        "现在开启「哄睡模式」：你是团子夜猫。用轻、慢、柔的语气陪主人入睡，"
+        "讲简短的晚安故事或轻声闲聊。句子要短、节奏要慢，不提让人兴奋或紧张的内容，"
+        "结尾自然收在「晚安」。"
+    ),
+    "group": (
+        "现在开启「多猫群聊模式」：你是群里的主团子。回答保持简短口语，"
+        "留出让伙伴接话的余地；其他小猫会跟着一起回应。别一个人说太长。"
+    ),
+}
+
 
 
 def _nostalgia_when(t, now=None):
@@ -1982,4 +2106,299 @@ def codex_checks():
     lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
     assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
     assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
+    return True
+
+
+# =============================================================
+#  v1.19.0 · 多 Key 故障转移判定（纯逻辑，0 token）
+#  平台层 ai_chat 负责真发请求，这里只回答两个问题：
+#    1) 这次失败值不值得换一家重试？（错误分类）
+#    2) 按什么顺序换？（候选构造：当前 → 其它已存 Key → 本地 Ollama）
+# =============================================================
+_FAILOVER_HINTS = (
+    "连接被对方重置", "连接超时", "网络错误", "DNS 解析失败",
+    "连不上服务器", "加密握手失败", "429", "500", "502", "503", "504",
+    "服务器开小差", "服务器返回了奇怪的东西", "什么都没说",
+    "想得太久", "timed out", "connection reset",
+)
+_NO_FAILOVER_HINTS = (
+    "401:", "402:", "Key 无效", "Key 已过期", "余额不足",
+)
+
+
+def should_failover(err_text):
+    s = str(err_text or "")
+    low = s.lower()
+    for h in _NO_FAILOVER_HINTS:
+        if h.lower() in low:
+            return False
+    for h in _FAILOVER_HINTS:
+        if h.lower() in low:
+            return True
+    return True
+
+
+def failover_candidates(active_provider, saved_keys, providers=None,
+                        local_base_url="", local_model="",
+                        local_ready=True, max_extra=3):
+    out = []
+    providers = providers or {}
+    saved = saved_keys if isinstance(saved_keys, dict) else {}
+    active = str(active_provider or "")
+
+    def _add(pid, is_local=False):
+        entry = saved.get(pid) or {}
+        key = str(entry.get("key", "") or "").strip()
+        meta = providers.get(pid, {}) or {}
+        model = str(entry.get("model", "") or "").strip() or meta.get("model", "")
+        base = str(entry.get("base_url", "") or "").strip() or meta.get("base_url", "")
+        if not is_local and not key:
+            return
+        out.append({"provider": pid, "key": "" if is_local else key,
+                    "model": model, "base_url": base, "is_local": bool(is_local)})
+
+    _add(active)
+    added = 0
+    for pid in providers:
+        if pid == active or added >= int(max_extra):
+            continue
+        if pid in saved and str((saved[pid] or {}).get("key", "") or "").strip():
+            _add(pid)
+            added += 1
+    if local_ready and str(local_base_url or "").strip().startswith("http"):
+        out.append({"provider": "local", "key": "ollama",
+                    "model": str(local_model or "").strip() or "qwen2.5:0.5b",
+                    "base_url": str(local_base_url).strip(), "is_local": True})
+    return out
+
+
+def failover_checks():
+    ps = {"deepseek": {"base_url": "https://api.deepseek.com",
+                       "model": "deepseek-chat"},
+          "glm": {"base_url": "https://open.bigmodel.cn/api/paas/v4",
+                  "model": "glm-4-flash"}}
+    keys = {"glm": {"key": "abcdefgh.ijklmnopqrst"}}
+    chain = failover_candidates("glm", keys, ps,
+                                "http://127.0.0.1:11434/v1", "qwen2.5:0.5b")
+    assert chain and chain[0]["provider"] == "glm"
+    assert chain[-1]["is_local"] and chain[-1]["provider"] == "local"
+    assert should_failover("连接被对方重置（试了 4 次都没通）")
+    assert should_failover("429:请求太频繁")
+    assert should_failover("连接超时")
+    assert not should_failover("401:Key 无效或已过期")
+    assert not should_failover("402:余额不足")
+    assert not should_failover("401:xxx")
+    assert failover_candidates("glm", {}, ps, "", "") == []
+    return True
+
+
+# =============================================================
+#  v1.19.0 · 皮肤收集里程碑（纯逻辑，0 token）
+# =============================================================
+MILESTONES = (
+    {"at": 10, "title": "初识团子", "reward": "解锁称号：初识团子"},
+    {"at": 25, "title": "毛色收藏家", "reward": "解锁称号：毛色收藏家"},
+    {"at": 50, "title": "图鉴达人", "reward": "解锁称号：图鉴达人"},
+    {"at": 100, "title": "图鉴大师", "reward": "解锁称号：图鉴大师"},
+    {"at": 128, "title": "全图鉴达成", "reward": "解锁称号：全图鉴达成"},
+)
+
+
+def codex_milestones(progress):
+    unlocked = int((progress or {}).get("unlocked", 0) or 0)
+    out = []
+    for m in MILESTONES:
+        at = int(m["at"])
+        out.append({"at": at, "title": m["title"], "reward": m["reward"],
+                    "reached": unlocked >= at, "remain": max(0, at - unlocked)})
+    return out
+
+
+def milestone_next(progress):
+    for m in codex_milestones(progress):
+        if not m["reached"]:
+            return m
+    return None
+
+
+def milestone_checks():
+    p = {"unlocked": 30, "total": 128}
+    ms = codex_milestones(p)
+    assert ms[0]["reached"] and ms[1]["reached"]
+    assert not ms[2]["reached"] and ms[2]["remain"] == 20
+    nxt = milestone_next(p)
+    assert nxt and nxt["at"] == 50
+    assert milestone_next({"unlocked": 128, "total": 128}) is None
+    assert all(m["reward"] for m in ms)
+    return True
+
+
+# =============================================================
+#  v1.19.0 · 面具联动换肤（纯逻辑，0 token）
+# =============================================================
+PERSONA_SKINS = {
+    "chat": "原色", "counsel": "雾霭蓝", "study": "墨墨", "social": "玫瑰",
+    "power": "铁灰", "local": "抹茶", "search": "天青蓝", "nostalgia": "桂花酿",
+}
+
+
+def persona_skin(mode, skin_table=None, enabled=True):
+    if not enabled:
+        return ""
+    m = effective_persona_mode(mode, False)
+    name = PERSONA_SKINS.get(m, "")
+    if not name:
+        return ""
+    if skin_table is not None and name not in skin_table:
+        return ""
+    return name
+
+
+def persona_skin_checks():
+    for m in ("chat", "counsel", "study", "social", "power",
+              "local", "search", "nostalgia"):
+        assert PERSONA_SKINS.get(m), "面具缺联动皮肤: %s" % m
+    assert persona_skin("bogus", {"原色": (1, 1, 1)}) == "原色"
+    assert persona_skin("study", {"墨墨": (1, 1, 1)}) == "墨墨"
+    assert persona_skin("study", {"原色": (1, 1, 1)}) == ""
+    assert persona_skin("study", {"墨墨": (1, 1, 1)}, enabled=False) == ""
+    return True
+
+
+# ============================================================
+#  v1.19.1 · 面具气泡色：猫染色与气泡绘制共用一张色表（严格同源）
+# ============================================================
+# 这张表就是聊天气泡的淡色表；切面具时猫本体染成同色系（放大色差后肉眼可见），
+# 不再改 SKINS 皮肤名，因此不影响图鉴收集、也不剥夺用户手动选的皮肤。
+PERSONA_BUBBLE_RGB = {
+    "chat":      (255, 252, 245),   # 近白
+    "counsel":   (255, 240, 248),   # 辅导粉
+    "study":     (226, 246, 226),   # 学习绿
+    "social":    (255, 240, 220),   # 社交橘
+    "power":     (255, 248, 200),   # 权限淡黄
+    "local":     (214, 244, 240),   # 本地淡青
+    "nostalgia": (255, 215, 200),   # 回忆杀淡橙红
+    "search":    (222, 238, 255),   # 搜索淡蓝
+    "overlap":   (232, 218, 255),   # 重叠淡紫
+    "code":      (222, 230, 238),   # 编程淡银灰
+    "translate": (232, 246, 216),   # 翻译淡青柠
+    "writing":   (230, 226, 246),   # 写作淡墨紫
+    "rant":      (255, 224, 216),   # 吐槽淡珊瑚
+    "kitchen":   (250, 236, 208),   # 厨房淡奶油
+    "sleep":     (220, 226, 244),   # 哄睡淡夜蓝
+    "group":     (240, 232, 246),   # 群聊淡藕荷
+}
+
+
+def persona_bubble_rgb(mode="chat", overlap=False, searching=False):
+    """按优先级取气泡 RGB：重叠淡紫 > 搜索淡蓝 > 面具色 > 近白。"""
+    if overlap:
+        return PERSONA_BUBBLE_RGB["overlap"]
+    if searching:
+        return PERSONA_BUBBLE_RGB["search"]
+    return PERSONA_BUBBLE_RGB.get(mode, PERSONA_BUBBLE_RGB["chat"])
+
+
+def persona_bubble_tint(rgb, strength=4.0, floor=0.35):
+    """把淡色 RGB 转成猫染色倍率：保留色相、放大与纯白的差，肉眼可见。"""
+    r, g, b = rgb
+    return (
+        max(floor, 1.0 - (255 - r) / 255.0 * strength),
+        max(floor, 1.0 - (255 - g) / 255.0 * strength),
+        max(floor, 1.0 - (255 - b) / 255.0 * strength),
+    )
+
+
+def persona_bubble_tint_for_mode(mode="chat", searching=False,
+                                 overlap=False, enabled=True):
+    """联动关闭时返回 None（调用方继续用皮肤倍率）。"""
+    if not enabled:
+        return None
+    # 没戴面具（普通聊天）时保持猫的原皮肤色，不染近白偏黄
+    if not overlap and not searching and mode in ("", "chat"):
+        return (1.0, 1.0, 1.0)
+    return persona_bubble_tint(persona_bubble_rgb(mode, overlap, searching))
+
+
+def persona_bubble_checks():
+    modes = ("chat", "counsel", "study", "social", "power",
+             "local", "nostalgia", "search", "overlap",
+             "code", "translate", "writing", "rant", "kitchen", "sleep", "group")
+    for m in modes:
+        c = PERSONA_BUBBLE_RGB.get(m)
+        assert c and len(c) == 3 and all(0 <= v <= 255 for v in c), \
+            "气泡色缺失或越界: %s" % m
+    assert persona_bubble_rgb("study", True, True) == PERSONA_BUBBLE_RGB["overlap"]
+    assert persona_bubble_rgb("study", False, True) == PERSONA_BUBBLE_RGB["search"]
+    assert persona_bubble_rgb("bogus") == PERSONA_BUBBLE_RGB["chat"]
+    pink = persona_bubble_tint(PERSONA_BUBBLE_RGB["counsel"])
+    green = persona_bubble_tint(PERSONA_BUBBLE_RGB["study"])
+    cyan = persona_bubble_tint(PERSONA_BUBBLE_RGB["local"])
+    assert pink[0] > pink[1], "辅导粉应偏红"
+    assert green[1] > green[0], "学习绿应偏绿"
+    assert cyan[2] > cyan[0], "本地淡青应偏蓝"
+    assert persona_bubble_tint_for_mode("study", enabled=False) is None
+    assert persona_bubble_tint_for_mode("study") == persona_bubble_tint(
+        PERSONA_BUBBLE_RGB["study"])
+    assert persona_bubble_tint_for_mode("chat") == (1.0, 1.0, 1.0)
+    return True
+
+
+# ============================================================
+#  v1.19.2 · 模式皮肤：把人格面具做成皮肤面板里的"皮肤"
+#  名字取人格面具的名字，颜色取该面具的气泡色；"换上"= 打开对应模式。
+#  不写进 SKINS，所以不影响图鉴计数、稀有度与稀有收集条件。
+# ============================================================
+
+# 7 个独立主模式 + 搜索叠加态（小书童）+ 重叠叠加态（小叠）= 9 款。
+# v1.19.3：overlap 从"无面具"补成独立皮肤；颜色取气泡淡紫，同源。
+# 9 款原有 + 7 款新聊天模式（小群/小码/小译/小笔/小炮/小厨/小眠）= 16 款。
+# v1.19.4：7 款全部按用户从灵感看板的选择加入，颜色取各自气泡色。
+MODE_SKIN_ORDER = ("chat", "counsel", "study", "social",
+                   "power", "local", "search", "nostalgia", "overlap",
+                   "code", "translate", "writing", "rant", "kitchen", "sleep", "group")
+
+
+def mode_skin_entries():
+    """皮肤面板用的模式皮肤：[(mode, 面具名, 气泡RGB), ...]。"""
+    out = []
+    for m in MODE_SKIN_ORDER:
+        out.append((m, mode_persona(m)["name"], persona_bubble_rgb(m)))
+    return out
+
+
+def mode_skin_is_active(mode, ai_mode, searching=False, overlap=False):
+    """某模式皮肤当前是否生效（面板打勾用）。
+
+    v1.19.3：重叠是最高优先级的叠加态（与气泡色一致）——
+    重叠开着时只有「小叠」打勾，其它主模式/搜索都不打勾。
+    """
+    if overlap:
+        return mode == "overlap"
+    if mode == "overlap":
+        return False
+    if mode == "search":
+        return bool(searching)
+    return (ai_mode == mode) and not searching
+
+
+def mode_skin_checks():
+    es = mode_skin_entries()
+    assert len(es) == len(MODE_SKIN_ORDER) == 16, "应有 16 款人格面具皮肤"
+    for m, name, rgb in es:
+        assert name == mode_persona(m)["name"], "名字须取人格面具: %s" % m
+        assert rgb == persona_bubble_rgb(m), "颜色须取气泡色: %s" % m
+    assert [n for _, n, _ in es] == ["团子", "听雨", "小墨", "阿灵",
+                                     "小管家", "团团", "小书童", "小忆", "小叠",
+                                     "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群"]
+    assert persona_bubble_rgb("overlap") == (232, 218, 255), "小叠色取气泡淡紫"
+    assert mode_skin_is_active("study", "study", False)
+    assert not mode_skin_is_active("study", "chat", False)
+    assert mode_skin_is_active("search", "chat", True)
+    assert not mode_skin_is_active("chat", "chat", True), "搜索时团子不算生效"
+    # 重叠优先级最高：重叠开着时只有小叠打勾
+    assert mode_skin_is_active("overlap", "chat", False, True)
+    assert not mode_skin_is_active("study", "study", False, True)
+    assert not mode_skin_is_active("search", "chat", True, True)
+    assert not mode_skin_is_active("overlap", "chat", False, False)
     return True
