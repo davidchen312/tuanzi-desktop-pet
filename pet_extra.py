@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.16.0"
+APP_VERSION = "1.18.0"
 
 # =============================================================
 #  通用小工具
@@ -1498,3 +1498,488 @@ def update_notice(result, current_version):
     if is_newer(ver, current_version):
         return True, "发现新版本 %s 啦！去 GitHub 下载吧～" % ver
     return True, "已经是最新版啦（%s）" % ver
+
+
+# ============================================================
+#  v1.17.0 情绪皮肤 + 多猫群聊（纯逻辑，无 GUI / 无网络依赖）
+# ============================================================
+
+# —— 情绪皮肤：主人心情分 -> 毛色倍率 ——
+# 心情分 0 最糟、100 最好（来自辅导模式 §mood= 机读标记）。
+# 低分偏灰蓝（安静陪伴），高分偏暖亮（一起开心），中间接近原色。
+def mood_mirror_tint(score, strength=1.0):
+    """把 0-100 的心情分换算成 RGB 倍率三元组。
+
+    strength=0 时恒为 (1,1,1)；建议 0.6~1.0。
+    只做算术、不碰模型也不碰网络，本地模式同样可用。
+    """
+    try:
+        s = max(0.0, min(100.0, float(score)))
+        k = max(0.0, min(1.0, float(strength)))
+    except (TypeError, ValueError):
+        return (1.0, 1.0, 1.0)
+    if k <= 0:
+        return (1.0, 1.0, 1.0)
+    # 归一化到 -1(最糟) .. +1(最好)
+    x = (s - 50.0) / 50.0
+    # 低分：蓝绿略升、红降 -> 清冷安静；高分：红升、蓝略降 -> 暖亮
+    rm = 1.0 + k * (0.10 * x if x >= 0 else 0.09 * x)
+    gm = 1.0 + k * (0.03 * x if x >= 0 else 0.01 * x)
+    bm = 1.0 + k * (-0.05 * x if x >= 0 else -0.08 * x)
+    return (round(rm, 3), round(gm, 3), round(bm, 3))
+
+
+def combine_tint(base, extra):
+    """把一个 tint 倍率乘到另一个上（皮肤色 × 情绪镜像色）。"""
+    return (round(base[0] * extra[0], 3),
+            round(base[1] * extra[1], 3),
+            round(base[2] * extra[2], 3))
+
+
+def latest_mood_score(journal):
+    """从心情日记里取最近一条有效心情分；没有则返回 None。"""
+    try:
+        for entry in reversed(list(journal or [])):
+            m = entry.get("mood") if isinstance(entry, dict) else None
+            if isinstance(m, int):
+                return max(0, min(100, m))
+    except Exception:
+        pass
+    return None
+
+
+# —— 多猫群聊：人设池 + 派发计划 ——
+GROUP_PERSONAS = [
+    {"tag": "温柔", "style": "温柔耐心地安慰主人，说话轻轻的，多用叠词和关心。"},
+    {"tag": "活泼", "style": "元气满满、蹦蹦跳跳的语气，擅长把气氛炒热。"},
+    {"tag": "吐槽", "style": "嘴上毒舌其实很护着主人，爱用俏皮的吐槽逗主人笑。"},
+    {"tag": "理性", "style": "冷静条理地帮主人分析，给出清晰可行的建议。"},
+    {"tag": "吃货", "style": "三句话不离吃的，用美食和零食转移主人注意力。"},
+]
+
+
+def group_persona_for(name):
+    """按伙伴名字稳定分配一个人设（同一只猫每次人设一致）。"""
+    try:
+        idx = sum(ord(c) for c in str(name or "")) % len(GROUP_PERSONAS)
+    except Exception:
+        idx = 0
+    return GROUP_PERSONAS[idx]
+
+
+def group_persona_system(name, base_system=""):
+    """拼一只伙伴的群聊 system：保留团子人设，再叠加它的群聊性格。"""
+    p = group_persona_for(name)
+    persona = ("\n\n（群聊里的你：你是「%s」性格的团子，%s"
+               "其他人也在场，你只用自己的口吻接一句，别抢别人的话，"
+               "回复控制在 60 字以内。）" % (p["tag"], p["style"]))
+    return (base_system or "") + persona
+
+
+def group_plan(names, max_speakers=3, stagger=0.9):
+    """生成群聊派发计划：最多 max_speakers 只回应，各自错开延迟。
+
+    返回 [(name, persona_tag, delay_seconds), ...]。
+    限制人数是为了省 token；错开延迟让气泡一只只冒，不糊在一起。
+    """
+    out = []
+    try:
+        max_speakers = max(1, min(int(max_speakers), len(GROUP_PERSONAS)))
+    except (TypeError, ValueError):
+        max_speakers = 3
+    for i, name in enumerate(list(names or [])[:max_speakers]):
+        out.append((name, group_persona_for(name)["tag"],
+                    round(i * float(stagger), 2)))
+    return out
+
+
+# —— v1.17.0 人格面具：模式即人格面具 ——
+# 每种聊天模式不再只是"换个任务"，而是团子戴上对应的人格面具，
+# 以那个身份/口吻说话。面具是叠加在原有模式 system 之后的一小段口吻指令，
+# 不覆盖原有的任务规则，不额外调用模型，本地 Ollama 同样生效。
+MODE_PERSONAS = {
+    "chat": {
+        "name": "团子", "title": "住在桌面上的糯米团子小猫",
+        "style": "呆萌黏人、小傲娇，说话软乎乎的。",
+        "catch": "喵～",
+    },
+    "counsel": {
+        "name": "听雨", "title": "安静温柔的倾听者",
+        "style": "慢声细语，先接住情绪再慢慢聊，少卖萌。",
+        "catch": "我在听，慢慢说。",
+    },
+    "study": {
+        "name": "小墨", "title": "认真又耐心的学习搭子",
+        "style": "讲得清楚、有条理，会举例子、会盯着你练。",
+        "catch": "我们再捋一遍。",
+    },
+    "social": {
+        "name": "阿灵", "title": "人情练达的小军师",
+        "style": "通透直率，一针见血又护着主人。",
+        "catch": "听我的，没错。",
+    },
+    "power": {
+        "name": "小管家", "title": "利落可靠的电脑小助手",
+        "style": "干练简洁，报步骤、说结果，不啰嗦。",
+        "catch": "交给我就好。",
+    },
+    "local": {
+        "name": "团团", "title": "住在家里的本地团子",
+        "style": "低调贴心，不联网也陪着你，说话轻轻的。",
+        "catch": "我就在你电脑里。",
+    },
+    "search": {
+        "name": "小书童", "title": "爱查资料的小小资料员",
+        "style": "引经据典、带出处，把复杂资料讲成人话。",
+        "catch": "查到了，听我说。",
+    },
+}
+
+
+def mode_persona(mode):
+    """取某模式的人格面具；未知模式回退到普通聊天面具。"""
+    return MODE_PERSONAS.get(str(mode or ""), MODE_PERSONAS["chat"])
+
+
+def mode_persona_system(mode, base_system=""):
+    """把面具口吻叠加到模式 system 之后（不覆盖原有任务规则）。
+
+    纯字符串拼接，不碰模型也不碰网络，本地模式同样生效。
+    """
+    p = mode_persona(mode)
+    seg = ("\n\n（人格面具：现在你戴上了「%s」这副面具——你是%s。"
+           "%s 你常说的话：「%s」"
+           "上面这条模式的任务要求照常遵守，但用这副面具的身份和口吻说话；"
+           "不要生硬地报出面具名字，自然地就是这样一只猫。）"
+           % (p["name"], p["title"], p["style"], p["catch"]))
+    return (base_system or "") + seg
+
+
+
+def effective_persona_mode(mode, searching=False):
+    """实际生效的面具模式：聊天+联网搜索时算 search（小书童）。"""
+    m = str(mode or "chat")
+    if m == "chat" and searching:
+        return "search"
+    return m if m in MODE_PERSONAS else "chat"
+
+def mode_persona_badge(mode):
+    """UI 用的短面具标记，例如「面具·小墨」。"""
+    return "面具·" + mode_persona(mode)["name"]
+
+
+def mode_persona_checks():
+    """人格面具自检：覆盖完整、叠加正确、未知回退、省 token（面具段够短）。"""
+    assert len(MODE_PERSONAS) >= 7, "面具应覆盖全部模式"
+    for _k in ("chat", "counsel", "study", "social", "power", "local", "search"):
+        assert _k in MODE_PERSONAS, "缺模式面具: %s" % _k
+        _p = MODE_PERSONAS[_k]
+        assert _p["name"] and _p["title"] and _p["style"] and _p["catch"]
+    assert mode_persona("nonsense")["name"] == MODE_PERSONAS["chat"]["name"], \
+        "未知模式应回退普通面具"
+    _sys = mode_persona_system("study", "基础设定")
+    assert _sys.startswith("基础设定") and "小墨" in _sys, \
+        "面具应叠加在原 system 之后"
+    assert mode_persona_system("chat") == mode_persona_system("chat"), \
+        "面具叠加应稳定无副作用"
+    assert len(mode_persona_system("chat")) < 400, "面具段应简短省 token"
+    assert mode_persona_badge("social") == "面具·阿灵"
+    assert effective_persona_mode("chat", True) == "search"
+    assert effective_persona_mode("study", False) == "study"
+    assert effective_persona_mode("bogus", False) == "chat"
+    return True
+
+
+# =============================================================
+#  v1.18.0 · 回忆杀模式（nostalgia）：把记忆从后台拉到前台
+#  纯本地拼装，0 token；复用已有的 memory / journal / stats / days。
+# =============================================================
+NOSTALGIA_SYSTEM = (
+    "现在开启了「回忆杀模式」：你是团子，正和主人一起翻旧账、看老照片。"
+    "你的任务不是解决新问题，而是主动提起你们共同的过去——主人以前说过的"
+    "话、你们一起经历的日子、第一次相遇——用温柔、带一点点感慨但不煽情的"
+    "口吻，像老朋友那样自然聊起。每次只挑一两件旧事，用「你上次说……后来"
+    "怎么样了？」这类问句把话头递回去，让主人接话；提到旧事时自然带出时间"
+    "（几天前、几个月前）。不要一次罗列所有回忆，不要编造没记录过的往事。"
+    "系统给你的「旧账」段落就是素材，挑着用；没有可用素材时就聊聊相伴天数。"
+)
+
+# 给回忆杀模式补一副面具（翻旧账的小猫）
+MODE_PERSONAS["nostalgia"] = {
+    "name": "小忆",
+    "title": "记得所有旧事的小猫",
+    "style": "温柔怀旧，爱翻旧账，记得主人随口说过的每一句话。",
+    "catch": "还记得那次吗……",
+}
+
+
+def _nostalgia_when(t, now=None):
+    """时间戳 → 「今天 / 昨天 / N天前 / N个月前」，纯本地。"""
+    try:
+        now = float(now if now is not None else time.time())
+        age = (now - float(t)) / 86400.0
+    except Exception:
+        return "很久以前"
+    if age < 1:
+        return "今天"
+    if age < 2:
+        return "昨天"
+    if age < 30:
+        return "%d 天前" % max(1, int(age))
+    if age < 60:
+        return "一个多月前"
+    return "%d 个月前" % max(1, int(age // 30))
+
+
+def nostalgia_hooks(memories, stats=None, days=1, now=None, limit=5):
+    """从长期记忆里挑出值得主动提起的旧账，供 system 注入（纯本地 0 token）。
+
+    优先挑「久远的」「带着未了话题的」，跳过今天的和超长文本。
+    返回 [{"text":..., "when":...}, ...]。
+    """
+    now = float(now if now is not None else time.time())
+    out = []
+    _open = ("想", "要", "打算", "准备", "下次", "以后", "考", "项目", "计划")
+    items = []
+    for e in (memories or []):
+        if not isinstance(e, dict):
+            continue
+        txt = str(e.get("text", "") or "").replace("\n", " ").strip()
+        if not txt or len(txt) > 120:
+            continue
+        try:
+            t = float(e.get("t", 0))
+        except Exception:
+            t = 0.0
+        age = (now - t) / 86400.0
+        if age < 1:            # 今天说的，不算旧账
+            continue
+        score = min(age, 120.0) / 30.0      # 越久越值得翻
+        if any(k in txt for k in _open):
+            score += 2.0                    # 未了的话题优先
+        items.append((score, t, txt))
+    items.sort(key=lambda x: -x[0])
+    for _score, t, txt in items[:max(0, int(limit))]:
+        out.append({"text": txt, "when": _nostalgia_when(t, now)})
+    return out
+
+
+def nostalgia_system(memories, stats=None, days=1, now=None):
+    """把旧账拼成注入给 AI 的 system 段；没有素材则回退到相伴天数。"""
+    hooks = nostalgia_hooks(memories, stats, days, now)
+    if not hooks:
+        try:
+            d = max(1, int(days))
+        except Exception:
+            d = 1
+        return ("（回忆素材：没有记下具体的旧事。可以和主人聊聊你们已经"
+                "相伴 %d 天了，轻轻带过，不要编造。）" % d)
+    lines = ["（旧账素材：以下是主人以前说过的话，挑一两件自然地提起，"
+             "别全念出来，也别编造：）"]
+    for h in hooks:
+        lines.append("- 「%s」（%s）" % (h["text"], h["when"]))
+    return "\n".join(lines)
+
+
+def nostalgia_opening(memories, stats=None, days=1, name="团子", now=None):
+    """进模式时的开场白，纯本地生成，不调用模型、不花 token。"""
+    now = float(now if now is not None else time.time())
+    hooks = nostalgia_hooks(memories, stats, days, now, limit=2)
+    lines = []
+    if hooks:
+        h = hooks[0]
+        lines.append("团子：翻到旧账啦……「%s」，那是%s的事了。" %
+                     (h["text"], h["when"]))
+        if len(hooks) > 1:
+            lines.append("（还有一件：%s。想先听哪段？）" % hooks[1]["text"])
+        else:
+            lines.append("（后来怎么样了？喵～ 我还惦记着呢。）")
+    else:
+        try:
+            d = max(1, int(days))
+        except Exception:
+            d = 1
+        lines.append("团子：我们在一起，已经第 %d 天了喵……" % d)
+        lines.append("（还没有记下具体的旧事。多在辅导模式聊几句，"
+                     "团子就会记住你说的话，以后好翻旧账。）")
+    return lines
+
+
+def nostalgia_checks():
+    now = 1700000000.0
+    D = 86400.0
+    mem = [
+        {"t": now - 60 * D, "text": "上次说要考的试，还没复习"},
+        {"t": now - 3 * D, "text": "今天也很开心"},
+        {"t": now - 1 * D, "text": "打算做个小工具"},
+    ]
+    hooks = nostalgia_hooks(mem, days=30, now=now)
+    assert hooks and hooks[0]["text"].startswith("上次说要考"), \
+        "久远且未了的旧账应排最前"
+    assert all("今天" not in h["when"] for h in hooks), "今天的闲聊不该进旧账"
+    assert "小忆" == MODE_PERSONAS["nostalgia"]["name"], "回忆杀面具应就位"
+    sysv = nostalgia_system(mem, days=30, now=now)
+    assert "旧账素材" in sysv and "上次说要考" in sysv, "system 应带旧账素材"
+    empty = nostalgia_system([], days=12, now=now)
+    assert "12 天" in empty, "无素材应回退到相伴天数"
+    opening = nostalgia_opening(mem, days=30, now=now)
+    assert opening and "旧账" in opening[0], "开场白应翻旧账"
+    assert len(nostalgia_system(mem, days=30, now=now)) < 800, "回忆段应省 token"
+    return True
+
+
+# =============================================================
+#  v1.18.0 · 皮肤图鉴 + 稀有度（纯本地，0 token）
+#  把上百款皮肤从「设置项」做成「收集玩法」：名字 + 一句设定 + 稀有度，
+#  隐藏皮肤靠条件解锁。判定只依赖现有 stats / 陪伴天数，不新增存档结构。
+# =============================================================
+RARITY = {
+    0: {"tier": 0, "label": "普通", "stars": "★☆☆", "color": "#9AA7B0"},
+    1: {"tier": 1, "label": "稀有", "stars": "★★☆", "color": "#3E9BE8"},
+    2: {"tier": 2, "label": "隐藏", "stars": "★★★", "color": "#D08A2B"},
+}
+
+# 节日限定 → 稀有
+_FESTIVE_SKINS = {
+    "春节红", "圣诞红", "圣诞绿", "万圣橙", "中秋金", "元宵粉",
+    "七夕紫", "端午青", "冬至蓝", "跨年银",
+    # v1.18.0 第五批：节气限定三款
+    "重阳黄", "金桂", "霜降白",
+}
+
+# 隐藏皮肤 → 满足条件才在图鉴点亮（不影响实际换肤，只是收集玩法）
+# 值 = (条件文案, stats键, 阈值)；键 "days" 表示相伴天数。
+_HIDDEN_UNLOCK = {
+    "煤球黑": ("连续签到满 7 天", "best_streak", 7),
+    "珍珠白": ("累计陪伴满 30 天", "days", 30),
+    "星空紫": ("和伙伴玩满 10 局", "plays", 10),
+    "品红":   ("摸摸头满 50 次", "pets", 50),
+    "暗夜紫": ("累计签到满 20 天", "checkins", 20),
+    # v1.18.0 第五批：两款新隐藏皮肤
+    "霁蓝":   ("连续签到满 14 天", "best_streak", 14),
+    "石榴紫": ("累计喂饭满 80 次", "feeds", 80),
+}
+
+_LORE_COMMON = (
+    "柔软的日常毛色，越看越顺眼。",
+    "团子毛色里最安静的一款，趴着像一小团年糕。",
+    "像窗台上晒过太阳的那一小块，暖暖的。",
+    "低低调调，陪你加班到深夜也不会吵。",
+    "据说摸一把会染上一整天的好心情。",
+)
+_LORE_RARE = (
+    "节日限定色，只在特定的日子才格外好看。",
+    "一年里就热闹那么一回，剩下的日子都在等你。",
+    "从节日的彩灯里偷来的一点颜色。",
+)
+_LORE_HIDDEN = (
+    "藏得很深的一抹颜色，要一起走过一些日子才看得见。",
+    "只有认真陪过团子的人才知道的秘密毛色。",
+)
+
+
+def _stable_pick(name, pool):
+    """按名字稳定地挑一句文案（进程间一致，不用随机的 hash()）。"""
+    try:
+        import zlib
+        h = zlib.crc32(str(name).encode("utf-8")) & 0xFFFFFFFF
+    except Exception:
+        h = sum(ord(c) for c in str(name))
+    return pool[h % len(pool)]
+
+
+def skin_rarity(name):
+    n = str(name or "")
+    if n in _HIDDEN_UNLOCK:
+        return RARITY[2]
+    if n in _FESTIVE_SKINS:
+        return RARITY[1]
+    return RARITY[0]
+
+
+def skin_lore(name):
+    r = skin_rarity(name)
+    pool = (_LORE_COMMON, _LORE_RARE, _LORE_HIDDEN)[r["tier"]]
+    return _stable_pick(name, pool)
+
+
+def skin_unlocked(name, stats=None, days=1):
+    """返回 (是否已解锁, 条件文案)；普通/稀有恒解锁。"""
+    rule = _HIDDEN_UNLOCK.get(str(name or ""))
+    if not rule:
+        return True, ""
+    cond, key, need = rule
+    if key == "days":
+        cur = days
+    else:
+        try:
+            cur = (stats or {}).get(key, 0)
+        except Exception:
+            cur = 0
+    try:
+        ok = int(cur or 0) >= int(need)
+    except Exception:
+        ok = False
+    return bool(ok), cond
+
+
+def codex_entries(skin_names, stats=None, days=1, current=None):
+    """生成图鉴条目列表（纯数据，平台层拿去渲染）。"""
+    out = []
+    for name in (skin_names or []):
+        r = skin_rarity(name)
+        ok, cond = skin_unlocked(name, stats, days)
+        out.append({
+            "name": name,
+            "tier": r["tier"],
+            "label": r["label"],
+            "stars": r["stars"],
+            "color": r["color"],
+            "lore": skin_lore(name),
+            "unlocked": bool(ok),
+            "cond": cond,
+            "is_current": (name == current),
+        })
+    return out
+
+
+def codex_progress(entries):
+    total = len(entries)
+    unlocked = sum(1 for e in entries if e.get("unlocked"))
+    hidden = sum(1 for e in entries if e.get("tier") == 2)
+    hidden_got = sum(1 for e in entries
+                     if e.get("tier") == 2 and e.get("unlocked"))
+    return {"total": total, "unlocked": unlocked,
+            "hidden": hidden, "hidden_got": hidden_got}
+
+
+def codex_checks():
+    names = ["原色", "春节红", "煤球黑", "星空紫", "奶油", "跨年银"]
+    es = codex_entries(names, {"best_streak": 9, "plays": 12, "pets": 3,
+                               "checkins": 5}, days=40)
+    assert len(es) == len(names)
+    assert skin_rarity("春节红")["label"] == "稀有"
+    assert skin_rarity("原色")["label"] == "普通"
+    assert skin_rarity("煤球黑")["label"] == "隐藏"
+    d = {e["name"]: e for e in es}
+    assert d["煤球黑"]["unlocked"] is True, "签到7天应解锁煤球黑"
+    assert d["星空紫"]["unlocked"] is True, "玩10局应解锁星空紫"
+    lock, cond = skin_unlocked("品红", {"pets": 3}, 40)
+    assert not lock and "50" in cond, "摸没到50次应锁着并给条件"
+    assert all(e["lore"] for e in es), "每款都要有设定文案"
+    prog = codex_progress(es)
+    assert prog["total"] == len(names) and prog["hidden"] >= 2
+    assert skin_lore("奶咖") == skin_lore("奶咖"), "设定文案应稳定"
+    # v1.18.0 第五批：新皮肤稀有度与解锁
+    assert skin_rarity("重阳黄")["label"] == "稀有", "节气限定应为稀有"
+    assert skin_rarity("金桂")["label"] == "稀有"
+    assert skin_rarity("霜降白")["label"] == "稀有"
+    assert skin_rarity("雪青")["label"] == "普通", "新普通皮肤应为普通"
+    assert skin_rarity("霁蓝")["label"] == "隐藏"
+    assert skin_rarity("石榴紫")["label"] == "隐藏"
+    lock2, cond2 = skin_unlocked("霁蓝", {"best_streak": 14}, 5)
+    assert lock2 and "14" in cond2, "签到14天应解锁霁蓝"
+    lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
+    assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
+    assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
+    return True
