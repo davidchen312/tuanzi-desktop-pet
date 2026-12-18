@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "1.19.0"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.6.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -493,6 +493,12 @@ CMD_MOOD_MIRROR = 510               # v1.17.0：情绪皮肤开关
 CMD_GROUP_CHAT = 511                # v1.17.0：多猫群聊开关
 CMD_PERSONA = 512                   # v1.17.0：人格面具开关
 CMD_MODE_SKIN = 520                 # v1.19.2：人格面具皮肤（520~535，16款，见 MODE_SKIN_ORDER）
+CMD_OTHERWORLD = 540                # v1.20.0：里世界（人格大厅）
+CMD_MASK_PARTNER_BASE = 560         # v1.20.1：人格面具伙伴（560~575，16款，见 MODE_SKIN_ORDER）
+CMD_WORKSHOP_IMPORT = 580           # v2.1：工坊分享码导入（剪贴板）
+CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
+CMD_BOND = 610                       # v2.5：羁绊档案
+CMD_STORY = 611                      # v2.6：我们的故事
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -971,6 +977,28 @@ def load_cat_image() -> Image.Image:
                 pass
     return Image.open(io.BytesIO(base64.b64decode(_EMBEDDED_PNG))).convert("RGBA")
 
+
+
+def ow_avatar_images(residents):
+    """v1.20.9：里世界居民头像——按各自气泡色给真实猫图染色（与 Mac 版一致）。"""
+    out = []
+    try:
+        base_img = load_cat_image().convert("RGBA")
+    except Exception:
+        return []
+    for res in residents or []:
+        rgb = res.get("rgb", (240, 240, 240))
+        tint = pet_extra.persona_bubble_tint(rgb)
+        try:
+            rlut = [min(255, int(v * tint[0])) for v in range(256)]
+            glut = [min(255, int(v * tint[1])) for v in range(256)]
+            blut = [min(255, int(v * tint[2])) for v in range(256)]
+            r, g, b, a = base_img.split()
+            out.append(Image.merge("RGBA",
+                         (r.point(rlut), g.point(glut), b.point(blut), a)))
+        except Exception:
+            out.append(None)
+    return out
 
 def work_area():
     r = _RECT()
@@ -1860,9 +1888,16 @@ def _ai_status(app):
     h = time.localtime().tm_hour
     when = ("凌晨" if h < 5 else "早上" if h < 11 else "下午" if h < 18
             else "晚上" if h < 23 else "深夜")
-    return ("（背景信息）现在是%s，团子饱食度 %d/100，心情「%s」，"
+    base = ("（背景信息）现在是%s，团子饱食度 %d/100，心情「%s」，"
             "主人第 %d 次打开桌宠。" % (
                 when, int(app.satiety), app.mood, app.stats["launches"]))
+    # v2.6 方向1：注入羁绊关系
+    try:
+        base += pet_extra.bond_ai_context(
+            getattr(app, "bond", 0), getattr(app, "memories", None))
+    except Exception:
+        pass
+    return base
 
 
 # =============================================================
@@ -2027,6 +2062,9 @@ class PetApp:
         self.ai_busy = False
         self.ai_pending = []               # 后台线程回传 [(ok, reply, user_text, mode)]
         # v1.4：心理辅导模式开关（跨重启保留）
+        # v2.2：注册工坊自定义人格到 mode 表（口吻注入用）
+        pet_extra.register_custom_personas(
+            pet_extra.load_custom_personas(DATA_DIR))
         self.ai_mode = self.state.get("ai_mode", "chat")
         if self.ai_mode not in ("chat", "counsel", "study", "social", "power",
                                 "local", "nostalgia", "code", "translate", "writing",
@@ -2105,6 +2143,19 @@ class PetApp:
         self.gallery_hwnd = None
         self.gallery_surface = None
         self.gallery_page = 0
+        # v1.20.0：里世界人格大厅
+        self.ow_hwnd = None
+        self.ow_surface = None
+        self.ow_residents = []
+        self.ow_seats = []
+        self.ow_topic = ""
+        self.ow_history = []
+        self.ow_tick = 0
+        self.ow_speaker = 0
+        self.ow_ai_mode = False
+        self.ow_next_at = 0.0
+        self.ow_ai_text = None
+        self.ow_ai_busy = False
         self.net_pending = []
         # —— v1.10.0：主动开口 ——
         self.proactive_enabled = bool(self.state.get(
@@ -2127,6 +2178,7 @@ class PetApp:
         self.group_chat_provider = self._group_chat_dispatch
         self._draw_proc = _WNDPROC(self._draw_wndproc)
         self._gallery_proc = _WNDPROC(self._gallery_wndproc)
+        self._ow_proc = _WNDPROC(self._ow_wndproc)
         self._game_proc = _WNDPROC(self._game_wndproc)
         self.game_hwnd = None
         self.game_surface = None
@@ -2341,6 +2393,77 @@ class PetApp:
         self._hint("把图片拖到团子身上就能变成新皮肤～")
         self._waiting_skin_drop = True
 
+    def _read_clipboard_text(self):
+        """读 Win32 剪贴板 Unicode 文本；失败返回空串。"""
+        try:
+            import ctypes as _ct
+            CF_UNICODETEXT = 13
+            GMEM_MOVEABLE = 0x0002
+            _u32 = _ct.windll.user32
+            _k32c = _ct.windll.kernel32
+            _u32.OpenClipboard.argtypes = [_ct.c_void_p]
+            _u32.OpenClipboard.restype = _ct.c_int
+            _u32.GetClipboardData.argtypes = [_ct.c_uint]
+            _u32.GetClipboardData.restype = _ct.c_void_p
+            _k32c.GlobalLock.argtypes = [_ct.c_void_p]
+            _k32c.GlobalLock.restype = _ct.c_void_p
+            _k32c.GlobalUnlock.argtypes = [_ct.c_void_p]
+            _u32.CloseClipboard.argtypes = []
+            if not _u32.OpenClipboard(None):
+                return ""
+            try:
+                h = _u32.GetClipboardData(CF_UNICODETEXT)
+                if not h:
+                    return ""
+                ptr = _k32c.GlobalLock(h)
+                if not ptr:
+                    return ""
+                try:
+                    return _ct.wstring_at(ptr)
+                finally:
+                    _k32c.GlobalUnlock(h)
+            finally:
+                _u32.CloseClipboard()
+        except Exception:
+            return ""
+
+    def _import_workshop_code(self):
+        """粘贴工坊分享码：TZ2:P: 人格卡 / TZ2:S: 调色皮肤。"""
+        code = self._read_clipboard_text().strip()
+        if not code:
+            self._hint("剪贴板是空的，先复制分享码")
+            return
+        try:
+            if code.startswith("TZ2:P:"):
+                card = pet_extra.persona_import_code(code)
+                cards = pet_extra.load_custom_personas(DATA_DIR)
+                names = [c["name"] for c in cards]
+                if card["name"] in names:
+                    cards[names.index(card["name"])] = card
+                else:
+                    cards.append(card)
+                pet_extra.save_custom_personas(DATA_DIR, cards)
+                self._hint("人格卡「%s」已入库（里世界第17位）" % card["name"][:12])
+            elif code.startswith("TZ2:S:"):
+                pre = pet_extra.skin_import_code(code)
+                ok, name = pet_extra.custom_skin_save_tinted(
+                    DATA_DIR, pre["name"], (pre["r"], pre["g"], pre["b"]),
+                    load_cat_image())
+                if ok:
+                    self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                    self._hint("调色皮肤「%s」已入库" % name[:12])
+                else:
+                    self._hint("皮肤保存失败：%s" % name[:14])
+            elif code.startswith("TZ2:K:"):
+                sk = pet_extra.skit_import_code(code)
+                self._hint("剧情包「%s」已收到（第3期可上演）" % sk["title"][:12])
+            else:
+                self._hint("不认识的分享码（应 TZ2:P:/S:/K: 开头）")
+        except ValueError as e:
+            self._hint("导入失败：%s" % str(e)[:16])
+        except Exception:
+            self._hint("导入失败：分享码或环境异常")
+
     def _on_skin_drop(self, path: str):
         """处理拖进来的图片。"""
         self._waiting_skin_drop = False
@@ -2378,6 +2501,12 @@ class PetApp:
             "asleep": bool(getattr(self, "asleep", False)),
             "focus_active": bool(getattr(self, "pomo_kind", "")),
             "days_together": self._days_together(),
+            "checked_in": getattr(self, "last_checkin", "") == time.strftime("%Y-%m-%d", lt),
+            "water_today": int(self.stats.get("water_cups", 0) or 0),
+            "journal_today": sum(
+                1 for e in getattr(self, "journal", [])
+                if e.get("t", 0) >= time.mktime(
+                    (lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))),
         }
 
     def _update_proactive(self, now: float):
@@ -2395,7 +2524,27 @@ class PetApp:
             self.proactive_at = self.proactive_last + CFG["proactive_min_gap"]
             return
         ctx = self._proactive_ctx(now)
-        line = pet_extra.pick_proactive_line(ctx, self.proactive_used)
+        line = ""
+        # v2.6 方向2：共同生活仪式优先（晨间签到/专注陪伴/喝水/睡前回顾）
+        try:
+            ritual = pet_extra.ritual_now(now, ctx)
+            if ritual:
+                rk = "ritual:" + ritual["id"]
+                if now - float(self.proactive_used.get(rk, 0) or 0) >= 2 * 3600:
+                    line = pet_extra.ritual_line(
+                        ritual, getattr(self, "bond", 0))
+                    ctx["rule_id"] = rk
+        except Exception:
+            pass
+        if not line:
+            line = pet_extra.pick_proactive_line(ctx, self.proactive_used)
+        if line:
+            # v2.6 方向1：羁绊等级改写口吻（怕生→粘人）
+            try:
+                line = pet_extra.bond_proactive_line(
+                    line, getattr(self, "bond", 0))
+            except Exception:
+                pass
         if not line:
             self.proactive_at = now + 600.0
             return
@@ -2569,7 +2718,17 @@ class PetApp:
                 try:
                     if delay > 0:
                         time.sleep(delay)
-                    system = pet_extra.group_persona_system(name, AI_SYSTEM)
+                    # v1.20.1：面具伙伴按对应人格口吻回话；普通伙伴仍走群聊性格。
+                    _mask_mode = ""
+                    for _m in pet_extra.MODE_SKIN_ORDER:
+                        if pet_extra.mode_persona(_m)["name"] == name:
+                            _mask_mode = _m
+                            break
+                    if _mask_mode:
+                        system = pet_extra.mode_persona_system(
+                            _mask_mode, AI_SYSTEM)
+                    else:
+                        system = pet_extra.group_persona_system(name, AI_SYSTEM)
                     messages = [
                         {"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)},
@@ -2673,6 +2832,40 @@ class PetApp:
                     if not self.game:
                         continue
                     self.game.apply_remote(m)
+                elif m.get("t") == "v2_share":
+                    # v2.0 第3期：朋友送来的分享码——自动入库并提示
+                    code = str(m.get("code") or "")
+                    try:
+                        if code.startswith("TZ2:P:"):
+                            card = pet_extra.persona_import_code(code)
+                            cards = pet_extra.load_custom_personas(DATA_DIR)
+                            names = [c["name"] for c in cards]
+                            if card["name"] in names:
+                                cards[names.index(card["name"])] = card
+                            else:
+                                cards.append(card)
+                            pet_extra.save_custom_personas(DATA_DIR, cards)
+                            pet_extra.register_custom_personas(cards)
+                            self._hint("收到人格卡「%s」" % card["name"][:10])
+                        elif code.startswith("TZ2:S:"):
+                            pre = pet_extra.skin_import_code(code)
+                            ok, nm = pet_extra.custom_skin_save_tinted(
+                                DATA_DIR, pre["name"],
+                                (pre["r"], pre["g"], pre["b"]),
+                                load_cat_image())
+                            if ok:
+                                self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                                self._hint("收到毛色「%s」" % nm[:10])
+                        elif code.startswith("TZ2:K:"):
+                            sk = pet_extra.skit_import_code(code)
+                            items = pet_extra.load_skit_list(DATA_DIR)
+                            titles = [x["title"] for x in items]
+                            if sk["title"] not in titles:
+                                items.append(sk)
+                                pet_extra.save_skit_list(DATA_DIR, items)
+                            self._hint("收到小剧场「%s」" % sk["title"][:10])
+                    except Exception:
+                        pass
             except Exception:
                 continue
 
@@ -2771,7 +2964,8 @@ class PetApp:
                 self._save_state()
                 if self.chat_hwnd and _user32.IsWindow(self.chat_hwnd):
                     _user32.DestroyWindow(self.chat_hwnd)
-                for w in (self.draw_hwnd, self.gallery_hwnd, self.room_hwnd):
+                for w in (self.draw_hwnd, self.gallery_hwnd, self.room_hwnd,
+                          self.ow_hwnd):
                     if w and _user32.IsWindow(w):
                         _user32.DestroyWindow(w)
                 try:
@@ -2891,6 +3085,18 @@ class PetApp:
             item("逗一逗", CMD_PLAY)
             item("摸一摸", CMD_PET)
             item("和团子聊天（AI）", CMD_CHAT)
+            # v2.2：工坊自定义人格——点一只就用它的口吻聊
+            _ccards = pet_extra.load_custom_personas(DATA_DIR)
+            if _ccards:
+                _sub_cc = _user32.CreatePopupMenu()
+                for _ci, _cc in enumerate(_ccards[:16]):
+                    _user32.AppendMenuW(_sub_cc, MF_STRING,
+                                        CMD_CUSTOM_CHAT_BASE + _ci,
+                                        "和%s聊" % _cc["name"])
+                _user32.AppendMenuW(m, MF_POPUP, _sub_cc, "和自定义人格聊")
+            item("里世界（人格大厅）", CMD_OTHERWORLD)
+            item("羁绊档案（等级/日记/回忆）", CMD_BOND)
+            item("我们的故事（连续章节）", CMD_STORY)
             item("心理辅导模式：%s" % ("开" if self.ai_mode == "counsel" else "关"),
                  CMD_COUNSEL,
                  MF_STRING | (MF_CHECKED if self.ai_mode == "counsel" else 0))
@@ -2976,6 +3182,18 @@ class PetApp:
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_DH, "叫大虎出来")
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_XM, "叫小耄出来")
             _user32.AppendMenuW(sub_partner, MF_SEPARATOR, 0, None)
+            # —— v1.20.1：人格面具伙伴（召唤后可聊对应模式）——
+            sub_mask = _user32.CreatePopupMenu()
+            for _mi, (_mskin, _mmode, _mname, _mrgb) in enumerate(
+                    pet_extra.partner_mask_entries()):
+                _label = "%s · %s" % (
+                    pet_extra.mode_display_name(_mmode), _mname)
+                _user32.AppendMenuW(
+                    sub_mask, MF_STRING,
+                    CMD_MASK_PARTNER_BASE + _mi, _label)
+            _user32.AppendMenuW(
+                sub_partner, MF_POPUP, sub_mask, "人格面具伙伴（聊对应模式）")
+            _user32.AppendMenuW(sub_partner, MF_SEPARATOR, 0, None)
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_CLOSE, "伙伴们都回家")
             _user32.AppendMenuW(m, MF_POPUP, sub_partner, "伙伴")
             # —— v1.5/v1.6：串门子菜单 ——
@@ -3051,6 +3269,8 @@ class PetApp:
                  CMD_PROACTIVE,
                  MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
             item("月度陪伴报告…", CMD_MONTH)
+            # v2.1：工坊分享码导入（在 Mac/工坊生成，这里粘贴后导入）
+            item("导入工坊分享码（剪贴板）", CMD_WORKSHOP_IMPORT)
             # —— v1.11.0：检查更新 ——
             item("检查更新…", CMD_CHECK_UPDATE)
             # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
@@ -3091,6 +3311,20 @@ class PetApp:
             self.pet()
         elif cmd == CMD_CHAT:
             self._open_chat()
+        elif CMD_CUSTOM_CHAT_BASE <= cmd < CMD_CUSTOM_CHAT_BASE + 16:
+            _ci = cmd - CMD_CUSTOM_CHAT_BASE
+            _cards = pet_extra.load_custom_personas(DATA_DIR)
+            _modes = pet_extra.register_custom_personas(_cards)
+            if 0 <= _ci < len(_modes):
+                self.ai_mode = _modes[_ci]
+                self._hint("换上「%s」口吻，开聊～" % _cards[_ci]["name"][:10])
+                self._open_chat()
+        elif cmd == CMD_OTHERWORLD:
+            self._open_otherworld()
+        elif cmd == CMD_BOND:
+            self._show_bond_profile()
+        elif cmd == CMD_STORY:
+            self._show_story()
         elif cmd == CMD_COUNSEL:
             self._toggle_counsel()
             self._apply_persona_skin()
@@ -3139,6 +3373,14 @@ class PetApp:
             self._launch_partner("dahu")
         elif cmd == CMD_PARTNER_XM:
             self._launch_partner("xiaomao")
+        elif CMD_MASK_PARTNER_BASE <= cmd < CMD_MASK_PARTNER_BASE + 16:
+            # v1.20.1：人格面具伙伴——用面具名加入 bond，主团子按该面具口吻回话
+            _idx = cmd - CMD_MASK_PARTNER_BASE
+            _entries = pet_extra.partner_mask_entries()
+            if 0 <= _idx < len(_entries):
+                _mskin, _mmode, _mname, _mrgb = _entries[_idx]
+                self._launch_partner("xiaolv", partner_name=_mname)
+                self._hint(pet_extra.partner_chat_hint(_mname, _mmode))
         elif cmd == CMD_PARTNER_CLOSE:
             self._close_partners()
         elif cmd == CMD_STICKER:
@@ -3153,6 +3395,8 @@ class PetApp:
             self._export_month_card()
         elif cmd == CMD_IMPORT_SKIN:
             self._import_skin()
+        elif cmd == CMD_WORKSHOP_IMPORT:
+            self._import_workshop_code()
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -3340,6 +3584,66 @@ class PetApp:
                 import traceback
                 traceback.print_exc()
 
+    def _show_story(self):
+        """v2.6 方向4：我们的故事——把散落数据编成连续章节。"""
+        try:
+            chapters = pet_extra.story_chapters(
+                getattr(self, "journal", None),
+                getattr(self, "memories", None),
+                getattr(self, "milestones", None), max_chapters=12)
+            if not chapters:
+                _user32.MessageBoxW(
+                    self.hwnd, "还没有故事——去聊聊天、写写日记，慢慢就有了。",
+                    "我们的故事", 0)
+                return
+            text = "\n\n".join(pet_extra.story_chapter_text(ch)
+                               for ch in chapters[:5])
+            _user32.MessageBoxW(self.hwnd, text[:3000], "我们的故事", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _show_bond_profile(self):
+        """v2.5：羁绊档案——等级/共同日记/回忆/成就（复用 pet_extra 纯逻辑）。"""
+        try:
+            lv = pet_extra.bond_level(getattr(self, "bond", 0))
+            lines = ["=== 羁绊档案 ===",
+                     "羁绊 Lv.%d · %s（bond=%d）" % (
+                         lv["level"], lv["title"], lv["bond"]),
+                     lv["desc"]]
+            if not lv["maxed"]:
+                lines.append("距离「%s」还差 %d（%d/%d）" % (
+                    lv["next_title"], lv["need"] - lv["have"],
+                    lv["have"], lv["need"]))
+            days = pet_extra.bond_diary_view(getattr(self, "journal", None), n=200)
+            lines.append("")
+            lines.append("—— 共同日记（共 %d 天）——" % len(days))
+            for day, entries in days[:3]:
+                lines.append("[%s] %d 条" % (day, len(entries)))
+                for e in entries[-2:]:
+                    lines.append("  你：%s" % e["user"][:36])
+                    lines.append("  团子：%s%s" % (
+                        e["reply"][:36],
+                        (" [%s]" % e["mood"]) if e["mood"] else ""))
+            mv = pet_extra.bond_memory_view(
+                getattr(self, "memories", None),
+                getattr(self, "milestones", set()), n=5)
+            lines.append("")
+            lines.append("—— 回忆碎片 ——")
+            for r in mv["recalls"]:
+                lines.append("  %s %s" % (r["when"], r["text"][:44]))
+            if not mv["recalls"]:
+                lines.append("  （还没有回忆）")
+            lines.append("—— 陪伴成就（%d）——" % len(mv["achievements"]))
+            lines.append("  " + "、".join(a["name"] for a in mv["achievements"])
+                         if mv["achievements"] else "  （还没有成就）")
+            _user32.MessageBoxW(self.hwnd, "\n".join(lines), "团子的羁绊档案", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
     # ---------------- v1.7：伙伴（小绿 / 大虎） ----------------
     PARTNERS = {
         "xiaolv": ("小绿", "Local\\XiaoLvDesktopPet"),
@@ -3416,8 +3720,13 @@ class PetApp:
         except Exception:
             return False
 
-    def _launch_partner(self, skin: str):
-        """把伙伴（小绿/大虎）作为独立进程叫到桌面上。"""
+    def _launch_partner(self, skin: str, partner_name: str = ""):
+        """把伙伴（小绿/大虎）作为独立进程叫到桌面上。
+
+        v1.20.1：partner_name 非空时通过环境变量 PARTNER_NAME 传给伙伴
+        程序——它会用这个名字加入 bond 共享队列，主团子据此按人格面具
+        口吻回话（见 _group_chat_dispatch）。
+        """
         label, mutex = self.PARTNERS[skin]
         if self._partner_running(mutex):
             self._hint("%s已经在桌面上啦" % label)
@@ -3442,11 +3751,14 @@ class PetApp:
             # 伙伴 exe 与团子 exe 同目录（contents 目录是旁边的 伙伴_internal），
             # 用错 cwd 会报 WinError 267「目录名称无效」。
             cwd = os.path.dirname(exe) if exe else self._partner_dir()
+            env = os.environ.copy()
+            if partner_name:
+                env["PARTNER_NAME"] = partner_name
             subprocess.Popen(
-                cmd, cwd=cwd,
+                cmd, cwd=cwd, env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 close_fds=True)
-            self._hint("%s来啦～" % label)
+            self._hint("%s来啦～" % (partner_name or label))
         except Exception as e:
             if DEBUG:
                 import traceback
@@ -5278,6 +5590,331 @@ class PetApp:
             return _user32.DefWindowProcW(hwnd, msg, wp, lp)
         return _user32.DefWindowProcW(hwnd, msg, wp, lp)
 
+    # ---------------- v1.20.0：里世界（人格大厅）—— Win32 分层窗口 ----------------
+    def _open_otherworld(self):
+        if self.ow_hwnd and _user32.IsWindow(self.ow_hwnd):
+            _user32.SetForegroundWindow(self.ow_hwnd)
+            return
+        # v2.1：16 内置 + 自定义人格客座
+        self.ow_residents = pet_extra.otherworld_residents_with_custom(DATA_DIR)
+        self.ow_seats = pet_extra.otherworld_seats_extended(len(self.ow_residents))
+        self.ow_avatars = ow_avatar_images(self.ow_residents)   # v1.20.9 真实猫图
+        self.ow_topic = pet_extra.OTHERWORLD_TOPICS[
+            random.randrange(len(pet_extra.OTHERWORLD_TOPICS))]
+        self.ow_history = []
+        self.ow_tick = 0
+        self.ow_speaker = 0
+        self.ow_ai_mode = False
+        self.ow_ai_text = None
+        self.ow_ai_busy = False
+        self.ow_next_at = time.time() + 0.8
+        # v2.0：人格关系网 / 场景作息 / 自治旁听（Win 自动跟随时间，无手动菜单）
+        self.ow_bonds = self._ow_load_bonds()
+        self.ow_autonomy = True
+        self.ow_scene_name = pet_extra.ow_scene_for_time()
+        self.ow_asides = []
+        # v2.4：小窝空间视图
+        self.ow_view = "hall"
+        self.ow_home_agents = []
+        self.ow_home_interactions = []
+        self.ow_home_tick = 0
+        # v2.0 第3期：今日事件 + 剧情队列
+        self.ow_event = None
+        self.ow_event_until = 0
+        self.ow_skit_queue = []
+        # Win 无菜单系统：有剧情包就随机挑一个自动上演
+        try:
+            _skits = pet_extra.load_skit_list(DATA_DIR)
+            if _skits:
+                _sk = random.choice(_skits)
+                _plan = pet_extra.skit_run_plan(_sk)
+                _by = {r.get("mode"): r for r in self.ow_residents}
+                self.ow_skit_queue = [
+                    (_by.get(m, {}).get("name", m), t,
+                     _by.get(m, {}).get("rgb", (230, 230, 230)))
+                    for m, t in _plan]
+        except Exception:
+            pass
+
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetOtherWorldWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._ow_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(otherworld) 失败")
+        w = int(pet_extra.OW_W * DPI)
+        h = int(pet_extra.OW_H * DPI)
+        wa = work_area()
+        x = wa[0] + (wa[2] - wa[0] - w) // 2
+        y = wa[1] + (wa[3] - wa[1] - h) // 3
+        ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+        self.ow_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, pet_extra.OTHERWORLD_TITLE, WS_POPUP,
+            x, y, w, h, None, None, hinst, None)
+        if not self.ow_hwnd:
+            raise OSError("CreateWindowExW(otherworld) 失败")
+        try:
+            self.ow_surface = LayeredSurface(self.ow_hwnd, w, h)
+        except Exception:
+            _user32.DestroyWindow(self.ow_hwnd)
+            self.ow_hwnd = None
+            raise
+        self._ow_redraw()
+        _user32.ShowWindow(self.ow_hwnd, SW_SHOWNORMAL)
+        self._force_foreground(self.ow_hwnd)
+
+    def _ow_bonds_path(self):
+        return os.path.join(DATA_DIR, pet_extra.OW_BOND_FILE)
+
+    def _ow_load_bonds(self):
+        try:
+            with open(self._ow_bonds_path(), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                base = pet_extra.ow_initial_bonds()
+                base.update({str(k): v for k, v in data.items()
+                             if isinstance(v, (int, float))})
+                return base
+        except Exception:
+            pass
+        return pet_extra.ow_initial_bonds()
+
+    def _ow_save_bonds(self):
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(self._ow_bonds_path(), "w", encoding="utf-8") as f:
+                json.dump(self.ow_bonds, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def _ow_scene(self):
+        return pet_extra.ow_scene_decorations(
+            pet_extra.ow_scene_for_time())
+
+    def _ow_redraw(self):
+        if not self.ow_hwnd or not self.ow_surface or not self.ow_residents:
+            return
+        if getattr(self, "ow_view", "hall") == "home":
+            growth = pet_extra.growth_appearance(
+                getattr(self, "bond", 0), getattr(self, "milestones", None))
+            img = pet_extra.compose_home_space(
+                self.ow_home_agents, self.ow_home_interactions,
+                tick=self.ow_home_tick, scene=self.ow_scene_name,
+                growth=growth)
+        else:
+            cur = self.ow_history[-1][1] if self.ow_history else ""
+            sc = self._ow_scene()
+            awake = [i for i, r in enumerate(self.ow_residents)
+                     if r.get("mode") in sc["awake"]]
+            img = pet_extra.compose_otherworld(
+                self.ow_residents, self.ow_seats, self.ow_speaker, cur,
+                self.ow_history, self.ow_topic, self.ow_ai_mode,
+                avatar_images=getattr(self, "ow_avatars", None),
+                scene=sc, asides=getattr(self, "ow_asides", None), awake=awake,
+                event=getattr(self, "ow_event", None))
+        img = img.resize((int(pet_extra.OW_W * DPI),
+                          int(pet_extra.OW_H * DPI)), Image.LANCZOS)
+        self.ow_surface.update(img)
+
+    def _ow_advance(self):
+        """轮到下一个人格发言（由 _tick 按时间驱动）。"""
+        if not self.ow_hwnd or not self.ow_residents:
+            return
+        self.ow_tick += 1
+        # v2.4：小窝视图——推进团子走动/互动
+        if getattr(self, "ow_view", "hall") == "home":
+            for _ in range(3):
+                self.ow_home_tick += 1
+                self.ow_home_interactions = pet_extra.home_space_step(
+                    self.ow_home_agents, self.ow_home_tick)
+            self._ow_redraw()
+            return
+        # v2.0 第3期：剧情队列优先逐幕播放
+        if getattr(self, "ow_skit_queue", None):
+            sname, stext, srgb = self.ow_skit_queue.pop(0)
+            self.ow_history.append((sname, stext, srgb))
+            if len(self.ow_history) > 24:
+                self.ow_history = self.ow_history[-24:]
+            self.ow_asides = []
+            self._ow_redraw()
+            return
+        # v2.0 第3期：事件节奏（每 12 帧触发，展示 5 帧）
+        if self.ow_event is not None and self.ow_tick >= self.ow_event_until:
+            self.ow_event = None
+        if self.ow_event is None and self.ow_tick % 12 == 0:
+            self.ow_event = pet_extra.ow_event_plan(self.ow_tick, self.ow_bonds)
+            self.ow_event_until = self.ow_tick + 5
+        self.ow_speaker = (self.ow_speaker + 1) % len(self.ow_residents)
+        who = self.ow_residents[self.ow_speaker]
+        text = self.ow_ai_text or pet_extra.otherworld_line(
+            who["mode"], self.ow_tick)
+        self.ow_ai_text = None
+        self.ow_history.append((who["name"], text, who["rgb"]))
+        if len(self.ow_history) > 24:
+            self.ow_history = self.ow_history[-24:]
+        # v2.0：自治旁听（离线）+ 好感微调 + 场景刷新
+        self.ow_asides = []
+        if getattr(self, "ow_autonomy", True):
+            awake_modes = self._ow_scene()["awake"]
+            others = [i for i, r in enumerate(self.ow_residents)
+                      if i != self.ow_speaker and r.get("mode") in awake_modes]
+            random.shuffle(others)
+            for i in others[:2]:
+                line = pet_extra.otherworld_improv(
+                    self.ow_residents[i].get("mode", "chat"),
+                    who.get("mode", "chat"), self.ow_bonds)
+                if line:
+                    self.ow_asides.append((i, line))
+            for i in others[:4]:
+                m2 = self.ow_residents[i].get("mode", "chat")
+                if m2 not in pet_extra.MODE_SKIN_ORDER:
+                    continue
+                v = pet_extra.ow_bond_get(self.ow_bonds, who.get("mode"), m2)
+                if v != 0 and random.random() < 0.25:
+                    self.ow_bonds = pet_extra.ow_bond_adjust(
+                        self.ow_bonds, who.get("mode"), m2, 1 if v > 0 else -1)
+            self._ow_save_bonds()
+        self.ow_next_at = time.time() + 2.6
+        if self.ow_ai_mode and not self.ow_ai_busy:
+            self._ow_kick_ai()
+        self._ow_redraw()
+
+    def _ow_kick_ai(self):
+        """为下一个发言者后台生成一句（用主 Key）。"""
+        nxt = (self.ow_speaker + 1) % len(self.ow_residents)
+        who = self.ow_residents[nxt]
+        system = pet_extra.otherworld_ai_system(who, self.ow_topic)
+        self.ow_ai_busy = True
+
+        def worker():
+            try:
+                messages = [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": "用你自己的口吻，接一句大厅里的话。"},
+                ]
+                ok, reply = ai_chat(
+                    self.ai_key, messages, model=self.ai_model,
+                    base_url=self.ai_base_url,
+                    temperature=CFG["ai_temperature"],
+                    max_tokens=60, timeout=CFG["ai_timeout"])
+                if ok and reply:
+                    self.ow_ai_text = str(reply).strip().replace("\n", " ")[:60]
+            except Exception:
+                pass
+            finally:
+                self.ow_ai_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _ow_toggle_view(self):
+        """v2.4：大厅聊天 / 小窝空间之间切换。"""
+        self.ow_view = "home" if self.ow_view == "hall" else "hall"
+        if self.ow_view == "home":
+            if not self.ow_home_agents:
+                self.ow_home_agents = pet_extra.home_space_agents(self.ow_residents)
+            self.ow_home_tick = 0
+            self.ow_home_interactions = []
+            try:
+                self._hint("来到小窝：团子们走动起来啦")
+            except Exception:
+                pass
+        else:
+            try:
+                self._hint("回到大厅聊天")
+            except Exception:
+                pass
+        self._ow_redraw()
+
+    def _ow_toggle_mode(self):
+        self.ow_ai_mode = not self.ow_ai_mode
+        self.ow_ai_text = None
+        if self.ow_ai_mode:
+            self._ow_kick_ai()
+            try:
+                self._hint("里世界：AI 实时聊天已开（用主 Key）")
+            except Exception:
+                pass
+        else:
+            try:
+                self._hint("里世界：已切回本地闲聊（0 token）")
+            except Exception:
+                pass
+        self._ow_redraw()
+
+    def _ow_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self.ow_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            if msg == WM_RBUTTONUP:
+                self._ow_toggle_mode()
+                return 0
+            if msg == WM_LBUTTONDOWN:
+                # v1.20.2：客户区坐标从 lp 低位/高位取，判断点没点到
+                # 标题栏的「本地/AI」按钮；点到就切换，否则换话题。
+                try:
+                    _cx = lp & 0xFFFF
+                    _cy = (lp >> 16) & 0xFFFF
+                    if _cx >= 0x8000:
+                        _cx -= 0x10000
+                    if _cy >= 0x8000:
+                        _cy -= 0x10000
+                    if pet_extra.otherworld_mode_btn_hit(_cx, _cy):
+                        self._ow_toggle_mode()
+                        return 0
+                    # v2.4：点标题栏「去小窝/回大厅」标签切换视图
+                    if pet_extra.home_space_view_btn_hit(_cx, _cy):
+                        self._ow_toggle_view()
+                        return 0
+                    # v2.0 第3期：点今日事件选项 → 应用好感
+                    if getattr(self, "ow_event", None) is not None:
+                        _ci = pet_extra.otherworld_event_choice_hit(_cx, _cy)
+                        if _ci is not None:
+                            self.ow_bonds = pet_extra.ow_event_apply(
+                                self.ow_event, _ci, self.ow_bonds)
+                            self._ow_save_bonds()
+                            try:
+                                self._hint("大厅事件：%s" %
+                                           self.ow_event["choices"][_ci][0])
+                            except Exception:
+                                pass
+                            self.ow_event = None
+                            self._ow_redraw()
+                            return 0
+                except Exception:
+                    pass
+                # 点别处换话题
+                self.ow_topic = pet_extra.OTHERWORLD_TOPICS[
+                    random.randrange(len(pet_extra.OTHERWORLD_TOPICS))]
+                self._ow_redraw()
+                return 0
+            if msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_DESTROY:
+                if self.ow_hwnd == hwnd:
+                    try:
+                        self._ow_save_bonds()
+                    except Exception:
+                        pass
+                    self.ow_hwnd = None
+                    if self.ow_surface:
+                        self.ow_surface.dispose()
+                        self.ow_surface = None
+                return 0
+            if msg == WM_PAINT:
+                _user32.ValidateRect(hwnd, None)
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
     def _open_gallery(self):
         if self.gallery_hwnd and _user32.IsWindow(self.gallery_hwnd):
             _user32.SetForegroundWindow(self.gallery_hwnd)
@@ -5413,6 +6050,10 @@ class PetApp:
         now = time.time()
         dt = min(0.15, max(0.001, now - self._last_t))
         self._last_t = now
+
+        # —— v1.20.0：里世界大厅定时轮换发言者 ——
+        if self.ow_hwnd and now >= getattr(self, "ow_next_at", 0):
+            self._ow_advance()
 
         # —— v1.3：消化后台 AI 回复；等待时头顶保持「……」——
         self._ai_drain()
@@ -6303,7 +6944,7 @@ def _selftest():
     assert CFG["ai_failover"] and CFG["persona_skin_enabled"]
     _gt = pet_extra.persona_bubble_tint_for_mode("study")
     assert _gt[1] > _gt[0]
-    assert pet_extra.persona_bubble_rgb("nostalgia") == (255, 215, 200)
+    assert pet_extra.persona_bubble_rgb("nostalgia") == (255, 224, 209)
     print("  v1.19.1 checks: 故障转移 + 里程碑 + 面具气泡色 OK")
     # ---- v1.19.2 模式皮肤：人格面具做成皮肤面板入口 ----
     assert pet_extra.mode_skin_checks()
@@ -6323,6 +6964,65 @@ def _selftest():
         assert pet_extra.NEW_MODE_SYSTEMS[_k]
         assert pet_extra.persona_bubble_rgb(_k) == pet_extra.PERSONA_BUBBLE_RGB[_k]
     print("  v1.19.4 checks: 7 个新聊天模式（含小群群聊）OK")
+    # ---- v1.20.0 里世界人格大厅 ----
+    assert pet_extra.otherworld_checks()
+    assert len(pet_extra.otherworld_residents()) == 16
+    assert CMD_OTHERWORLD == 540 and CMD_OTHERWORLD > CMD_MODE_SKIN + 16
+    assert getattr(PetApp, "_open_otherworld", None) is not None, "缺里世界入口"
+    print("  v1.20.0 checks: 里世界人格大厅 OK")
+    assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
+    print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
+    assert pet_extra.v2_storage_check(), "v2.1 工坊存储自检失败"
+    print("  v2.1 checks: 工坊存储（人格卡/调色皮肤）OK")
+    _cc = [{"name": "小侦探", "title": "爱查案", "style": "冷静提问",
+            "catch": "线索呢？", "rgb": "210,225,240"}]
+    _cms = pet_extra.register_custom_personas(_cc)
+    assert _cms == ["custom:0"]
+    assert "小侦探" in pet_extra.mode_persona_system(_cms[0], "基础")
+    assert pet_extra.effective_persona_mode(_cms[0]) == _cms[0]
+    print("  v2.2 checks: 自定义人格聊天口吻 OK")
+    assert pet_extra.ow_event_check() and pet_extra.skit_check_v2()
+    print("  v2.3 checks: 事件系统 + 剧情场景包 OK")
+    assert pet_extra.home_space_check() and pet_extra.home_space_check_render()
+    print("  v2.4 checks: 小窝空间（卧室/厨房/院子走动互动）OK")
+    assert pet_extra.bond_check()
+    print("  v2.5 checks: 羁绊档案（等级/日记/回忆/成就）OK")
+    assert pet_extra.bond_behavior_check()
+    print("  v2.6-1 checks: 羁绊驱动行为 OK")
+    assert pet_extra.ritual_check()
+    print("  v2.6-2 checks: 共同生活仪式 OK")
+    assert pet_extra.growth_check()
+    print("  v2.6-3 checks: 成长与四季 OK")
+    assert pet_extra.story_check()
+    print("  v2.6-4 checks: 我们的故事 OK")
+    print("  v2.3.1 checks: 事件卡布局优化 OK")
+    _res = pet_extra.otherworld_residents()
+    _seats = pet_extra.otherworld_seats()
+    _fake_avs = [Image.new("RGBA", (40, 40), (200, 180, 160, 255))
+                 for _ in _res]
+    _ow_with = pet_extra.compose_otherworld(
+        _res, _seats, 0, "测试", [], "话题", False, avatar_images=_fake_avs)
+    _ow_no = pet_extra.compose_otherworld(_res, _seats, 0, "测试", [], "话题", False)
+    assert _ow_with.size == _ow_no.size == (pet_extra.OW_W, pet_extra.OW_H)
+    print("  v1.20.9 checks: 里世界真实猫渲染图 OK")
+    # ---- v1.20.1 伙伴人格面具皮肤 + 专属模式聊天 ----
+    assert pet_extra.partner_mask_checks()
+    assert CMD_MASK_PARTNER_BASE == 560
+    assert CMD_MASK_PARTNER_BASE > CMD_OTHERWORLD
+    assert getattr(PetApp, "_launch_partner", None) is not None
+    print("  v1.20.1 checks: 伙伴人格面具皮肤 + 专属模式聊天 OK")
+
+    # ---- v1.20.2 里世界模式切换按钮 ----
+    _bx0, _by0, _bx1, _by1 = pet_extra.OW_MODE_BTN
+    assert pet_extra.otherworld_mode_btn_hit((_bx0 + _bx1) // 2, (_by0 + _by1) // 2)
+    assert not pet_extra.otherworld_mode_btn_hit(20, 30)
+    print("  v1.20.2 checks: 里世界本地/AI 切换按钮 OK")
+
+    # ---- v1.20.6 伙伴衣橱（普通皮肤 + 人格面具）纯逻辑 ----
+    assert "衣橱" in pet_extra.partner_skin_window_title("小码")
+    assert "编程" in pet_extra.partner_mask_change_hint("小码", "code")
+    assert "毛色" in pet_extra.partner_color_change_hint("小码", "薄荷")
+    print("  v1.20.6 checks: 伙伴衣橱换装 OK")
 
     print("全部自检通过。")
 

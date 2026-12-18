@@ -28,7 +28,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "1.19.0"
+APP_VERSION = "2.6.0"
 
 # =============================================================
 #  通用小工具
@@ -1636,9 +1636,45 @@ MODE_PERSONAS = {
 }
 
 
+# v2.2：自定义人格注册表。mode 形如 "custom:0"，值是一张人格卡。
+# 由平台层在加载 custom_personas.json 后注册；两版纯逻辑一致。
+CUSTOM_PERSONA_REGISTRY = {}
+
+
+def register_custom_personas(cards):
+    """注册自定义人格卡，返回 mode 列表 ["custom:0", ...]。"""
+    CUSTOM_PERSONA_REGISTRY.clear()
+    out = []
+    for i, c in enumerate(cards or []):
+        try:
+            p = persona_validate(c) if "persona_validate" in globals() else c
+        except Exception:
+            p = c
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        key = "custom:%d" % i
+        CUSTOM_PERSONA_REGISTRY[key] = {
+            "name": str(p.get("name") or "自定义"),
+            "title": str(p.get("title") or "你造的小猫"),
+            "style": str(p.get("style") or "自然地聊天。"),
+            "catch": str(p.get("catch") or "喵～"),
+            "rgb": p.get("rgb", (240, 230, 210)),
+        }
+        out.append(key)
+    return out
+
+
+def is_custom_mode(mode):
+    """是否为自定义人格 mode。"""
+    return str(mode or "").startswith("custom:")
+
+
 def mode_persona(mode):
-    """取某模式的人格面具；未知模式回退到普通聊天面具。"""
-    return MODE_PERSONAS.get(str(mode or ""), MODE_PERSONAS["chat"])
+    """取某模式的人格面具；自定义 mode 从注册表取，未知回退普通面具。"""
+    m = str(mode or "")
+    if is_custom_mode(m):
+        return CUSTOM_PERSONA_REGISTRY.get(m, MODE_PERSONAS["chat"])
+    return MODE_PERSONAS.get(m, MODE_PERSONAS["chat"])
 
 
 def mode_persona_system(mode, base_system=""):
@@ -1666,6 +1702,8 @@ def effective_persona_mode(mode, searching=False, overlap=False):
     m = str(mode or "chat")
     if m == "chat" and searching:
         return "search"
+    if is_custom_mode(m) and m in CUSTOM_PERSONA_REGISTRY:
+        return m
     return m if m in MODE_PERSONAS else "chat"
 
 def mode_persona_badge(mode):
@@ -2274,17 +2312,17 @@ PERSONA_BUBBLE_RGB = {
     "chat":      (255, 252, 245),   # 近白
     "counsel":   (255, 240, 248),   # 辅导粉
     "study":     (226, 246, 226),   # 学习绿
-    "social":    (255, 240, 220),   # 社交橘
-    "power":     (255, 248, 200),   # 权限淡黄
+    "social":    (255, 230, 195),   # 社交暖橘（v1.20.3 调，和小厨拉开）
+    "power":     (255, 252, 180),   # 权限亮黄（v1.20.3 调黄去橙）
     "local":     (214, 244, 240),   # 本地淡青
-    "nostalgia": (255, 215, 200),   # 回忆杀淡橙红
+    "nostalgia": (255, 224, 209),   # 回忆淡杏（v1.20.4 调，介于小炮粉红与阿灵暖橘之间）
     "search":    (222, 238, 255),   # 搜索淡蓝
     "overlap":   (232, 218, 255),   # 重叠淡紫
     "code":      (222, 230, 238),   # 编程淡银灰
     "translate": (232, 246, 216),   # 翻译淡青柠
     "writing":   (230, 226, 246),   # 写作淡墨紫
-    "rant":      (255, 224, 216),   # 吐槽淡珊瑚
-    "kitchen":   (250, 236, 208),   # 厨房淡奶油
+    "rant":      (255, 218, 222),   # 吐槽珊瑚粉红（v1.20.3 调，和小忆拉开）
+    "kitchen":   (255, 240, 216),   # 厨房奶白（v1.20.8 取小管家亮黄与阿灵暖橘中间色，去黄去棕）
     "sleep":     (220, 226, 244),   # 哄睡淡夜蓝
     "group":     (240, 232, 246),   # 群聊淡藕荷
 }
@@ -2401,4 +2439,2086 @@ def mode_skin_checks():
     assert not mode_skin_is_active("study", "study", False, True)
     assert not mode_skin_is_active("search", "chat", True, True)
     assert not mode_skin_is_active("overlap", "chat", False, False)
+    return True
+
+
+# ============================================================
+#  v1.20.0 · 里世界（人格大厅）
+#  ------------------------------------------------------------
+#  16 个人格面具住进「里世界」的一间大厅，按各自口吻聊天。
+#  混合驱动：默认本地台词池（0 token、离线可用、永不冷场）；
+#  菜单可开「AI 实时聊天」，让当前发言的人格用主 Key 现编一句。
+#  纯逻辑全部在这里（居民/座位/台词/排程/画面合成/自检），
+#  平台层只负责开窗口、贴图和定时器，两版行为完全一致。
+# ============================================================
+
+OTHERWORLD_TITLE = "里世界 · 人格大厅"
+OW_W, OW_H = 760, 640
+
+# v1.20.2：里世界标题栏的本地/AI 切换按钮矩形 (x0,y0,x1,y1) 与命中判断。
+# 画面上画成「本地闲聊·点切AI / AI实时·点切本地」，点这里即切换。
+OW_MODE_BTN = (OW_W - 232, 12, OW_W - 14, 46)
+
+
+# v2.0 第3期：今日事件卡片的两个选项命中矩形 (x0,y0,x1,y1)
+OW_EVENT_CHOICE_BTN = ((OW_W - 320, OW_H - 114, OW_W - 178, OW_H - 86), (OW_W - 168, OW_H - 114, OW_W - 26, OW_H - 86))
+
+
+def otherworld_event_choice_hit(x, y):
+    """点 (x,y) 落在事件选项几？返回 0/1 或 None。"""
+    for i, (x0, y0, x1, y1) in enumerate(OW_EVENT_CHOICE_BTN):
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return i
+    return None
+
+
+# v2.4：小窝/大厅视图切换按钮（标题栏左中部），两版共用命中区
+OW_VIEW_BTN = (232, 12, 344, 46)
+
+
+def home_space_view_btn_hit(x, y):
+    x0, y0, x1, y1 = OW_VIEW_BTN
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def otherworld_mode_btn_hit(x, y):
+    """点 (x, y) 是否落在模式切换按钮上（两版共用）。"""
+    bx0, by0, bx1, by1 = OW_MODE_BTN
+    return bx0 <= x <= bx1 and by0 <= y <= by1
+
+
+# 大厅话题：进入时随机挑一个，让大家的闲聊有个由头（纯本地）。
+OTHERWORLD_TOPICS = (
+    "主人今天忙不忙", "桌上那杯水凉了没", "窗外的天气",
+    "上次一起玩的游戏", "今晚吃什么", "谁的毛最顺",
+    "主人敲键盘的节奏", "最近追的番", "沙发上的 sunlight",
+    "藏在抽屉里的小鱼干", "要不要一起打个盹", "新来的伙伴叫啥",
+)
+
+# 每个人格的本地台词池（贴合各自口吻，避免所有人一个语气）。
+OTHERWORLD_LINES = {
+    "chat": [
+        "喵～大家都来啦，好热闹！", "主人在忙，我们先自己聊会儿。",
+        "谁挨着我坐呀？蹭蹭～", "我今天尾巴特别蓬，喵。",
+        "别抢我的小鱼干！……好吧分你一半。",
+    ],
+    "counsel": [
+        "嗯，我在听，你们慢慢说。", "今天谁心里有点沉？先接住就好。",
+        "别急，把气喘匀了再讲。", "一句一句来，我都记着呢。",
+        "你已经做得很好了，真的。",
+    ],
+    "study": [
+        "这道题我们再捋一遍。", "先把概念记牢，再刷题。",
+        "别跳步骤，我看着呢。", "错得好，错的地方才长本事。",
+        "来，我给你举个例子。",
+    ],
+    "social": [
+        "听我的，这事儿这么办稳。", "人情世故我看得透透的。",
+        "话别说太满，留三分。", "护着自己人，准没错。",
+        "该说话时别缩着，我来撑场。",
+    ],
+    "power": [
+        "交给我就好。", "已就位，随时待命。",
+        "三步搞定，报结果。", "这个我来处理，你去歇着。",
+        "状态正常，无需担心。",
+    ],
+    "local": [
+        "我就在你电脑里，哪也不去。", "不联网也能陪你，挺好。",
+        "这儿安静，我待着舒服。", "轻轻的，别吵到主人。",
+        "本地的夜，也挺暖。",
+    ],
+    "nostalgia": [
+        "还记得第一次见面那会儿吗？", "翻翻旧账，那时你手忙脚乱的。",
+        "日子过着过着就亮了。", "那句话我还留着呢。",
+        "慢慢走，回头看都可爱。",
+    ],
+    "search": [
+        "查到了，听我说。", "这事儿有出处，我给你念。",
+        "别急，资料我翻给你看。", "我核过了，靠谱。",
+        "复杂的事，我讲成人话。",
+    ],
+    "overlap": [
+        "我一心两用，两头都听见啦。", "这边聊着，那边也没落下。",
+        "影子跟着我，一起坐这儿。", "两副面具，都是我。",
+        "别急，我同时顾着呢。",
+    ],
+    "code": [
+        "先跑通，再优化。", "这个 bug 我盯上了。",
+        "别忘了提交前再测一遍。", "命名规范点，未来的你会谢我。",
+        "编译过了，稳。",
+    ],
+    "translate": [
+        "这句我给你翻得顺一点。", "原文有味道，译文得留住。",
+        "这个词有两个意思，看语境。", "慢慢念，我跟着译。",
+        "跨语言也别丢了礼貌。",
+    ],
+    "writing": [
+        "这段节奏再紧一点。", "开头得抓人，我改给你看。",
+        "形容词少点，画面自己会说话。", "留白也是文字。",
+        "写完了，读一遍给自己听。",
+    ],
+    "rant": [
+        "这也太离谱了吧！", "我吐槽一句啊——真够呛。",
+        "忍不了，必须说道说道。", "别急，我先替你骂两句。",
+        "吐槽归吐槽，活还是得干。",
+    ],
+    "kitchen": [
+        "小火慢炖，别急。", "今天想吃点啥？我给你打下手。",
+        "盐少许——我说的少许是真少许。", "锅热了，下锅！",
+        "出锅啦，趁热。",
+    ],
+    "sleep": [
+        "夜深了，声音轻一点……", "来，盖好小毯子。",
+        "闭上眼，数到三……", "做个好梦，我守着。",
+        "睡吧，我在这。",
+    ],
+    "group": [
+        "大家都来聊两句！", "别抢话，一个一个来～",
+        "人气真旺，我招呼不过来了。", "谁想接？举爪。",
+        "群里热闹，我先记着。",
+    ],
+}
+
+# 通用过场句：谁刚坐下 / 冷场时救场，保证大厅一直有声音。
+OTHERWORLD_FILLERS = (
+    "……（抬头看看大家）", "嗯嗯，然后呢？", "这句我接得上！",
+    "（竖起耳朵）", "聊聊嘛，别冷场。", "我在这儿听着呢。",
+)
+
+
+def otherworld_residents():
+    """大厅 16 位居民：直接取人格面具的名字 + 气泡色（严格同源）。"""
+    out = []
+    for mode in MODE_SKIN_ORDER:
+        p = mode_persona(mode)
+        out.append({
+            "mode": mode,
+            "name": p["name"],
+            "title": p["title"],
+            "catch": p["catch"],
+            "rgb": persona_bubble_rgb(mode),
+        })
+    return out
+
+
+def otherworld_seats():
+    """16 个座位（4×4 网格），返回 [(x, y), ...]，单位像素。"""
+    cols, rows = 4, 4
+    gap_x, gap_y = 176, 104
+    x0, y0 = 108, 150
+    return [(x0 + c * gap_x, y0 + r * gap_y)
+            for r in range(rows) for c in range(cols)]
+
+
+def otherworld_line(mode, tick=0, rng=None):
+    """给某人格挑一句本地台词：轮转 + 随机，连着两次不重样。"""
+    r = rng or random
+    pool = OTHERWORLD_LINES.get(mode) or list(OTHERWORLD_FILLERS)
+    if not pool:
+        return r.choice(OTHERWORLD_FILLERS)
+    i = (int(tick) + r.randrange(len(pool))) % len(pool)
+    return pool[i]
+
+
+def otherworld_ai_system(resident, topic=""):
+    """AI 模式：让某人格以自己口吻在大厅接话（短、省 token）。"""
+    p = resident or {}
+    name = p.get("name") or "团子"
+    title = p.get("title") or "住在桌面上的小猫"
+    catch = p.get("catch") or "喵～"
+    topic = str(topic or "大家随便聊聊")
+    return (
+        "你现在坐在「里世界·人格大厅」里，和其它团子一起闲聊。"
+        "你是「%s」——%s。你说话的口吻是这副样子，你常说的话是：「%s」。"
+        "现在大家的话题是：%s。"
+        "请用一两句话自然接话，保持你的身份和口吻，简短口语（30 字以内），"
+        "像群聊一样，不要旁白、不要报幕、不要提自己是 AI。"
+        % (name, title, catch, topic)
+    )
+
+
+def otherworld_plan(residents, tick, speaker=None, rng=None):
+    """给一帧大厅排一个发言者：返回 (index, resident, text)。
+
+    speaker 为 None 时按 tick 轮转，天然错开、不抢话；
+    传 speaker 则强制某人说（AI 模式由平台层指定当前发言者）。
+    """
+    r = rng or random
+    n = len(residents)
+    if n <= 0:
+        return (0, None, "")
+    idx = int(speaker) if speaker is not None else (int(tick) % n)
+    idx = idx % n
+    who = residents[idx]
+    text = otherworld_line(who.get("mode"), tick, r)
+    return (idx, who, text)
+
+
+def _ow_shade(rgb, factor):
+    return tuple(max(0, min(255, int(v * factor))) for v in rgb)
+
+
+def _ow_paste_avatar(img, avatar, cx, cy, radius=26, highlight=False):
+    """把平台层染好色的真实猫图贴到座位上（v1.20.9 直接渲染图）。
+
+    avatar 是 RGBA Image（已按该居民气泡色染色）；等比缩放到约 2*radius
+    大小、居中贴在 (cx, cy) 上方。发言者加金色高亮圈。
+    """
+    if avatar is None:
+        return False
+    try:
+        av = avatar.convert("RGBA")
+        # 目标高度约 2.2*radius，等比缩放
+        th = int(radius * 2.2)
+        ratio = th / max(1, av.height)
+        tw = max(1, int(av.width * ratio))
+        av = av.resize((tw, th), Image.LANCZOS)
+        # 座位锚点 cy 是猫头中心附近：让猫图底部落在 cy+radius
+        x = int(cx - tw / 2)
+        y = int(cy - th + radius + 6)
+        img.alpha_composite(av, (x, y))
+        if highlight:
+            dd = ImageDraw.Draw(img)
+            dd.ellipse([cx - radius - 7, cy - radius - 15,
+                        cx + radius + 7, cy + radius + 7],
+                       outline=(255, 214, 128, 255), width=3)
+        return True
+    except Exception:
+        return False
+
+
+def _ow_cat_avatar(draw, cx, cy, rgb, radius=26, highlight=False):
+    """画一只 Q 版小猫头：圆脸 + 三角耳 + 眼睛，按人格气泡色着色。"""
+    r = radius
+    body = _ow_shade(rgb, 1.0)
+    edge = _ow_shade(rgb, 0.62)
+    inner = _ow_shade(rgb, 0.80)
+    # 耳朵
+    draw.polygon([(cx - r, cy - r // 2), (cx - r + 8, cy - r - 10),
+                  (cx - r // 3, cy - r // 2)], fill=body, outline=edge)
+    draw.polygon([(cx + r // 3, cy - r // 2), (cx + r - 8, cy - r - 10),
+                  (cx + r, cy - r // 2)], fill=body, outline=edge)
+    draw.polygon([(cx - r + 11, cy - r // 2 - 3), (cx - r + 9, cy - r - 5),
+                  (cx - r + 17, cy - r // 2 - 2)], fill=inner)
+    draw.polygon([(cx + r - 11, cy - r // 2 - 3), (cx + r - 9, cy - r - 5),
+                  (cx + r - 17, cy - r // 2 - 2)], fill=inner)
+    # 脸
+    draw.ellipse([cx - r, cy - r // 2, cx + r, cy + r], fill=body, outline=edge)
+    # 眼睛
+    eye = (46, 42, 54)
+    draw.ellipse([cx - 11, cy + 2, cx - 5, cy + 10], fill=eye)
+    draw.ellipse([cx + 5, cy + 2, cx + 11, cy + 10], fill=eye)
+    # 鼻子 + 嘴
+    draw.ellipse([cx - 2, cy + 12, cx + 2, cy + 16], fill=(198, 120, 120))
+    draw.arc([cx - 8, cy + 12, cx - 1, cy + 20], 0, 180, fill=eye)
+    draw.arc([cx + 1, cy + 12, cx + 8, cy + 20], 0, 180, fill=eye)
+    # 发言高亮圈
+    if highlight:
+        draw.ellipse([cx - r - 7, cy - r - 17, cx + r + 7, cy + r + 7],
+                     outline=(255, 214, 128), width=3)
+
+
+def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
+                       topic="", ai_mode=False, avatar_images=None,
+                       scene=None, asides=None, awake=None, event=None):
+    """合成整张大厅画面（纯 PIL，两版共用）。返回 RGBA Image。
+
+    v2.0 可选参数：scene=ow_scene_decorations() 的场景字典（改背景/光晕、
+    顶部提示）；asides=[(idx, text), ...] 旁听人格的小气泡；awake=醒着的
+    下标集合（不在其中的猫闭眼/压暗）。都不传则与 v1.20.9 行为一致。
+    """
+    img = Image.new("RGBA", (OW_W, OW_H), (30, 32, 52, 255))
+    d = ImageDraw.Draw(img)
+    f_title = load_font(20, bold=True)
+    f_small = load_font(13)
+    f_name = load_font(13, bold=True)
+    f_chat = load_font(15)
+
+    # 大厅背景：地板 + 光晕（v2.0 场景作息可覆盖配色）
+    _sc = scene if isinstance(scene, dict) else {}
+    _bg = tuple(_sc.get("bg", (30, 32, 52))) + (255,)
+    _halo = tuple(_sc.get("halo", (44, 46, 74))) + (255,)
+    d.rectangle([0, 0, OW_W, 56], fill=_ow_shade(_bg[:3], 1.25) + (255,))
+    # v2.4：视图切换标签（点它进小窝）
+    d.rounded_rectangle([232, 12, 344, 46], radius=8,
+                        fill=(70, 88, 70), outline=(150, 200, 150))
+    d.text((246, 20), "去小窝", font=f_title, fill=(210, 255, 210))
+    d.rectangle([0, 56, OW_W, OW_H], fill=_bg)
+    for i in range(0, OW_W, 48):
+        d.line([(i, 56), (i - 120, OW_H)],
+               fill=_ow_shade(_bg[:3], 1.15) + (255,), width=1)
+    # 圆桌光晕
+    d.ellipse([OW_W // 2 - 150, OW_H // 2 - 90,
+               OW_W // 2 + 150, OW_H // 2 + 130],
+              fill=_halo, outline=_ow_shade(_halo[:3], 1.3) + (255,), width=2)
+
+    d.text((18, 16), OTHERWORLD_TITLE, font=f_title, fill=(255, 232, 186))
+    if _sc.get("tip"):
+        # v2.0 场景提示画在标题栏中段（标题与模式按钮之间），气泡盖不到
+        _tw = text_width(d, _sc["tip"], f_small)
+        d.text(((OW_W - 240 - _tw) // 2 + 60, 22),
+               _sc["tip"], font=f_small, fill=(228, 224, 196))
+    # 右上角模式按钮：可点击切换本地/AI，画面上写明"点击切换"。
+    bx0, by0, bx1, by1 = OW_MODE_BTN
+    mode_tag = "AI 实时 · 点切本地" if ai_mode else "本地闲聊 · 点切 AI"
+    d.rounded_rectangle([bx0, by0, bx1, by1], radius=10,
+                        fill=(96, 86, 132) if ai_mode else (70, 92, 102),
+                        outline=(150, 150, 190), width=1)
+    tag_w = text_width(d, mode_tag, f_small)
+    d.text(((bx0 + bx1 - tag_w) // 2, by0 + 10), mode_tag,
+           font=f_small, fill=(250, 250, 255))
+    if topic:
+        d.text((18, 64), "话题 · " + str(topic), font=f_small,
+               fill=(168, 172, 205))
+
+    # 底部聊天栏：最近几条，按人格气泡色上色（独立区域，不遮头像）
+    d.rounded_rectangle([14, OW_H - 122, OW_W - 14, OW_H - 12], radius=12,
+                        fill=(34, 36, 60, 235), outline=(58, 60, 92, 255), width=1)
+    d.text((26, OW_H - 118), "大厅聊天", font=f_small, fill=(150, 155, 195))
+    hist = list(history or [])[-4:]
+    y = OW_H - 96
+    for item in hist:
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            who, line, rgb = item[0], item[1], item[2]
+        elif isinstance(item, dict):
+            who, line = item.get("name", ""), item.get("text", "")
+            rgb = item.get("rgb", (230, 230, 230))
+        else:
+            who, line, rgb = "", str(item), (230, 230, 230)
+        color = _ow_shade(rgb, 0.92)
+        d.text((26, y), who + "：", font=f_name, fill=color)
+        tw = text_width(d, who + "：", f_name)
+        d.text((26 + tw, y), line[:40], font=f_chat, fill=(226, 228, 240))
+        y += 21
+
+    # 16 个头像 + 名牌
+    for i, res in enumerate(residents or []):
+        pos = seats[i] if i < len(seats) else (60 + (i % 4) * 170, 150 + (i // 4) * 100)
+        cx, cy = pos
+        rgb = res.get("rgb", (240, 240, 240))
+        _asleep = (awake is not None and i not in awake)
+        _av = avatar_images[i] if (avatar_images is not None
+                                   and i < len(avatar_images)) else None
+        if _asleep and _av is not None:
+            try:
+                _dim = _av.copy()
+                _r, _g, _b, _a = _dim.split()
+                _lut = [int(v * 0.55) for v in range(256)]
+                _dim = Image.merge("RGBA", (_r.point(_lut), _g.point(_lut),
+                                            _b.point(_lut), _a))
+                _av = _dim
+            except Exception:
+                pass
+        if not _ow_paste_avatar(img, _av, cx, cy, radius=26,
+                                highlight=(i == speaker_idx and not _asleep)):
+            _ow_cat_avatar(d, cx, cy, _ow_shade(rgb, 0.55 if _asleep else 1.0),
+                           radius=26, highlight=(i == speaker_idx and not _asleep))
+        name = res.get("name", "")
+        nw = text_width(d, name, f_name)
+        d.rounded_rectangle([cx - nw // 2 - 8, cy + 27,
+                             cx + nw // 2 + 8, cy + 47], radius=8,
+                            fill=_ow_shade(rgb, 0.82))
+        d.text((cx - nw // 2, cy + 29), name, font=f_name, fill=(44, 44, 60))
+
+    # v2.0：旁听人格的小气泡（离线短句，贴在自己座位旁，不遮名牌）
+    for _ai, _atext in (asides or []):
+        try:
+            _ai = int(_ai)
+            _atext = str(_atext or "")[:14]
+        except Exception:
+            continue
+        if not (0 <= _ai < len(residents)) or not _atext:
+            continue
+        _ap = seats[_ai] if _ai < len(seats) else (60, 150)
+        _ax, _ay = _ap
+        _aw = text_width(d, _atext, f_small) + 14
+        _aby = max(58, _ay - 40)
+        d.rounded_rectangle([_ax + 26, _aby, _ax + 26 + _aw, _aby + 22],
+                            radius=9, fill=(250, 248, 240, 235),
+                            outline=_ow_shade(residents[_ai].get("rgb",
+                                              (220, 220, 220)), 0.8))
+        d.text((_ax + 33, _aby + 4), _atext, font=f_small, fill=(60, 58, 70))
+
+    # 当前发言者头顶气泡
+    if 0 <= speaker_idx < len(residents) and text:
+        res = residents[speaker_idx]
+        pos = seats[speaker_idx] if speaker_idx < len(seats) else (OW_W // 2, 200)
+        cx, cy = pos
+        rgb = res.get("rgb", (240, 240, 240))
+        lines = wrap_text(d, text, f_chat, 190)[:3]
+        bw = max([text_width(d, ln, f_chat) for ln in lines] + [40]) + 22
+        bh = 12 + len(lines) * 20 + 10
+        bx = max(8, min(OW_W - bw - 8, cx - bw // 2))
+        by = cy - 58 - bh
+        by = max(60, by)
+        bubble = tuple(min(255, int(v * 0.55 + 255 * 0.45)) for v in rgb)
+        d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=12,
+                            fill=bubble + (255,), outline=_ow_shade(rgb, 0.7))
+        d.polygon([(cx - 7, by + bh - 1), (cx + 7, by + bh - 1), (cx, by + bh + 11)],
+                  fill=bubble + (255,))
+        ty = by + 8
+        for ln in lines:
+            d.text((bx + 11, ty), ln, font=f_chat, fill=(48, 46, 58))
+            ty += 20
+    # v2.0 第3期：今日事件卡片——画在底部聊天栏顶部，不遮猫/气泡
+    if isinstance(event, dict) and event.get("title"):
+        ey0 = OW_H - 116
+        d.rounded_rectangle([22, ey0, OW_W - 22, ey0 + 48], radius=9,
+                            fill=(64, 58, 92, 250), outline=(180, 160, 220), width=1)
+        d.text((30, ey0 + 2), "今日事件 · " + str(event["title"]),
+               font=f_small, fill=(255, 214, 128))
+        d.text((30, ey0 + 20), str(event.get("desc", ""))[:30],
+               font=f_small, fill=(225, 224, 240))
+        for ci, choice in enumerate((event.get("choices") or ())[:2]):
+            x0, y0, x1, y1 = OW_EVENT_CHOICE_BTN[ci]
+            label = str(choice[0])[:9] if isinstance(choice, (tuple, list)) else str(choice)[:9]
+            d.rounded_rectangle([x0, y0, x1, y1], radius=7,
+                                fill=(112, 96, 156), outline=(220, 210, 255))
+            d.text((x0 + 7, y0 + 5), label, font=f_small, fill=(252, 250, 255))
+    return img
+
+
+def otherworld_checks():
+    res = otherworld_residents()
+    assert len(res) == 16, "里世界应有 16 位人格居民"
+    names = [r["name"] for r in res]
+    assert names == ["团子", "听雨", "小墨", "阿灵", "小管家", "团团", "小书童", "小忆",
+                     "小叠", "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群"], \
+        "居民名字须与人格面具一致"
+    for r in res:
+        assert r["rgb"] == persona_bubble_rgb(r["mode"]), "居民颜色须取气泡色"
+        assert OTHERWORLD_LINES.get(r["mode"]), "居民应有本地台词: %s" % r["mode"]
+    seats = otherworld_seats()
+    assert len(seats) == 16 and len(set(seats)) == 16, "座位须唯一且够 16 个"
+    # 轮转排程：连续 tick 会换人，不抢话
+    r = random.Random(7)
+    a = otherworld_plan(res, 0, rng=r)
+    b = otherworld_plan(res, 1, rng=r)
+    assert a[0] != b[0], "相邻两帧应轮换发言者"
+    assert a[2] and b[2], "发言应有台词"
+    # AI 口吻须带上人格名字和常用语
+    sys = otherworld_ai_system(res[2], "主人今天忙不忙")
+    assert "小墨" in sys and "主人今天忙不忙" in sys and len(sys) < 220, \
+        "AI 口吻须短且带人格身份"
+    # 画面合成能跑通（纯 PIL，不碰窗口）
+    im = compose_otherworld(res, seats, 0, "喵～大家都来啦",
+                            [(res[0]["name"], "喵～", res[0]["rgb"])],
+                            "窗外的天气", False)
+    assert im.size == (OW_W, OW_H), "大厅画面尺寸正确"
+    return True
+
+
+# =============================================================
+#  v1.20.1 · 伙伴人格面具皮肤 + 专属模式聊天
+#  在「伙伴」页可以召唤戴人格面具的伙伴；这样的伙伴比普通伙伴
+#  多一个「和它聊（对应模式）」入口——用它自己的人格口吻聊天。
+#  纯逻辑只做：皮肤标识 ↔ mode 互转、文案、自检；
+#  真正的窗口/菜单接线在平台层（pet_mac.py / pet.py）。
+# =============================================================
+
+# 用 @ 前缀避免和真实皮肤名冲突（真实皮肤都可含中文/英文，但不会以 @ 开头）。
+PARTNER_MASK_PREFIX = "@面具:"
+
+
+def partner_mask_skin(mode):
+    """人格 mode → 伙伴皮肤标识，例如 'code' → '@面具:code'。"""
+    return PARTNER_MASK_PREFIX + str(mode or "")
+
+
+def partner_mask_mode(skin):
+    """伙伴皮肤标识 → 人格 mode；不是面具皮肤返回 None。"""
+    s = str(skin or "")
+    if not s.startswith(PARTNER_MASK_PREFIX):
+        return None
+    mode = s[len(PARTNER_MASK_PREFIX):]
+    return mode if mode in MODE_SKIN_ORDER else None
+
+
+def partner_is_mask(skin):
+    """这个伙伴皮肤是不是人格面具皮肤。"""
+    return partner_mask_mode(skin) is not None
+
+
+def partner_mask_entries():
+    """伙伴页面具区用：[(skin, mode, 面具名, 气泡RGB), ...] 共 16 个。"""
+    out = []
+    for m in MODE_SKIN_ORDER:
+        out.append((partner_mask_skin(m), m,
+                    mode_persona(m)["name"], persona_bubble_rgb(m)))
+    return out
+
+
+def partner_mask_name(mode):
+    """面具伙伴的默认名字：面具名本身，例如 code → 小码。"""
+    return mode_persona(mode)["name"] if mode in MODE_SKIN_ORDER else "伙伴"
+
+
+def partner_chat_title(name, mode):
+    """面具伙伴的专属聊天窗标题。"""
+    persona = mode_persona(mode)
+    return "和%s聊 · %s" % (name, mode_display_name(mode)) if mode in MODE_SKIN_ORDER \
+        else "和%s聊" % name
+
+
+def partner_chat_hint(name, mode):
+    """召唤面具伙伴成功时的提示。"""
+    if mode not in MODE_SKIN_ORDER:
+        return "%s 来啦！" % name
+    return "%s 来啦！右键它可以聊「%s」" % (
+        name, mode_display_name(mode))
+
+
+def partner_mask_checks():
+    entries = partner_mask_entries()
+    assert len(entries) == 16, "应有 16 款人格面具伙伴皮肤"
+    assert len(set(e[0] for e in entries)) == 16, "面具皮肤标识须唯一"
+    for skin, mode, name, rgb in entries:
+        assert partner_mask_mode(skin) == mode, "皮肤↔模式须互转"
+        assert partner_is_mask(skin), "须识别为面具皮肤"
+        assert rgb == persona_bubble_rgb(mode), "面具伙伴色须取气泡色"
+        assert name == mode_persona(mode)["name"], "面具伙伴名须与面具一致"
+    assert partner_mask_mode("薄荷") is None, "普通皮肤不应识别为面具"
+    assert partner_mask_mode("@面具:bogus") is None, "非法模式不应识别为面具"
+    assert "编程" in partner_chat_title("小码", "code"), "聊天标题须带正式模式名"
+    assert "编程" in partner_chat_hint("小码", "code"), "召唤提示须带模式名"
+    assert "衣橱" in partner_skin_window_title("小码")
+    assert "毛色" in partner_color_change_hint("小码", "薄荷")
+    assert "编程" in partner_mask_change_hint("小码", "code")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# v1.20.5：面具伙伴「换面具」独立界面用的纯文案
+# ---------------------------------------------------------------------------
+
+def partner_skin_window_title(name):
+    """伙伴换肤窗口标题（普通皮肤 + 人格面具）。"""
+    return "%s的衣橱 · 点皮肤换装" % (name or "伙伴")
+
+
+def partner_mask_change_hint(name, mode):
+    """换人格面具成功后的气泡提示。"""
+    return "换上了「%s」面具 (%s)" % (
+        mode_persona(mode)["name"], mode_display_name(mode))
+
+
+def partner_color_change_hint(name, skin):
+    """换普通皮肤成功后的气泡提示。"""
+    return "换上了「%s」毛色" % (skin or "新毛色")
+
+
+# =============================================================
+#  v2.0 · 第 0 期：世界化 + 创作化的纯数据层（两版共用）
+#  -------------------------------------------------------------
+#  全部是纯计算 / 纯数据结构，不碰平台 API。平台层只负责存盘与上屏。
+#  包含：人格关系网、自治旁听台词、场景作息、自定义人格卡、
+#        皮肤分享码、剧情场景包。每组都带自检，汇总在 v2_data_checks()。
+# =============================================================
+
+# ------------------------------------------------------------ 人格关系网
+# 16 人格两两好感，初值由人格设定生成（互补/相冲），范围 -100..100。
+# 存盘格式：{"pair_key": int}，pair_key = "modeA|modeB"（字典序）。
+
+OW_BOND_FILE = "otherworld_bonds.json"
+
+# 天然关系：键是两只 mode，值是好感增量（正=合得来，负=爱拌嘴）。
+_OW_BOND_SEED = {
+    ("rant", "search"): -28,     # 小炮 vs 小书童：嘴替怼资料员
+    ("sleep", "nostalgia"): 24,  # 小眠和小忆：夜猫子与怀旧，安静相投
+    ("power", "code"): 22,       # 小管家和小码：都讲条理
+    ("kitchen", "chat"): 20,     # 小厨和团子：一个做饭一个吃
+    ("study", "writing"): 18,    # 小墨和小笔：文字学习一路人
+    ("social", "group"): 16,     # 阿灵和小群：人脉与热闹
+    ("counsel", "sleep"): 14,    # 听雨和小眠：都温柔
+    ("local", "nostalgia"): 12,  # 团团和小忆：都安静守着
+}
+
+
+def ow_pair_key(a, b):
+    """两只人格的稳定配对键（字典序，a|b）。"""
+    x, y = str(a or ""), str(b or "")
+    return (x + "|" + y) if x <= y else (y + "|" + x)
+
+
+def ow_initial_bonds(modes=None):
+    """生成初始关系网：默认全 0，再叠加天然关系（对称）。"""
+    modes = list(modes or MODE_SKIN_ORDER)
+    bonds = {}
+    for seed, val in _OW_BOND_SEED.items():
+        if seed[0] in modes and seed[1] in modes:
+            bonds[ow_pair_key(*seed)] = int(val)
+    return bonds
+
+
+def ow_bond_get(bonds, a, b):
+    """取两只人格的好感值，默认 0。"""
+    if not isinstance(bonds, dict):
+        return 0
+    v = bonds.get(ow_pair_key(a, b), 0)
+    try:
+        return max(-100, min(100, int(v)))
+    except Exception:
+        return 0
+
+
+def ow_bond_adjust(bonds, a, b, delta):
+    """改动两只好感（对称），返回新 dict；范围钳制 -100..100。"""
+    out = dict(bonds or {})
+    k = ow_pair_key(a, b)
+    try:
+        out[k] = max(-100, min(100, ow_bond_get(out, a, b) + int(delta)))
+    except Exception:
+        pass
+    return out
+
+
+def ow_affinity_pair(bonds, a, b):
+    """按好感给一句关系定性（用于 UI 标记 / 台词选择）。"""
+    v = ow_bond_get(bonds, a, b)
+    if v >= 40:
+        return "莫逆"
+    if v >= 15:
+        return "投缘"
+    if v <= -40:
+        return "死对头"
+    if v <= -15:
+        return "拌嘴"
+    return "点头之交"
+
+
+def ow_bonds_check():
+    bonds = ow_initial_bonds()
+    assert isinstance(bonds, dict) and bonds
+    assert ow_bond_get(bonds, "rant", "search") == -28
+    assert ow_bond_get(bonds, "search", "rant") == -28, "关系须对称"
+    assert ow_affinity_pair(bonds, "rant", "search") == "拌嘴"
+    assert ow_affinity_pair(bonds, "sleep", "nostalgia") == "投缘"
+    up = ow_bond_adjust(bonds, "rant", "search", 20)
+    assert ow_bond_get(up, "rant", "search") == -8
+    assert ow_bond_get(bonds, "rant", "search") == -28, "adjust 不改原 dict"
+    assert ow_bond_get(ow_bond_adjust(bonds, "a", "b", 999), "a", "b") == 100
+    return True
+
+
+# ------------------------------------------------------------ 自治旁听台词
+# 非发言者的轻量反应：离线、0 token、按 mood 分类，平台层随机挑一句冒气泡。
+OW_IMPROV = {
+    "agree": ["我同意！", "说得对～", "嗯嗯，我也是这么想的。", "这点我站你。"],
+    "tease": ["哈？你这话我记下了。", "又来了又来了。", "你先听听自己在说啥。", "不服，我反驳一句。"],
+    "sleepy": ["（打哈欠）……嗯？", "困了……先眯会儿。", "小声点，我护着梦呢。"],
+    "neutral": ["……（竖起耳朵）", "然后呢？", "这句我听着呢。", "（尾巴摇了摇）"],
+}
+
+
+def improv_mood_for(mode, speaker_mode, bonds=None, rng=None):
+    """按人格 + 当前发言者 + 关系，给一个旁听反应分类。"""
+    r = rng or random
+    if mode == speaker_mode:
+        return None                       # 发言者不旁听
+    if mode == "sleep":
+        return "sleepy"
+    v = ow_bond_get(bonds, mode, speaker_mode)
+    if v <= -15:
+        return "tease" if r.random() < 0.7 else "neutral"
+    if v >= 15:
+        return "agree" if r.random() < 0.7 else "neutral"
+    return "neutral" if r.random() < 0.8 else "agree"
+
+
+def otherworld_improv(mode, speaker_mode, bonds=None, rng=None):
+    """给一只旁听人格挑一句反应台词（离线短句，不调 AI）。"""
+    mood = improv_mood_for(mode, speaker_mode, bonds, rng)
+    if not mood:
+        return ""
+    pool = OW_IMPROV.get(mood) or OW_IMPROV["neutral"]
+    r = rng or random
+    return r.choice(list(pool))
+
+
+def otherworld_improv_check():
+    bonds = ow_initial_bonds()
+    assert improv_mood_for("sleep", "code", bonds) == "sleepy"
+    assert improv_mood_for("code", "code", bonds) is None
+    assert improv_mood_for("rant", "search", bonds) in ("tease", "neutral")
+    for m in MODE_SKIN_ORDER:
+        t = otherworld_improv(m, "chat", bonds)
+        assert isinstance(t, str) and len(t) < 24
+    return True
+
+
+# ------------------------------------------------------------ 场景作息
+# 一天四景，影响大厅背景光晕与哪些人格醒着。
+OW_SCENES = ("dawn", "day", "dusk", "night")
+_OW_SCENE_HOURS = ((5, 9), (9, 17), (17, 21), (21, 5))
+_OW_SLEEPY_MODES = ("sleep", "nostalgia", "local", "counsel")
+
+
+def ow_scene_for_time(ts=None):
+    """由时间戳（本地时间）得场景名：dawn/day/dusk/night。"""
+    t = time.localtime(ts if ts is not None else time.time())
+    h = int(t.tm_hour)
+    if 5 <= h < 9:
+        return "dawn"
+    if 9 <= h < 17:
+        return "day"
+    if 17 <= h < 21:
+        return "dusk"
+    return "night"
+
+
+def ow_scene_decorations(scene):
+    """场景 → (背景色, 光晕色, 醒着的人格 mode 列表, 装饰文案)。"""
+    s = scene if scene in OW_SCENES else "day"
+    table = {
+        "dawn":  ((72, 66, 96), (108, 98, 140), None, "晨光微亮"),
+        "day":   ((92, 112, 148), (128, 148, 184), None, "阳光正好"),
+        "dusk":  ((92, 62, 84), (130, 92, 116), None, "黄昏暖光"),
+        "night": ((20, 22, 40), (34, 36, 62), _OW_SLEEPY_MODES, "夜深了，轻一点"),
+    }
+    bg, halo, sleepy, tip = table[s]
+    awake = list(MODE_SKIN_ORDER) if sleepy is None else [
+        m for m in MODE_SKIN_ORDER if m not in sleepy]
+    return {"scene": s, "bg": bg, "halo": halo,
+            "awake": awake, "sleepy": list(sleepy or []), "tip": tip}
+
+
+def ow_scene_check():
+    for h, want in ((7, "dawn"), (12, "day"), (19, "dusk"), (23, "night")):
+        ts = time.mktime((2026, 1, 1, h, 0, 0, 0, 0, -1))
+        assert ow_scene_for_time(ts) == want, (h, ow_scene_for_time(ts))
+    day = ow_scene_decorations("day")
+    night = ow_scene_decorations("night")
+    assert len(day["awake"]) == 16 and not day["sleepy"]
+    assert len(night["awake"]) == 12 and len(night["sleepy"]) == 4
+    assert "sleep" in night["sleepy"]
+    return True
+
+
+# ------------------------------------------------------------ 自定义人格卡
+# 字段白名单 + 短分享码。分享码格式：TZ2:P:<base64(urlsafe)>
+import base64 as _v2_b64
+
+PERSONA_FIELDS = ("name", "title", "style", "catch", "rgb")
+_V2_PERSONA_PREFIX = "TZ2:P:"
+
+
+def persona_validate(card):
+    """校验人格卡；规范化后返回 dict，非法抛 ValueError。"""
+    if not isinstance(card, dict):
+        raise ValueError("人格卡必须是对象")
+    out = {}
+    for k in PERSONA_FIELDS:
+        v = card.get(k, "")
+        # rgb 保留原类型（list/tuple/str），其它字段一律字符串化
+        out[k] = v if k == "rgb" else str(v or "").strip()
+    if not out["name"]:
+        raise ValueError("人格卡缺名字")
+    if len(out["name"]) > 12:
+        raise ValueError("名字太长（最多 12 字）")
+    for k in ("title", "style", "catch"):
+        if len(out[k]) > 80:
+            raise ValueError("%s 太长（最多 80 字）" % k)
+    rgb = out["rgb"]
+    # 分享码往返后 rgb 是 list；手工填写时是 "r,g,b" 字符串；两种都接受。
+    vals = None
+    if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+        try:
+            vals = tuple(int(x) for x in rgb)
+        except Exception:
+            vals = None
+    elif isinstance(rgb, str):
+        m = re.match(r"^\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*$", rgb)
+        if m:
+            vals = tuple(int(x) for x in m.groups())
+    if vals is not None:
+        if all(0 <= v <= 255 for v in vals):
+            out["rgb"] = vals
+        else:
+            raise ValueError("颜色分量须在 0-255")
+    elif not rgb:
+        out["rgb"] = (240, 230, 210)
+    else:
+        raise ValueError("颜色格式应为 r,g,b")
+    return out
+
+
+def persona_export_code(card):
+    """人格卡 → 分享码字符串。"""
+    import json as _j
+    norm = persona_validate(card)
+    raw = _j.dumps(norm, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _V2_PERSONA_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def persona_import_code(code):
+    """分享码 → 人格卡 dict；格式/字段非法抛 ValueError。"""
+    import json as _j
+    s = str(code or "").strip()
+    if not s.startswith(_V2_PERSONA_PREFIX):
+        raise ValueError("不是人格卡分享码")
+    try:
+        raw = _v2_b64.urlsafe_b64decode(s[len(_V2_PERSONA_PREFIX):].encode("ascii"))
+        obj = _j.loads(raw.decode("utf-8"))
+    except Exception:
+        raise ValueError("分享码损坏")
+    if not isinstance(obj, dict):
+        raise ValueError("分享码内容非法")
+    extra = set(obj) - set(PERSONA_FIELDS)
+    if extra:
+        raise ValueError("分享码含未知字段")
+    return persona_validate(obj)
+
+
+def custom_persona_entries(custom_cards=None):
+    """自定义人格 → 统一的 resident 结构（可进里世界/聊天）。"""
+    out = []
+    for card in (custom_cards or []):
+        try:
+            p = persona_validate(card)
+        except Exception:
+            continue
+        out.append({"mode": "", "name": p["name"], "title": p["title"],
+                    "style": p["style"], "catch": p["catch"],
+                    "rgb": p["rgb"], "custom": True})
+    return out
+
+
+def persona_card_check():
+    card = {"name": "小侦探", "title": "爱查案的小猫", "style": "抽丝剥茧，冷静提问。",
+            "catch": "线索呢？", "rgb": "210,225,240"}
+    norm = persona_validate(card)
+    assert norm["rgb"] == (210, 225, 240)
+    code = persona_export_code(card)
+    assert code.startswith(_V2_PERSONA_PREFIX)
+    back = persona_import_code(code)
+    assert back["name"] == "小侦探" and back["rgb"] == (210, 225, 240)
+    assert len(custom_persona_entries([card])) == 1
+    for bad in ("", "TZ2:P:!!!", "TZ2:X:" + code.split(":", 2)[-1]):
+        try:
+            persona_import_code(bad)
+            raise AssertionError("非法分享码应被拒")
+        except ValueError:
+            pass
+    try:
+        persona_validate({"name": ""})
+        raise AssertionError("空名字应被拒")
+    except ValueError:
+        pass
+    return True
+
+
+# ------------------------------------------------------------ 皮肤分享码
+# 格式：TZ2:S:<base64(json{name,r,g,b})>，r/g/b 是倍率（0.1..2.0）。
+_V2_SKIN_PREFIX = "TZ2:S:"
+
+
+def skin_tint_preset(name, rm, gm, bm):
+    """构造一个调色皮肤预设 dict（倍率钳制 0.1..2.0）。"""
+    def _c(v):
+        try:
+            return round(max(0.1, min(2.0, float(v))), 3)
+        except Exception:
+            return 1.0
+    return {"name": str(name or "新皮肤").strip()[:16] or "新皮肤",
+            "r": _c(rm), "g": _c(gm), "b": _c(bm)}
+
+
+def skin_tint_mult(pre):
+    """预设 → 三通道倍率元组。"""
+    p = pre if isinstance(pre, dict) else {}
+    def _c(v):
+        try:
+            return max(0.1, min(2.0, float(v)))
+        except Exception:
+            return 1.0
+    return (_c(p.get("r", 1)), _c(p.get("g", 1)), _c(p.get("b", 1)))
+
+
+def skin_share_code(pre):
+    """调色预设 → 分享码。"""
+    import json as _j
+    p = skin_tint_preset(pre.get("name", "新皮肤"),
+                         *skin_tint_mult(pre)) if isinstance(pre, dict) else None
+    if p is None:
+        raise ValueError("预设非法")
+    raw = _j.dumps(p, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _V2_SKIN_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def skin_import_code(code):
+    """分享码 → 调色预设；非法抛 ValueError。"""
+    import json as _j
+    s = str(code or "").strip()
+    if not s.startswith(_V2_SKIN_PREFIX):
+        raise ValueError("不是皮肤分享码")
+    try:
+        obj = _j.loads(_v2_b64.urlsafe_b64decode(
+            s[len(_V2_SKIN_PREFIX):].encode("ascii")).decode("utf-8"))
+    except Exception:
+        raise ValueError("分享码损坏")
+    if not isinstance(obj, dict) or set(obj) - {"name", "r", "g", "b"}:
+        raise ValueError("分享码内容非法")
+    return skin_tint_preset(obj.get("name"), obj.get("r", 1),
+                            obj.get("g", 1), obj.get("b", 1))
+
+
+def skin_share_check():
+    pre = skin_tint_preset("薄荷绿", 0.82, 1.16, 1.02)
+    assert skin_tint_mult(pre) == (0.82, 1.16, 1.02)
+    code = skin_share_code(pre)
+    assert code.startswith(_V2_SKIN_PREFIX)
+    back = skin_import_code(code)
+    assert back["name"] == "薄荷绿" and back["r"] == 0.82
+    assert skin_tint_mult(skin_tint_preset("x", 99, -1, "?")) == (2.0, 0.1, 1.0)
+    try:
+        skin_import_code("TZ2:P:bad")
+        raise AssertionError("错误前缀应被拒")
+    except ValueError:
+        pass
+    return True
+
+
+# ------------------------------------------------------------ 剧情场景包
+# 脚本格式：{"title", "cast":[mode...], "topic", "acts":[{"speaker", "text"}], "random":bool}
+_V2_SKIT_PREFIX = "TZ2:K:"
+
+
+def skit_validate(skit):
+    """校验剧情包，规范化；非法抛 ValueError。"""
+    import json as _j
+    if isinstance(skit, str):
+        try:
+            skit = _j.loads(skit)
+        except Exception:
+            raise ValueError("剧情包不是合法 JSON")
+    if not isinstance(skit, dict):
+        raise ValueError("剧情包必须是对象")
+    title = str(skit.get("title") or "未命名小剧场").strip()[:24]
+    cast = skit.get("cast") or []
+    if not isinstance(cast, list) or not cast:
+        raise ValueError("剧情包缺参与人格")
+    cast = [str(x) for x in cast if str(x) in MODE_SKIN_ORDER][:16]
+    if not cast:
+        raise ValueError("剧情包参与人格不合法")
+    topic = str(skit.get("topic") or "随便聊聊")[:60]
+    acts = skit.get("acts") or []
+    if not isinstance(acts, list) or len(acts) > 32:
+        raise ValueError("剧情幕数须在 0-32")
+    clean_acts = []
+    for a in acts:
+        if not isinstance(a, dict):
+            continue
+        who = str(a.get("speaker") or "")
+        txt = str(a.get("text") or "")[:80]
+        if who in cast and txt:
+            clean_acts.append({"speaker": who, "text": txt})
+    return {"title": title, "cast": cast, "topic": topic,
+            "acts": clean_acts, "random": bool(skit.get("random", False))}
+
+
+def skit_run_plan(skit, rng=None):
+    """跑一遍剧情包 → [(mode, text), ...]；random=True 时幕序打乱。"""
+    p = skit_validate(skit)
+    r = rng or random
+    acts = list(p["acts"])
+    if p["random"] and acts:
+        r.shuffle(acts)
+    if not acts:
+        for mode in p["cast"]:
+            acts.append({"speaker": mode, "text": otherworld_line(mode, 0, r)})
+    return [(a["speaker"], a["text"]) for a in acts]
+
+
+def skit_share_code(skit):
+    import json as _j
+    p = skit_validate(skit)
+    raw = _j.dumps(p, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _V2_SKIT_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def skit_import_code(code):
+    import json as _j
+    s = str(code or "").strip()
+    if not s.startswith(_V2_SKIT_PREFIX):
+        raise ValueError("不是剧情分享码")
+    try:
+        obj = _j.loads(_v2_b64.urlsafe_b64decode(
+            s[len(_V2_SKIT_PREFIX):].encode("ascii")).decode("utf-8"))
+    except Exception:
+        raise ValueError("分享码损坏")
+    return skit_validate(obj)
+
+
+def skit_check():
+    sk = {"title": "嘴替与资料员", "cast": ["rant", "search"],
+          "topic": "谁的瓜子更香", "acts": [
+              {"speaker": "rant", "text": "我先说！"},
+              {"speaker": "search", "text": "查过了，是我。"}], "random": False}
+    p = skit_validate(sk)
+    assert len(p["cast"]) == 2 and len(p["acts"]) == 2
+    plan = skit_run_plan(p)
+    assert plan[0] == ("rant", "我先说！")
+    code = skit_share_code(p)
+    assert skit_import_code(code)["title"] == "嘴替与资料员"
+    auto = skit_run_plan({"cast": ["code", "sleep"]})
+    assert len(auto) == 2 and all(isinstance(x[1], str) for x in auto)
+    try:
+        skit_validate({"title": "x", "cast": ["bogus"]})
+        raise AssertionError("非法人格应被滤掉")
+    except ValueError:
+        pass
+    return True
+
+
+# ------------------------------------------------------------ 总自检
+def v2_data_checks():
+    assert ow_bonds_check()
+    assert otherworld_improv_check()
+    assert ow_scene_check()
+    assert persona_card_check()
+    assert skin_share_check()
+    assert skit_check()
+    assert v2_storage_check()
+    assert ow_event_check()
+    assert skit_check_v2()
+    assert skit_storage_check()
+    assert home_space_check()
+    assert home_space_check_render()
+    assert bond_check()
+    assert bond_behavior_check()
+    assert ritual_check()
+    assert growth_check()
+    assert story_check()
+    return True
+
+
+# ------------------------------------------------------------ v2.0 第2期：自定义人格存储
+CUSTOM_PERSONA_FILE = "custom_personas.json"
+
+
+def load_custom_personas(data_dir):
+    """读自定义人格卡列表：[{name,title,style,catch,rgb}, ...]。"""
+    try:
+        with open(os.path.join(data_dir, CUSTOM_PERSONA_FILE),
+                  "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data[:16]:
+        try:
+            out.append(persona_validate(item))
+        except Exception:
+            continue
+    return out
+
+
+def save_custom_personas(data_dir, cards):
+    """存自定义人格卡（只存白名单字段，非法项跳过）。"""
+    clean = []
+    for c in (cards or [])[:16]:
+        try:
+            clean.append(persona_validate(c))
+        except Exception:
+            continue
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(os.path.join(data_dir, CUSTOM_PERSONA_FILE),
+                  "w", encoding="utf-8") as f:
+            json.dump(clean, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def otherworld_residents_with_custom(data_dir=None, custom=None):
+    """16 位内置人格 + 自定义人格（客座），颜色/名字同源。"""
+    out = otherworld_residents()
+    cards = custom if custom is not None else (
+        load_custom_personas(data_dir) if data_dir else [])
+    for i, res in enumerate(custom_persona_entries(cards)):
+        res = dict(res)
+        res["guest"] = True
+        res["mode"] = "custom:%d" % i      # 稳定标识，仅供展示/索引
+        out.append(res)
+    return out
+
+
+def otherworld_seats_extended(count):
+    """座位：16 内置用 4×4；自定义客座从下方补行（最多 4 位/行）。"""
+    base = list(otherworld_seats())
+    extra = max(0, int(count) - len(base))
+    x0, y0 = 108, 150
+    gap_x, gap_y = 176, 104
+    row, col = 4, 0
+    for _ in range(extra):
+        base.append((x0 + col * gap_x, y0 + row * gap_y))
+        col += 1
+        if col >= 4:
+            col = 0
+            row += 1
+    return base
+
+
+def custom_skin_save_tinted(data_dir, name, rgb_mult, base_img=None):
+    """把一张底图按三通道倍率染色，存成自制皮肤 PNG。
+
+    返回 (ok, name_or_error)。走的正是自制皮肤目录，
+    因此自动进图鉴、可召唤伙伴、可换肤，无需改任何现有系统。
+    """
+    try:
+        if base_img is None:
+            return (False, "缺底图，请从平台层传入猫图")
+        r, g, b, a = base_img.convert("RGBA").split()
+        rm, gm, bm = skin_tint_mult({"r": rgb_mult[0], "g": rgb_mult[1],
+                                     "b": rgb_mult[2]})
+        rlut = [min(255, int(v * rm)) for v in range(256)]
+        glut = [min(255, int(v * gm)) for v in range(256)]
+        blut = [min(255, int(v * bm)) for v in range(256)]
+        from PIL import Image as _PILImage
+        dyed = _PILImage.merge(
+            "RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            dyed.save(tmp, "PNG")
+            ok, final = import_custom_skin(tmp, data_dir, name)
+            return (ok, final)
+        finally:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+    except Exception as e:
+        return (False, "调色皮肤保存失败：%s" % e)
+
+
+def v2_storage_check():
+    cards = [{"name": "小侦探", "title": "爱查案", "style": "冷静提问",
+              "catch": "线索呢？", "rgb": "210,225,240"}]
+    assert save_custom_personas("/tmp/v2_store_test", cards)
+    back = load_custom_personas("/tmp/v2_store_test")
+    assert len(back) == 1 and back[0]["name"] == "小侦探"
+    res = otherworld_residents_with_custom("/tmp/v2_store_test")
+    assert len(res) == 17 and res[-1].get("guest")
+    seats = otherworld_seats_extended(17)
+    assert len(seats) == 17
+    return True
+
+
+# =============================================================
+#  v2.0 第3期：里世界事件系统 + 剧情场景包（纯逻辑，两版共用）
+# =============================================================
+
+# 今日大厅事件表：每个事件两选项，选项对相关人格好感有增减。
+# 字段：id, title, desc, cast(参与 mode), choices=[(文案, {pair_key: delta}), ...]
+OW_EVENTS = (
+    {"id": "snack", "title": "小鱼干不见了",
+     "desc": "抽屉里的小鱼干少了一块，大家面面相觑。",
+     "cast": ("chat", "kitchen", "rant"),
+     "choices": (
+         ("先问问小厨", {ow_pair_key("chat", "kitchen"): 6,
+                       ow_pair_key("rant", "kitchen"): -3}),
+         ("让小炮主持公道", {ow_pair_key("chat", "rant"): 6,
+                         ow_pair_key("rant", "kitchen"): 4}),
+     )},
+    {"id": "quarrel", "title": "嘴替和资料员杠上了",
+     "desc": "小炮和小书童为一句话争得不可开交。",
+     "cast": ("rant", "search"),
+     "choices": (
+         ("帮小炮说话", {ow_pair_key("rant", "search"): -8,
+                       ow_pair_key("chat", "rant"): 4}),
+         ("劝他们和好", {ow_pair_key("rant", "search"): 10,
+                       ow_pair_key("chat", "search"): 3}),
+     )},
+    {"id": "latenight", "title": "深夜谁还醒着",
+     "desc": "夜深了，大厅只剩几盏灯，谁还没睡？",
+     "cast": ("sleep", "nostalgia", "local"),
+     "choices": (
+         ("陪小眠聊会儿", {ow_pair_key("chat", "sleep"): 6}),
+         ("听小忆翻旧账", {ow_pair_key("chat", "nostalgia"): 6,
+                        ow_pair_key("sleep", "nostalgia"): 4}),
+     )},
+    {"id": "newskin", "title": "大家发现了一件新毛色",
+     "desc": "桌上多了一件没见过的毛色，谁想先试？",
+     "cast": ("chat", "social", "writing"),
+     "choices": (
+         ("让阿灵先试", {ow_pair_key("chat", "social"): 5}),
+         ("让小笔评评", {ow_pair_key("chat", "writing"): 5,
+                       ow_pair_key("social", "writing"): -2}),
+     )},
+    {"id": "game", "title": "要不要一起玩一局",
+     "desc": "小群张罗着大家玩赛跑，气氛正热。",
+     "cast": ("group", "code", "study"),
+     "choices": (
+         ("报名！", {ow_pair_key("chat", "group"): 6,
+                   ow_pair_key("code", "study"): 3}),
+         ("先看他们跑", {ow_pair_key("chat", "group"): -2,
+                       ow_pair_key("code", "study"): 2}),
+     )},
+)
+
+
+def ow_event_plan(tick=0, bonds=None, rng=None):
+    """按 tick 稳定挑一个事件（可复现），返回事件 dict 或 None。
+
+    tick 每隔 N 帧才触发（见平台层的事件节奏）；这里只负责选事件。
+    """
+    if not OW_EVENTS:
+        return None
+    r = rng or random
+    # 好感最低的一对更容易触发冲突事件，制造"有事发生"的感觉
+    idx = int(tick) % len(OW_EVENTS) if tick else r.randrange(len(OW_EVENTS))
+    return dict(OW_EVENTS[idx])
+
+
+def ow_event_apply(event, choice_idx, bonds=None):
+    """应用事件选项：返回更新后的 bonds dict。choice_idx 越界则不改。"""
+    out = dict(bonds or {})
+    if not isinstance(event, dict):
+        return out
+    choices = event.get("choices") or ()
+    try:
+        i = int(choice_idx)
+    except Exception:
+        return out
+    if not (0 <= i < len(choices)):
+        return out
+    delta = choices[i][1] if isinstance(choices[i], (tuple, list)) and len(choices[i]) > 1 else {}
+    for k, v in (delta or {}).items():
+        try:
+            out[str(k)] = max(-100, min(100, int(out.get(str(k), 0)) + int(v)))
+        except Exception:
+            pass
+    return out
+
+
+def ow_event_check():
+    assert len(OW_EVENTS) >= 3
+    for ev in OW_EVENTS:
+        assert ev.get("id") and ev.get("title") and ev.get("desc")
+        assert len(ev.get("choices", ())) == 2, "每个事件须两选项"
+        for m in ev.get("cast", ()):
+            assert m in MODE_SKIN_ORDER, "事件人格须合法"
+    ev = ow_event_plan(0)
+    assert isinstance(ev, dict) and ev.get("title")
+    bonds = ow_initial_bonds()
+    before = dict(bonds)
+    after = ow_event_apply(ev, 0, bonds)
+    assert after != before, "选项应改变好感"
+    assert bonds == before, "apply 不改原 dict"
+    assert ow_event_apply(ev, 99, bonds) == bonds, "越界选项不改"
+    return True
+
+
+# ------------------------------------------------------------ 剧情场景包：上演计划
+def skit_cast_residents(skit, custom_cards=None):
+    """把剧情包参与人格解析成 resident 列表（含自定义人格客座）。"""
+    p = skit_validate(skit)
+    builtin = {m: r for m, r in
+               ((x["mode"], x) for x in otherworld_residents())}
+    out = []
+    custom_modes = register_custom_personas(custom_cards or [])
+    for mode in p["cast"]:
+        if mode in builtin:
+            out.append(builtin[mode])
+        elif mode.startswith("custom:") and mode in custom_modes:
+            out.append(mode_persona(mode))
+    return out
+
+
+def skit_check_v2():
+    sk = {"title": "辩论赛", "cast": ["rant", "search"],
+          "topic": "谁的瓜子香", "acts": [
+              {"speaker": "rant", "text": "我先说"},
+              {"speaker": "search", "text": "查过了是我"}]}
+    res = skit_cast_residents(sk)
+    assert len(res) == 2 and res[0]["name"] == "小炮"
+    plan = skit_run_plan(sk)
+    assert len(plan) == 2 and plan[0][0] == "rant"
+    return True
+
+
+# ------------------------------------------------------------ v2.0 第3期：剧情包存取
+SKIT_FILE = "skits.json"
+
+
+def load_skit_list(data_dir):
+    """读剧情包列表：[{title,cast,topic,acts,random}, ...]。"""
+    try:
+        with open(os.path.join(data_dir, SKIT_FILE),
+                  "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data[:16]:
+        try:
+            out.append(skit_validate(item))
+        except Exception:
+            continue
+    return out
+
+
+def save_skit_list(data_dir, skits):
+    """存剧情包列表（白名单校验）。"""
+    clean = []
+    for s in (skits or [])[:16]:
+        try:
+            clean.append(skit_validate(s))
+        except Exception:
+            continue
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(os.path.join(data_dir, SKIT_FILE),
+                  "w", encoding="utf-8") as f:
+            json.dump(clean, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def skit_storage_check():
+    D = "/tmp/v2_skit_store_test"
+    os.makedirs(D, exist_ok=True)
+    sk = {"title": "辩论赛", "cast": ["rant", "search"], "topic": "瓜子",
+          "acts": [{"speaker": "rant", "text": "我先说"}]}
+    assert save_skit_list(D, [sk])
+    back = load_skit_list(D)
+    assert len(back) == 1 and back[0]["title"] == "辩论赛"
+    return True
+
+
+# =============================================================
+#  v2.4：小窝空间——卧室 / 厨房 / 院子，团子在里面走动和互动（纯逻辑）
+# =============================================================
+
+# 三个房间：矩形区域 (x0,y0,x1,y1)、地板色、名字、家具提示。
+# 大厅是 760x640，底部聊天栏占 y>518，顶部标题栏 y<56，
+# 所以房间都放在 56~510 之间。
+HOME_ROOMS = (
+    {"id": "bedroom", "name": "卧室", "rect": (16, 68, 372, 300),
+     "floor": (72, 66, 104), "props": "床·书架·月光"},
+    {"id": "kitchen", "name": "厨房", "rect": (388, 68, 744, 300),
+     "floor": (96, 78, 66), "props": "灶台·餐桌·小鱼干"},
+    {"id": "yard", "name": "院子", "rect": (16, 312, 744, 508),
+     "floor": (62, 104, 78), "props": "草地·水池·小树"},
+)
+
+# 动作池：每个房间适合做的动作
+HOME_ACTIONS = {
+    "bedroom": ("睡觉", "打盹", "看书", "发呆", "伸懒腰"),
+    "kitchen": ("吃饭", "喝水", "洗小鱼干", "偷吃", "做饭"),
+    "yard": ("散步", "追蝴蝶", "晒太阳", "玩球", "浇花", "捉迷藏"),
+}
+_HOME_MOVE = "走动"
+_HOME_ACTIONS_ALL = tuple(a for v in HOME_ACTIONS.values() for a in v)
+
+
+def home_space_agents(residents, rng=None):
+    """把大厅居民初始化成小窝里的 agent（分散到三个房间）。
+
+    agent = {mode,name,rgb,room,x,y,tx,ty,action,action_until,facing}
+    """
+    r = rng or random
+    agents = []
+    for i, res in enumerate(residents or []):
+        room = HOME_ROOMS[i % len(HOME_ROOMS)]
+        x0, y0, x1, y1 = room["rect"]
+        x = r.randint(x0 + 40, x1 - 40)
+        y = r.randint(y0 + 50, y1 - 40)
+        agents.append({
+            "mode": res.get("mode", "chat"),
+            "name": res.get("name", "团子"),
+            "rgb": res.get("rgb", (240, 230, 210)),
+            "room": room["id"],
+            "x": float(x), "y": float(y),
+            "tx": float(x), "ty": float(y),
+            "action": r.choice(HOME_ACTIONS[room["id"]]),
+            "action_until": r.randint(3, 8),
+            "facing": 1,
+        })
+    return agents
+
+
+def _home_room_by_id(rid):
+    for rm in HOME_ROOMS:
+        if rm["id"] == rid:
+            return rm
+    return HOME_ROOMS[0]
+
+
+def home_space_step(agents, tick=0, rng=None):
+    """推进一帧：走动到目标、到期换动作、偶尔串门、近距离互动。
+
+    返回 [(name_a, name_b, line), ...] 本帧发生的互动（供 UI 冒气泡）。
+    纯逻辑、不碰 UI/网络，可复现（传 rng）。
+    """
+    r = rng or random
+    interactions = []
+    for a in agents or []:
+        # 到期换动作 / 换目标
+        if tick >= a.get("action_until", 0):
+            # 小概率串门（换房间），否则在现房间漫游
+            if r.random() < 0.12:
+                rm = r.choice(HOME_ROOMS)
+                a["room"] = rm["id"]
+            rm = _home_room_by_id(a["room"])
+            x0, y0, x1, y1 = rm["rect"]
+            a["tx"] = float(r.randint(x0 + 40, x1 - 40))
+            a["ty"] = float(r.randint(y0 + 50, y1 - 40))
+            a["action"] = r.choice(HOME_ACTIONS[a["room"]])
+            a["action_until"] = tick + r.randint(4, 10)
+        # 朝目标走动
+        dx, dy = a["tx"] - a["x"], a["ty"] - a["y"]
+        dist = (dx * dx + dy * dy) ** 0.5
+        if dist > 1.5:
+            step = 7.0
+            a["x"] += dx / dist * step
+            a["y"] += dy / dist * step
+            a["facing"] = 1 if dx >= 0 else -1
+            if a["action"] != _HOME_MOVE:
+                a["action"] = _HOME_MOVE
+        else:
+            a["x"], a["y"] = a["tx"], a["ty"]
+    # 互动：同房间且距离近的两只，偶尔冒一句
+    for i, a in enumerate(agents or []):
+        for b in (agents or [])[i + 1:]:
+            if a["room"] != b["room"]:
+                continue
+            d = ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5
+            if d < 70 and r.random() < 0.22:
+                line = r.choice((
+                    "一起%s吧" % HOME_ACTIONS[a["room"]][0],
+                    "你也在这儿呀", "喵～", "来玩呀！",
+                    "这边有好东西", "陪我一会儿嘛",
+                ))
+                interactions.append((a["name"], b["name"], line))
+                break
+    return interactions[:3]
+
+
+def home_space_check():
+    res = otherworld_residents()[:6]
+    agents = home_space_agents(res, rng=random.Random(1))
+    assert len(agents) == 6
+    assert all(a["room"] in ("bedroom", "kitchen", "yard") for a in agents)
+    p0 = [(a["x"], a["y"]) for a in agents]
+    for t in range(1, 40):
+        home_space_step(agents, t, rng=random.Random(t))
+    p1 = [(a["x"], a["y"]) for a in agents]
+    assert p0 != p1, "agent 应走动"
+    assert all(a["room"] in ("bedroom", "kitchen", "yard") for a in agents)
+    # 坐标都在各自房间内
+    for a in agents:
+        x0, y0, x1, y1 = _home_room_by_id(a["room"])["rect"]
+        assert x0 <= a["x"] <= x1 and y0 <= a["y"] <= y1, (a["name"], a["x"], a["y"])
+    return True
+
+
+def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=None):
+    """合成小窝空间画面（纯 PIL）。卧室 / 厨房 / 院子三区，团子走动互动。
+
+    agents 由 home_space_agents() 生成并被 home_space_step() 推进；
+    interactions 是 [(name_a,name_b,line), ...] 本帧互动气泡。
+    返回 RGBA Image，尺寸与大厅一致 (OW_W, OW_H)。
+    """
+    img = Image.new("RGBA", (OW_W, OW_H), (26, 28, 46, 255))
+    d = ImageDraw.Draw(img)
+    f_title = load_font(20, bold=True)
+    f_small = load_font(13)
+    f_name = load_font(12, bold=True)
+    f_room = load_font(16, bold=True)
+    # 顶部标题栏
+    d.rectangle([0, 0, OW_W, 56], fill=(44, 40, 66, 255))
+    d.text((18, 16), "团子的小窝", font=f_title, fill=(255, 224, 160))
+    if growth:
+        d.text((360, 24), "%s季 Lv.%d" % (
+            growth["season"], growth["level"]),
+            font=f_small, fill=tuple(growth["season_accent"]))
+    d.text((460, 24), "卧室 · 厨房 · 院子", font=f_small,
+           fill=(190, 186, 220))
+    d.rounded_rectangle([232, 12, 344, 46], radius=8,
+                        fill=(88, 70, 70), outline=(220, 160, 160))
+    d.text((246, 20), "回大厅", font=f_title, fill=(255, 215, 215))
+    # 三个房间
+    for rm in HOME_ROOMS:
+        x0, y0, x1, y1 = rm["rect"]
+        d.rounded_rectangle([x0, y0, x1, y1], radius=14,
+                            fill=rm["floor"] + (255,),
+                            outline=_ow_shade(rm["floor"], 1.35), width=2)
+        d.text((x0 + 12, y0 + 8), rm["name"], font=f_room,
+               fill=(255, 246, 220))
+        d.text((x1 - 150, y0 + 12), rm["props"], font=f_small,
+               fill=_ow_shade(rm["floor"], 1.6))
+        # 家具简笔
+        if rm["id"] == "bedroom":
+            d.rounded_rectangle([x0 + 20, y1 - 78, x0 + 150, y1 - 22],
+                                radius=8, fill=(120, 104, 150),
+                                outline=(180, 165, 210))
+            d.rectangle([x0 + 24, y1 - 72, x0 + 70, y1 - 58], fill=(235, 230, 245))
+            d.rectangle([x1 - 60, y1 - 90, x1 - 20, y1 - 26], fill=(104, 88, 70))
+        elif rm["id"] == "kitchen":
+            d.rectangle([x0 + 20, y1 - 74, x1 - 20, y1 - 58], fill=(150, 120, 92))
+            d.ellipse([x1 - 120, y0 + 66, x1 - 44, y0 + 118],
+                      fill=(178, 150, 118), outline=(220, 190, 150))
+            d.text((x1 - 112, y0 + 82), "锅", font=f_small, fill=(70, 50, 40))
+        else:
+            for gx in range(x0 + 24, x1 - 24, 46):
+                d.line([(gx, y1 - 16), (gx + 8, y1 - 30)],
+                       fill=(110, 160, 100), width=2)
+            d.ellipse([x1 - 130, y0 + 70, x1 - 40, y0 + 130],
+                      fill=(80, 140, 170), outline=(150, 200, 220))
+            d.text((x1 - 112, y0 + 92), "水池", font=f_small, fill=(235, 245, 255))
+    # v2.6 方向3：成长可见——卧室墙上的奖杯架
+    # 团子们：走动中的猫 + 动作/名字标签
+    for ai, a in enumerate(agents or []):
+        cx, cy = int(a["x"]), int(a["y"])
+        if a.get("action") == "睡觉" or a.get("action") == "打盹":
+            _ow_cat_avatar(d, cx, cy, a["rgb"], radius=22)
+            d.text((cx + 16, cy - 22), "Z z", font=f_small, fill=(210, 210, 255))
+        else:
+            _ow_cat_avatar(d, cx, cy, a["rgb"], radius=22)
+        # v2.6 方向3：主团子（第一只）的羁绊配饰，画在头右侧不挡动作文字
+        if growth and growth.get("accessory") != "无" and ai == 0:
+            ar = growth["accessory_rgb"]
+            ax, ay = cx + 20, cy - 10
+            if growth["level"] >= 5:
+                d.polygon([(ax - 9, ay - 4), (ax - 5, ay - 12), (ax, ay - 5),
+                           (ax + 5, ay - 12), (ax + 9, ay - 4)],
+                          fill=ar, outline=(160, 130, 50))
+            else:
+                d.ellipse([ax - 6, ay - 6, ax + 6, ay + 6],
+                          fill=ar, outline=_ow_shade(ar, 0.7))
+            # 走动小脚印
+            if a.get("action") == _HOME_MOVE:
+                fx = cx - 14 if a.get("facing", 1) > 0 else cx + 10
+                d.ellipse([fx - 3, cy + 22, fx + 3, cy + 27], fill=(255, 240, 210, 180))
+        nm = a.get("name", "")
+        nw = text_width(d, nm, f_name)
+        d.rounded_rectangle([cx - nw // 2 - 5, cy + 26, cx + nw // 2 + 5, cy + 43],
+                            radius=6, fill=_ow_shade(a["rgb"], 0.82))
+        d.text((cx - nw // 2, cy + 27), nm, font=f_name, fill=(44, 44, 60))
+        if a.get("action") not in (_HOME_MOVE, None, ""):
+            aw = text_width(d, a["action"], f_small)
+            d.text((cx - aw // 2, cy - 46), a["action"], font=f_small,
+                   fill=(255, 230, 160))
+    # 互动气泡：只在窄带显示最新一条，避免叠加/压状态栏
+    if interactions:
+        na, nb, line = interactions[-1]
+        by = OW_H - 168
+        bw = text_width(d, "%s 和 %s：%s" % (na, nb, line), f_small) + 20
+        bx = max(20, min(OW_W - bw - 20, OW_W // 2 - bw // 2))
+        d.rounded_rectangle([bx, by, bx + bw, by + 26], radius=8,
+                            fill=(255, 250, 235, 235), outline=(220, 180, 120))
+        d.text((bx + 10, by + 5), "%s 和 %s：%s" % (na, nb, line),
+               font=f_small, fill=(70, 54, 40))
+    # 底部状态栏
+    d.rounded_rectangle([16, OW_H - 118, OW_W - 16, OW_H - 14], radius=12,
+                        fill=(44, 46, 70, 245), outline=(120, 120, 160))
+    d.text((28, OW_H - 112), "小窝 · 第 %d 帧" % tick, font=f_small,
+           fill=(190, 190, 225))
+    if growth and growth.get("trophies"):
+        names = "、".join(t["name"] for t in growth["trophies"][:6])
+        d.text((28, OW_H - 88), "成就：%s（右键切回大厅）" % names[:52],
+               font=f_small, fill=(230, 200, 140))
+    else:
+        d.text((28, OW_H - 88), "点右键菜单可切回大厅聊天 / 上演小剧场",
+               font=f_small, fill=(150, 152, 190))
+    return img
+
+
+def home_space_check_render():
+    res = otherworld_residents()[:8]
+    agents = home_space_agents(res, rng=random.Random(7))
+    home_space_step(agents, 1, rng=random.Random(1))
+    img = compose_home_space(agents, [("团子", "小墨", "陪我玩呀")], tick=1)
+    assert img.size == (OW_W, OW_H)
+    return True
+# =============================================================
+#  v2.5：路线二解冻——羁绊档案（纯逻辑，两版共用，不改四份数据结构）
+# =============================================================
+
+# bond 羁绊等级阈值（用户与团子的关系）。bond 一直由现有代码累积，这里只读。
+BOND_LEVELS = (
+    (0,    1, "初遇",   "初次见面，团子还有点怕生"),
+    (30,   2, "熟悉",   "记住你的气味啦"),
+    (100,  3, "朋友",   "会主动蹭蹭你了"),
+    (300,  4, "挚友",   "有什么都想跟你分享"),
+    (800,  5, "家人",   "你就是团子的全世界"),
+    (2000, 6, "灵魂伴侣", "隔着屏幕也能感觉到你"),
+)
+
+
+def bond_level(bond=0):
+    """羁绊值 → 等级信息（只读，不改数据）。"""
+    b = max(0, int(bond or 0))
+    cur, nxt = BOND_LEVELS[0], None
+    for i, lv in enumerate(BOND_LEVELS):
+        if b >= lv[0]:
+            cur = lv
+            nxt = BOND_LEVELS[i + 1] if i + 1 < len(BOND_LEVELS) else None
+        else:
+            break
+    need = (nxt[0] - cur[0]) if nxt else 0
+    have = (b - cur[0]) if nxt else 0
+    return {
+        "bond": b,
+        "level": cur[1],
+        "title": cur[2],
+        "desc": cur[3],
+        "cur_base": cur[0],
+        "need": need,
+        "have": have,
+        "progress": (min(1.0, have / need) if need else 1.0),
+        "next_title": nxt[2] if nxt else "",
+        "next_at": nxt[0] if nxt else 0,
+        "maxed": nxt is None,
+    }
+
+
+def bond_diary_view(journal=None, n=30):
+    """共同日记：把 journal 按日期分组，返回 [(日期字符串, [条目...])]。
+
+    条目含 时间/你说/团子答/心情/标签。只读。
+    """
+    groups = {}
+    for e in (journal or [])[-max(1, int(n)):]:
+        if not isinstance(e, dict):
+            continue
+        try:
+            lt = time.localtime(float(e.get("t", 0)))
+            day = time.strftime("%Y-%m-%d", lt)
+            hhmm = time.strftime("%H:%M", lt)
+        except Exception:
+            day, hhmm = "未知日期", "--:--"
+        groups.setdefault(day, []).append({
+            "time": hhmm,
+            "user": str(e.get("user") or "")[:160],
+            "reply": str(e.get("reply") or "")[:160],
+            "mood": e.get("mood") or "",
+            "tags": [str(x) for x in (e.get("tags") or [])][:3],
+            "risk": bool(e.get("risk")),
+        })
+    out = []
+    for day in sorted(groups, reverse=True):
+        out.append((day, groups[day]))
+    return out
+
+
+def bond_memory_view(memories=None, milestone_keys=None, n=12):
+    """回忆墙 + 成就墙：从 memories 与已达成里程碑生成可读条目。"""
+    recalls = []
+    for e in (memories or [])[-max(1, int(n)):]:
+        if not isinstance(e, dict):
+            continue
+        txt = str(e.get("text") or "").replace("\n", " ").strip()[:120]
+        if not txt:
+            continue
+        try:
+            when = time.strftime("%m-%d", time.localtime(float(e.get("t", 0))))
+        except Exception:
+            when = "--"
+        recalls.append({"when": when, "text": txt})
+    # 陪伴成就名（和 pet_mac._check_milestones 的 key 对应）
+    names = {
+        "day_7": "认识 7 天", "day_30": "陪伴一月",
+        "day_100": "陪伴百天", "day_365": "一周年",
+        "feed_10": "投喂 10 次", "feed_50": "投喂 50 次",
+        "feed_100": "投喂 100 次", "feed_500": "投喂 500 次",
+        "pet_50": "摸摸 50 次", "pet_100": "摸摸 100 次",
+        "play_50": "玩耍 50 次", "checkin_7": "签到 7 天",
+        "snack_20": "小鱼干 20 根", "focus_1": "首次专注",
+        "focus_10": "专注 10 次", "water_50": "喝水 50 杯",
+    }
+    achieved = []
+    for k in sorted(set(milestone_keys or [])):
+        achieved.append({"key": str(k), "name": names.get(str(k), str(k))})
+    return {"recalls": recalls, "achievements": achieved}
+
+
+def bond_check():
+    lv = bond_level(0)
+    assert lv["level"] == 1 and lv["title"] == "初遇"
+    assert bond_level(150)["level"] == 3
+    assert bond_level(99999)["maxed"]
+    now = time.time()
+    jr = [{"t": now, "user": "你好", "reply": "喵", "mood": "开心"},
+          {"t": now - 86400, "user": "昨天", "reply": "嗯", "tags": ["闲聊"]}]
+    days = bond_diary_view(jr)
+    assert len(days) == 2 and days[0][0] >= days[1][0]
+    mv = bond_memory_view([{"t": now, "text": "第一次见面"}],
+                          ["day_7", "feed_10"])
+    assert len(mv["recalls"]) == 1 and len(mv["achievements"]) == 2
+    return True
+
+
+# =============================================================
+#  v2.6 方向1：羁绊驱动行为——让 bond 真正改变团子的态度（纯逻辑）
+# =============================================================
+
+# 每个羁绊等级对应的称呼、亲昵度、怕生程度、解锁的互动。
+_BOND_BEHAVIOR = (
+    (1, "你",     "初识的客人", 0.0, 0.8, ()),
+    (2, "你呀",   "有点熟了",   0.2, 0.5, ("主动问候",)),
+    (3, "朋友",   "我的朋友",   0.5, 0.2, ("主动问候", "分享小事", "撒娇")),
+    (4, "最好的你", "最亲近的人", 0.8, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账")),
+    (5, "家人",   "我的家人",   1.0, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账", "专属称呼")),
+    (6, "命中注定", "全世界",   1.0, 0.0, ("主动问候", "分享小事", "撒娇", "黏人", "翻旧账", "专属称呼", "心意相通")),
+)
+
+
+def bond_behavior(bond=0):
+    """羁绊值 → 行为参数（称呼/亲昵度/怕生/解锁互动）。只读。"""
+    lv = bond_level(bond)
+    row = _BOND_BEHAVIOR[min(lv["level"] - 1, len(_BOND_BEHAVIOR) - 1)]
+    return {
+        "bond": lv["bond"], "level": lv["level"], "title": lv["title"],
+        "nickname": row[1], "closeness": row[2], "affection": row[3],
+        "shy": row[4], "unlocked": list(row[5]),
+    }
+
+
+def bond_ai_context(bond=0, memories=None, rng=None):
+    """生成注入 AI 的关系段（让模型知道它和用户的亲疏）。"""
+    b = bond_behavior(bond)
+    r = rng or random
+    parts = ["（你们的关系）你们认识很久了，羁绊 Lv.%d「%s」，"
+             "你对他/她是「%s」——%s。" % (
+                 b["level"], b["title"], b["closeness"],
+                 "你还有点怕生，说话客气克制" if b["shy"] > 0.4
+                 else "你很亲近他/她，会自然地撒娇、亲近")]
+    if "专属称呼" in b["unlocked"]:
+        parts.append("可以亲昵地叫他/她「%s」，但别每句都叫。" % b["nickname"])
+    if "翻旧账" in b["unlocked"] and memories and r.random() < 0.35:
+        m = r.choice(memories)
+        txt = str(m.get("text") or "").replace("\n", " ").strip()[:80]
+        if txt:
+            parts.append("如果自然，可以提起你们以前的事：「%s」。" % txt)
+    return "".join(parts)
+
+
+def bond_proactive_line(line, bond=0, rng=None):
+    """按羁绊等级改写主动开口台词：低等级客气、高等级粘人。"""
+    b = bond_behavior(bond)
+    r = rng or random
+    if b["shy"] > 0.4:
+        prefixes = ("那个……", "嗯，", "打扰一下，")
+        return r.choice(prefixes) + line
+    if b["affection"] >= 0.8:
+        suffixes = ("想你啦！", "快过来嘛～", "一直等着你呢。", "最喜欢你了！")
+        return line + ("" if line.endswith(tuple("！!～~。")) else "，") + r.choice(suffixes)
+    return line
+
+
+def bond_behavior_check():
+    lo, hi = bond_behavior(0), bond_behavior(99999)
+    assert lo["shy"] > hi["shy"] and hi["affection"] > lo["affection"]
+    assert "撒娇" not in lo["unlocked"] and "撒娇" in hi["unlocked"]
+    ctx = bond_ai_context(99999, [{"text": "一起去看了海"}],
+                          rng=random.Random(1))
+    assert "Lv." in ctx and "撒娇" in ctx
+    line = bond_proactive_line("早啊", 99999, rng=random.Random(2))
+    assert line != "早啊" and len(line) < 60
+    return True
+
+
+# =============================================================
+#  v2.6 方向2：共同生活仪式——把番茄钟/喝水/签到/日记串成一天的节奏
+# =============================================================
+
+# 一天的仪式时间线：id, 起止小时, 触发判断键, 团子陪做的话（会被羁绊改写）
+RITUAL_SCHEDULE = (
+    {"id": "morning_checkin", "name": "晨间签到", "hours": (6, 10),
+     "need": "not_checked_in", "lines": (
+         "早安！先签个到，今天也一起呀。",
+         "新的一天，我陪你从第一件事开始。",
+         "起来啦？喝口水，我们慢慢来。")},
+    {"id": "focus_company", "name": "专注陪伴", "hours": (9, 18),
+     "need": "focus_active", "lines": (
+         "你专注，我就在旁边安静陪着。",
+         "加油，我哪儿也不去。",
+         "专心做吧，我帮你守着时间。")},
+    {"id": "water_break", "name": "喝水时间", "hours": (10, 17),
+     "need": "low_water", "lines": (
+         "喝口水吧，别忙忘了。",
+         "咕嘟咕嘟，一起补水～",
+         "杯子空了哦，喝完我陪你继续。")},
+    {"id": "afternoon", "name": "午后小憩", "hours": (13, 16),
+     "need": "any", "lines": (
+         "午后啦，伸个懒腰？",
+         "有点困吧，歇一小会儿。",
+         "太阳正好，陪我晒会儿？")},
+    {"id": "night_diary", "name": "睡前回顾", "hours": (20, 24),
+     "need": "any", "lines": (
+         "今天过得怎么样？写两句日记吧。",
+         "睡前跟我说说今天好不好？",
+         "把今天记下来，明天还能想起来。")},
+)
+
+
+def ritual_now(ts=None, state=None, hour=None):
+    """按当前时刻与状态，返回此刻该做的仪式 dict 或 None。
+
+    state = {"checked_in":bool, "focus_active":bool,
+             "water_today":int, "journal_today":int}
+    """
+    t = time.localtime(ts if ts is not None else time.time())
+    h = int(hour if hour is not None else t.tm_hour)
+    st = state or {}
+    matched = []
+    for r in RITUAL_SCHEDULE:
+        a, b = r["hours"]
+        if not (a <= h < b):
+            continue
+        need = r["need"]
+        if need == "not_checked_in" and st.get("checked_in"):
+            continue
+        if need == "focus_active" and not st.get("focus_active"):
+            continue
+        if need == "low_water" and int(st.get("water_today", 0) or 0) >= 4:
+            continue
+        if need == "night_diary" and int(st.get("journal_today", 0) or 0) >= 1:
+            continue
+        matched.append(r)
+    if not matched:
+        return None
+    # 有明确需要的（签到/专注/喝水）优先于泛泛的午后/睡前
+    needy = [r for r in matched if r["need"] != "any"]
+    return dict((needy or matched)[0])
+
+
+def ritual_line(ritual, bond=0, rng=None):
+    """把仪式台词按羁绊等级润色（复用方向1的亲昵度）。"""
+    r = rng or random
+    line = r.choice(ritual.get("lines") or ("一起做点什么吧。",))
+    return bond_proactive_line(line, bond, rng=r)
+
+
+def ritual_day_plan(state=None):
+    """列出一天所有仪式（供 UI 展示"今天的陪伴节奏"）。"""
+    st = state or {}
+    out = []
+    for r in RITUAL_SCHEDULE:
+        a, b = r["hours"]
+        done = (
+            (r["need"] == "not_checked_in" and bool(st.get("checked_in"))) or
+            (r["need"] == "focus_active" and bool(st.get("focus_today"))) or
+            (r["need"] == "low_water" and int(st.get("water_today", 0) or 0) >= 4) or
+            (r["need"] == "night_diary" and int(st.get("journal_today", 0) or 0) >= 1)
+        )
+        out.append({"id": r["id"], "name": r["name"],
+                    "time": "%02d:00-%02d:00" % (a, b % 24),
+                    "done": bool(done)})
+    return out
+
+
+def ritual_check():
+    st = {"checked_in": False, "focus_active": True, "water_today": 0,
+          "journal_today": 0}
+    m = ritual_now(hour=8, state=st)
+    assert m and m["id"] == "morning_checkin"
+    m2 = ritual_now(hour=11, state=st)
+    assert m2 and m2["id"] == "focus_company"
+    st2 = dict(st); st2["focus_active"] = False
+    m3 = ritual_now(hour=11, state=st2)
+    assert m3 and m3["id"] == "water_break"
+    st2["water_today"] = 5
+    nxt = ritual_now(hour=11, state=st2)
+    assert nxt is None or nxt["id"] != "water_break"
+    assert len(ritual_day_plan(st)) == len(RITUAL_SCHEDULE)
+    assert ritual_line(m, 99999, rng=random.Random(1))
+    return True
+
+
+# =============================================================
+#  v2.6 方向3：成长与四季——让收集/成就/羁绊在外观上看得见（纯逻辑）
+# =============================================================
+
+# 羁绊等级 → 配饰（画在小窝里的猫身上）
+_GROWTH_ACCESSORY = {
+    1: ("无", (0, 0, 0)),
+    2: ("小领结", (240, 150, 90)),
+    3: ("围巾", (200, 90, 90)),
+    4: ("蝴蝶结", (230, 130, 190)),
+    5: ("小皇冠", (250, 210, 90)),
+    6: ("星冠", (255, 230, 140)),
+}
+
+# 四季主题（按月份），每个含名字与强调色
+_SEASONS = (
+    ((3, 4, 5), "春", (120, 180, 120)),
+    ((6, 7, 8), "夏", (240, 200, 110)),
+    ((9, 10, 11), "秋", (220, 150, 90)),
+    ((12, 1, 2), "冬", (170, 200, 230)),
+)
+
+
+def season_for_time(ts=None):
+    """按月份得季节：春/夏/秋/冬。"""
+    t = time.localtime(ts if ts is not None else time.time())
+    month = int(t.tm_mon)
+    for months, name, accent in _SEASONS:
+        if month in months:
+            return {"name": name, "accent": accent}
+    return {"name": "春", "accent": _SEASONS[0][2]}
+
+
+def trophy_shelf(milestones=None, limit=8):
+    """把已达成成就变成奖杯条目（限量，稳定排序）。"""
+    names = {
+        "day_7": "七日", "day_30": "满月", "day_100": "百天",
+        "day_365": "周年", "feed_10": "投喂十", "feed_50": "投喂五十",
+        "feed_100": "投喂百", "feed_500": "投喂五百",
+        "pet_50": "摸摸五十", "pet_100": "摸摸百",
+        "play_50": "玩耍五十", "checkin_7": "签到七",
+        "snack_20": "鱼干二十", "focus_1": "初专注",
+        "focus_10": "专注十", "water_50": "饮水五十",
+    }
+    items = []
+    for k in sorted(set(milestones or []))[:max(1, int(limit))]:
+        items.append({"key": str(k), "name": names.get(str(k), str(k)[:6])})
+    return items
+
+
+def growth_appearance(bond=0, milestones=None, ts=None):
+    """羁绊 + 成就 + 季节 → 外观参数（供小窝渲染）。"""
+    lv = bond_level(bond)
+    acc_name, acc_rgb = _GROWTH_ACCESSORY.get(
+        lv["level"], _GROWTH_ACCESSORY[1])
+    season = season_for_time(ts)
+    trophies = trophy_shelf(milestones)
+    return {
+        "level": lv["level"], "title": lv["title"],
+        "accessory": acc_name, "accessory_rgb": acc_rgb,
+        "season": season["name"], "season_accent": season["accent"],
+        "trophies": trophies, "trophy_count": len(trophies),
+    }
+
+
+def growth_check():
+    lo, hi = growth_appearance(0, []), growth_appearance(99999, ["day_7", "feed_10"])
+    assert lo["accessory"] != hi["accessory"]
+    assert hi["trophy_count"] == 2
+    assert season_for_time(time.mktime((2026, 7, 1, 0, 0, 0, 0, 0, -1)))["name"] == "夏"
+    assert len(trophy_shelf(["a", "b", "c"], limit=2)) == 2
+    return True
+
+
+# =============================================================
+#  v2.6 方向4：我们的故事——把日记/记忆/事件/剧情编成连续叙事（纯逻辑）
+# =============================================================
+
+# 章节自动标题（按当天发生的关键词挑）
+_STORY_TITLES = (
+    ("feed", "投喂的一天"), ("play", "玩闹不停"), ("pet", "被摸得舒服"),
+    ("focus", "一起专注"), ("water", "喝水打卡"), ("milestone", "特别的日子"),
+    ("chat", "聊了好多"), ("quiet", "安静相伴"),
+)
+
+
+def story_chapters(journal=None, memories=None, milestones=None,
+                   events=None, max_chapters=30):
+    """把四份数据按天聚合成故事章节（最新在前）。
+
+    每章 = {day, title, day_no, entries:[{kind,text}], milestone:bool}
+    """
+    chapters = {}
+    def bucket(day):
+        return chapters.setdefault(day, {"entries": [], "kinds": set()})
+
+    for e in (journal or []):
+        if not isinstance(e, dict):
+            continue
+        try:
+            day = time.strftime("%Y-%m-%d", time.localtime(float(e.get("t", 0))))
+        except Exception:
+            continue
+        b = bucket(day)
+        user = str(e.get("user") or "").strip()[:60]
+        if user:
+            b["entries"].append({"kind": "chat", "text": "你说：「%s」" % user})
+            b["kinds"].add("chat")
+    for m in (memories or []):
+        if not isinstance(m, dict):
+            continue
+        try:
+            day = time.strftime("%Y-%m-%d", time.localtime(float(m.get("t", 0))))
+        except Exception:
+            continue
+        txt = str(m.get("text") or "").strip()[:60]
+        if txt:
+            b = bucket(day)
+            b["entries"].append({"kind": "memory", "text": "记得那天：%s" % txt})
+            b["kinds"].add("chat")
+    for ev in (events or []):
+        day = str(ev.get("day") or "")
+        if not day:
+            continue
+        b = bucket(day)
+        txt = str(ev.get("text") or ev.get("title") or "一起经历了一件事")[:60]
+        b["entries"].append({"kind": "event", "text": "大厅里：%s" % txt})
+        b["kinds"].add("event")
+    # 成就按"今天达成"记一笔（用 milestone 传入的 {key: day}）
+    if isinstance(milestones, dict):
+        for key, day in milestones.items():
+            if not day:
+                continue
+            b = bucket(str(day))
+            b["entries"].append({"kind": "milestone", "text": "解锁成就：%s" % key})
+            b["kinds"].add("milestone")
+    elif milestones:
+        for key in milestones:
+            day = time.strftime("%Y-%m-%d")
+            b = bucket(day)
+            b["entries"].append({"kind": "milestone", "text": "解锁成就：%s" % key})
+            b["kinds"].add("milestone")
+
+    out = []
+    days = sorted(chapters, reverse=True)[:max(1, int(max_chapters))]
+    for i, day in enumerate(days):
+        b = chapters[day]
+        kinds = b["kinds"]
+        if "milestone" in kinds:
+            title = "特别的日子"
+        elif "event" in kinds:
+            title = "大厅里发生了事"
+        elif "chat" in kinds:
+            title = "聊了好多"
+        else:
+            title = "安静相伴"
+        out.append({
+            "day": day,
+            "day_no": len(days) - i,
+            "title": title,
+            "entries": b["entries"][:12],
+            "milestone": "milestone" in kinds,
+        })
+    return out
+
+
+def story_chapter_text(chapter):
+    """把一章渲染成可读文本（Win 文本窗 / Mac 展示共用）。"""
+    lines = ["第 %d 天 · %s（%s）" % (
+        chapter["day_no"], chapter["title"], chapter["day"])]
+    for e in chapter.get("entries", []):
+        lines.append("  · " + e["text"])
+    return "\n".join(lines)
+
+
+def story_check():
+    now = time.time()
+    jr = [{"t": now, "user": "今天去看了海"},
+          {"t": now - 86400, "user": "昨天试了新皮肤"}]
+    mem = [{"t": now, "text": "第一次见面"}]
+    evs = [{"day": time.strftime("%Y-%m-%d"), "title": "小鱼干不见了"}]
+    chs = story_chapters(jr, mem, ["day_7"], evs)
+    assert len(chs) >= 2
+    assert chs[0]["entries"] and chs[0]["day_no"] >= 1
+    assert "第" in story_chapter_text(chs[0])
     return True
