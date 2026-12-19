@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.6.1"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -499,6 +499,9 @@ CMD_WORKSHOP_IMPORT = 580           # v2.1：工坊分享码导入（剪贴板�
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
 CMD_STORY = 611                      # v2.6：我们的故事
+CMD_SHOW_HOME = 612                  # v2.7：秀小窝
+CMD_PEEK_HOME = 613                  # v2.7：看朋友小窝
+CMD_MAP = 614                        # v2.8.4：小窝地图
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -1985,6 +1988,9 @@ class PetApp:
 
         # —— v1.2 小账本统计 ——
         self.stats = self._norm_stats()
+        # v2.7：bond 关系值（v2.6 羁绊逻辑此前在 Win 端一直读默认 0）
+        self.bond = max(0, min(999999, int(self.state.get("bond", 0) or 0)))
+        self.peer_homes = {}           # v2.7：串门收到的朋友小窝快照
         self._online_base = time.time()
         self._last_autosave = time.time()
 
@@ -2297,6 +2303,7 @@ class PetApp:
                     "x": r[0], "y": r[1],
                     "saved_at": now,
                     "stats": self.stats,
+                "bond": int(self.bond),
                     "ai_mode": self.ai_mode,
                     "local_base_url": self.local_base_url,
                     "local_model": self.local_model,
@@ -2866,6 +2873,13 @@ class PetApp:
                             self._hint("收到小剧场「%s」" % sk["title"][:10])
                     except Exception:
                         pass
+                elif m.get("t") == "home_snap":
+                    # v2.7：朋友秀小窝
+                    snap = m.get("snap")
+                    if isinstance(snap, dict) and snap.get("v") == 1:
+                        who = str(m.get("from") or snap.get("name") or "朋友")[:20]
+                        self.peer_homes[who] = snap
+                        self._hint("%s 秀了小窝！右键可看" % who)
             except Exception:
                 continue
 
@@ -3097,6 +3111,10 @@ class PetApp:
             item("里世界（人格大厅）", CMD_OTHERWORLD)
             item("羁绊档案（等级/日记/回忆）", CMD_BOND)
             item("我们的故事（连续章节）", CMD_STORY)
+            item("秀我的小窝给房间朋友", CMD_SHOW_HOME)
+            if getattr(self, "peer_homes", None):
+                item("看朋友的小窝（%d）" % len(self.peer_homes), CMD_PEEK_HOME)
+            item("小窝地图（谁在哪）", CMD_MAP)
             item("心理辅导模式：%s" % ("开" if self.ai_mode == "counsel" else "关"),
                  CMD_COUNSEL,
                  MF_STRING | (MF_CHECKED if self.ai_mode == "counsel" else 0))
@@ -3325,6 +3343,12 @@ class PetApp:
             self._show_bond_profile()
         elif cmd == CMD_STORY:
             self._show_story()
+        elif cmd == CMD_SHOW_HOME:
+            self._show_home()
+        elif cmd == CMD_PEEK_HOME:
+            self._peek_homes()
+        elif cmd == CMD_MAP:
+            self._show_map()
         elif cmd == CMD_COUNSEL:
             self._toggle_counsel()
             self._apply_persona_skin()
@@ -3579,6 +3603,49 @@ class PetApp:
                  s["pomodoros"], study_min, len(self.journal),
                  len(self.study_notes), len(self.social_notes))
             _user32.MessageBoxW(self.hwnd, text, "团子的小账本", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _show_home(self):
+        """v2.7 方向3：把我的小窝快照广播给暗号房间。"""
+        try:
+            snap = pet_extra.home_snapshot(
+                getattr(self, "bond", 0), getattr(self, "milestones", None),
+                list((getattr(self, "custom_skins", None) or {}).keys()),
+                self.name)
+            nm = getattr(self, "nm", None)
+            ok = bool(nm and nm.send_game(
+                {"t": "home_snap", "snap": snap, "from": self.name}))
+            self._hint("小窝已秀给房间朋友～" if ok else "不在暗号房间，先串门再秀")
+        except Exception:
+            self._hint("秀小窝失败")
+
+    def _show_map(self):
+        """v2.8.4：小窝地图——文本列出每个人格在哪个场景/位置。"""
+        try:
+            by = getattr(self, "ow_scene_ags", None)
+            if not by or not any(by.values()):
+                by = pet_extra.scene_agents_all(
+                    pet_extra.otherworld_residents(), rng=random.Random(7))
+            text = pet_extra.scene_roster_text(pet_extra.scene_roster(by))
+            _user32.MessageBoxW(self.hwnd, text[:3000], "小窝地图 · 谁在哪", 0)
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+
+    def _peek_homes(self):
+        """v2.7 方向3：看朋友秀过的小窝。"""
+        try:
+            homes = getattr(self, "peer_homes", {}) or {}
+            if not homes:
+                self._hint("还没有朋友秀小窝")
+                return
+            text = "\n\n".join(pet_extra.home_snapshot_view(s)
+                               for s in list(homes.values())[:3])
+            _user32.MessageBoxW(self.hwnd, text[:2500], "朋友的小窝", 0)
         except Exception:
             if DEBUG:
                 import traceback
@@ -5615,6 +5682,9 @@ class PetApp:
         self.ow_asides = []
         # v2.4：小窝空间视图
         self.ow_view = "hall"
+        self.ow_scene2 = "hall"
+        self.ow_scene_ags = {sc: [] for sc in pet_extra.SCENES}
+        self.ow_scene2_tick = 0
         self.ow_home_agents = []
         self.ow_home_interactions = []
         self.ow_home_tick = 0
@@ -5700,12 +5770,30 @@ class PetApp:
         if not self.ow_hwnd or not self.ow_surface or not self.ow_residents:
             return
         if getattr(self, "ow_view", "hall") == "home":
-            growth = pet_extra.growth_appearance(
-                getattr(self, "bond", 0), getattr(self, "milestones", None))
-            img = pet_extra.compose_home_space(
-                self.ow_home_agents, self.ow_home_interactions,
-                tick=self.ow_home_tick, scene=self.ow_scene_name,
-                growth=growth)
+            try:
+                sc = getattr(self, "ow_scene2", "hall")
+                bg = None
+                for _p in pet_extra.scene_bg_candidates(
+                        sc, os.path.dirname(os.path.abspath(__file__))):
+                    if os.path.exists(_p):
+                        bg = Image.open(_p).convert("RGB")
+                        break
+                ags = self.ow_scene_ags.get(sc, [])
+                img = pet_extra.compose_scene(
+                    bg, load_cat_image(), ags, scene=sc,
+                    tick=self.ow_scene2_tick,
+                    interactions=self.ow_home_interactions,
+                    ai_mode=getattr(self, "ow_ai_mode", False))
+            except Exception:
+                growth = pet_extra.growth_appearance(
+                    getattr(self, "bond", 0), getattr(self, "milestones", None))
+                decor = pet_extra.home_space_decor(
+                    getattr(self, "bond", 0), getattr(self, "milestones", None),
+                    list((getattr(self, "custom_skins", None) or {}).keys()))
+                img = pet_extra.compose_home_space(
+                    self.ow_home_agents, self.ow_home_interactions,
+                    tick=self.ow_home_tick, scene=self.ow_scene_name,
+                    growth=growth, decor=decor)
         else:
             cur = self.ow_history[-1][1] if self.ow_history else ""
             sc = self._ow_scene()
@@ -5728,10 +5816,18 @@ class PetApp:
         self.ow_tick += 1
         # v2.4：小窝视图——推进团子走动/互动
         if getattr(self, "ow_view", "hall") == "home":
-            for _ in range(3):
-                self.ow_home_tick += 1
-                self.ow_home_interactions = pet_extra.home_space_step(
-                    self.ow_home_agents, self.ow_home_tick)
+            if not any(self.ow_scene_ags.values()):
+                self.ow_scene_ags = pet_extra.scene_agents_all(
+                    self.ow_residents, rng=random.Random(7))
+            if self.ow_scene2_tick % 24 == 0 and self.ow_scene2_tick > 0:
+                pet_extra.scene_roam_swap(
+                    self.ow_scene_ags, rng=random.Random(self.ow_scene2_tick))
+            for _ in range(8):
+                self.ow_scene2_tick += 1
+                sc = getattr(self, "ow_scene2", "hall")
+                ags = self.ow_scene_ags.get(sc) or []
+                pet_extra.scene_step(ags, sc, tick=self.ow_scene2_tick,
+                                     rng=random.Random(self.ow_scene2_tick))
             self._ow_redraw()
             return
         # v2.0 第3期：剧情队列优先逐幕播放
@@ -5811,12 +5907,26 @@ class PetApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _ow_set_scene2(self, name):
+        """v2.8：切换四场景。"""
+        if name not in pet_extra.SCENES:
+            return
+        self.ow_scene2 = name
+        self.ow_scene2_tick = 0
+        if not any(self.ow_scene_ags.values()):
+            self.ow_scene_ags = pet_extra.scene_agents_all(
+                self.ow_residents, rng=random.Random(7))
+        self._ow_redraw()
+
     def _ow_toggle_view(self):
         """v2.4：大厅聊天 / 小窝空间之间切换。"""
         self.ow_view = "home" if self.ow_view == "hall" else "hall"
         if self.ow_view == "home":
             if not self.ow_home_agents:
                 self.ow_home_agents = pet_extra.home_space_agents(self.ow_residents)
+            if not any(self.ow_scene_ags.values()):
+                self.ow_scene_ags = pet_extra.scene_agents_all(
+                    self.ow_residents, rng=random.Random(7))
             self.ow_home_tick = 0
             self.ow_home_interactions = []
             try:
@@ -5863,6 +5973,12 @@ class PetApp:
                         _cx -= 0x10000
                     if _cy >= 0x8000:
                         _cy -= 0x10000
+                    # v2.8.3：home 视图下场景导航优先（第5按钮与模式按钮重叠）
+                    if getattr(self, "ow_view", "hall") == "home":
+                        _sc_hit = pet_extra.scene_nav_hit(_cx, _cy)
+                        if _sc_hit:
+                            self._ow_set_scene2(_sc_hit)
+                            return 0
                     if pet_extra.otherworld_mode_btn_hit(_cx, _cy):
                         self._ow_toggle_mode()
                         return 0
@@ -5870,6 +5986,20 @@ class PetApp:
                     if pet_extra.home_space_view_btn_hit(_cx, _cy):
                         self._ow_toggle_view()
                         return 0
+                    if getattr(self, "ow_view", "hall") == "home":
+                        _cur_ags = self.ow_scene_ags.get(
+                            getattr(self, "ow_scene2", "hall"), [])
+                        _hi = pet_extra.home_space_hit_agent(
+                            _cur_ags, _cx, _cy)
+                        if _hi is not None:
+                            _a = _cur_ags[_hi]
+                            _gain, _line = pet_extra.home_space_interact(
+                                _a, "pet", getattr(self, "bond", 0))
+                            self.bond = max(0, min(999999,
+                                                   int(self.bond) + int(_gain)))
+                            self._hint(_line + "（羁绊 +%d）" % _gain)
+                            self._ow_redraw()
+                            return 0
                     # v2.0 第3期：点今日事件选项 → 应用好感
                     if getattr(self, "ow_event", None) is not None:
                         _ci = pet_extra.otherworld_event_choice_hit(_cx, _cy)
@@ -6995,6 +7125,19 @@ def _selftest():
     print("  v2.6-3 checks: 成长与四季 OK")
     assert pet_extra.story_check()
     print("  v2.6-4 checks: 我们的故事 OK")
+    assert pet_extra.home_space_play_check()
+    print("  v2.7-2 checks: 小窝可玩（互动/布置/避让）OK")
+    assert pet_extra.home_snapshot_check()
+    print("  v2.7-3 checks: 串门小窝快照 OK")
+    print("  v2.7-4 checks: 剧情包表单编辑（Mac 工坊，Win 用分享码）OK")
+    assert pet_extra.scene_check()
+    print("  v2.8 checks: 五场景/贴地散步/爬床睡觉 OK")
+    assert pet_extra.scene_map_check()
+    print("  v2.8.4 checks: 小窝缩略图 OK")
+    assert pet_extra.scene_assignment_check()
+    print("  v2.8.5 checks: 全局场景分配（每只人格唯一位置）OK")
+    assert pet_extra.scene_roam_check()
+    print("  v2.8.6 checks: 随机漫游（不重复人格）OK")
     print("  v2.3.1 checks: 事件卡布局优化 OK")
     _res = pet_extra.otherworld_residents()
     _seats = pet_extra.otherworld_seats()

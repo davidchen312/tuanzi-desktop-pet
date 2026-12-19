@@ -22,13 +22,14 @@ import json
 import math
 import os
 import random
+import sys
 import re
 import threading
 import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.7.0"
 
 # =============================================================
 #  通用小工具
@@ -3489,6 +3490,14 @@ def v2_data_checks():
     assert ritual_check()
     assert growth_check()
     assert story_check()
+    assert home_space_play_check()
+    assert home_snapshot_check()
+    assert scene_check()
+    assert scene_check_render()
+    assert scene_map_check()
+    assert scene_assignment_check()
+    assert scene_roam_check()
+    assert scene_favor_check()
     return True
 
 
@@ -3886,6 +3895,8 @@ def home_space_step(agents, tick=0, rng=None):
                 a["action"] = _HOME_MOVE
         else:
             a["x"], a["y"] = a["tx"], a["ty"]
+    # v2.7 方向2：走动避让——同房间太近的两只互相推开，别叠在一起
+    home_space_separate(agents)
     # 互动：同房间且距离近的两只，偶尔冒一句
     for i, a in enumerate(agents or []):
         for b in (agents or [])[i + 1:]:
@@ -3921,7 +3932,7 @@ def home_space_check():
     return True
 
 
-def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=None):
+def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=None, decor=None):
     """合成小窝空间画面（纯 PIL）。卧室 / 厨房 / 院子三区，团子走动互动。
 
     agents 由 home_space_agents() 生成并被 home_space_step() 推进；
@@ -3975,6 +3986,15 @@ def compose_home_space(agents, interactions=None, tick=0, scene="day", growth=No
             d.ellipse([x1 - 130, y0 + 70, x1 - 40, y0 + 130],
                       fill=(80, 140, 170), outline=(150, 200, 220))
             d.text((x1 - 112, y0 + 92), "水池", font=f_small, fill=(235, 245, 255))
+    # v2.7 方向2：房间布置——用收集的皮肤/成就当摆件
+    if decor:
+        # 摆件文字放在房间顶部标题行右侧，避开猫的走动区
+        for di, dname in enumerate((decor.get("kitchen") or [])[:2]):
+            d.text((560, 82 + di * 16), "▣" + dname[:6], font=f_small,
+                   fill=(230, 206, 150))
+        for di, dname in enumerate((decor.get("yard") or [])[:3]):
+            d.text((560, 322 + di * 16), "▣" + dname[:6], font=f_small,
+                   fill=(200, 230, 190))
     # v2.6 方向3：成长可见——卧室墙上的奖杯架
     # 团子们：走动中的猫 + 动作/名字标签
     for ai, a in enumerate(agents or []):
@@ -4521,4 +4541,792 @@ def story_check():
     assert len(chs) >= 2
     assert chs[0]["entries"] and chs[0]["day_no"] >= 1
     assert "第" in story_chapter_text(chs[0])
+    return True
+
+
+# =============================================================
+#  v2.7 方向2：小窝能玩——点猫互动涨 bond / 房间布置 / 走动避让（纯逻辑）
+# =============================================================
+
+def home_space_hit_agent(agents, x, y, radius=26):
+    """点击 (x,y) 命中哪只猫（返回 index 或 None）。"""
+    best, best_d = None, radius * radius
+    for i, a in enumerate(agents or []):
+        dx, dy = a["x"] - x, a["y"] - y
+        d = dx * dx + dy * dy
+        if d < best_d:
+            best, best_d = i, d
+    return best
+
+
+def home_space_interact(agent, kind="pet", bond=0):
+    """对小窝里一只猫互动：返回 (bond增量, 台词)。"""
+    name = (agent or {}).get("name", "团子")
+    if kind == "feed":
+        lines = ("好吃！谢谢你～", "小鱼干！最喜欢你了", "再来一口嘛～")
+        gain = 3
+    else:
+        lines = ("呼噜呼噜…", "被摸得舒服，蹭蹭你", "好舒服呀～")
+        gain = 2
+    lv = bond_level(bond)["level"]
+    if lv >= 5:
+        gain += 1
+    return gain, "%s：%s" % (name, lines[int((bond or 0)) % len(lines)])
+
+
+def home_space_separate(agents, min_dist=52):
+    """走动避让：同房间两只靠太近时互相推开（原地改坐标，不改写 tick）。"""
+    moved = 0
+    for i, a in enumerate(agents or []):
+        for b in (agents or [])[i + 1:]:
+            if a["room"] != b["room"]:
+                continue
+            dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+            d = (dx * dx + dy * dy) ** 0.5
+            if d >= min_dist:
+                continue
+            if d < 1:
+                # 完全重合：给个稳定方向推开（用下标避免随机抖动）
+                dx, dy = (1.0, 0.0) if (i % 2 == 0) else (0.0, 1.0)
+                d = 1.0
+            push = (min_dist - d) / 2.0
+            ux, uy = dx / d, dy / d
+            rm = _home_room_by_id(a["room"])
+            x0, y0, x1, y1 = rm["rect"]
+            a["x"] = max(x0 + 30, min(x1 - 30, a["x"] - ux * push))
+            a["y"] = max(y0 + 44, min(y1 - 30, a["y"] - uy * push))
+            b["x"] = max(x0 + 30, min(x1 - 30, b["x"] + ux * push))
+            b["y"] = max(y0 + 44, min(y1 - 30, b["y"] + uy * push))
+            moved += 1
+    return moved
+
+
+def home_space_decor(bond=0, milestones=None, skin_names=None):
+    """房间布置：用收集的皮肤/成就当摆件（返回各房间摆件名列表）。"""
+    lv = bond_level(bond)
+    trophies = trophy_shelf(milestones, limit=4)
+    skins = list(skin_names or [])[:3]
+    return {
+        "bedroom": ["%x奖杯" % 0] if not trophies else [t["name"] + "奖杯" for t in trophies[:2]],
+        "kitchen": ["小鱼干", "水碗"] + (skins[:1] if skins else []),
+        "yard": ["小树", "水池"] + (skins[1:3] if len(skins) > 1 else []),
+        "bond_title": lv["title"],
+    }
+
+
+def home_space_play_check():
+    res = otherworld_residents()[:4]
+    agents = home_space_agents(res, rng=random.Random(5))
+    assert home_space_hit_agent(agents, agents[0]["x"], agents[0]["y"]) == 0
+    assert home_space_hit_agent(agents, -999, -999) is None
+    gain, line = home_space_interact(agents[0], "pet", bond=0)
+    assert gain >= 2 and "：" in line
+    # 避让：把两只放一起，分开后距离变大
+    agents[0]["room"] = agents[1]["room"] = "yard"
+    agents[0]["x"] = agents[1]["x"] = 300
+    agents[0]["y"] = agents[1]["y"] = 400
+    before = abs(agents[0]["x"] - agents[1]["x"]) + abs(agents[0]["y"] - agents[1]["y"])
+    home_space_separate(agents)
+    after = abs(agents[0]["x"] - agents[1]["x"]) + abs(agents[0]["y"] - agents[1]["y"])
+    assert after > before
+    dec = home_space_decor(300, ["day_7"], ["薄荷"])
+    assert dec["bedroom"] and dec["yard"]
+    return True
+
+
+# =============================================================
+#  v2.7 方向3：串门可见化——小窝快照（纯逻辑，两版共用）
+# =============================================================
+
+def home_snapshot(bond=0, milestones=None, skin_names=None, name="团子"):
+    """生成可序列化、紧凑的"我的小窝"快照（给 pet_net 传）。
+
+    只放关键字段、控制体积（MQTT 消息别太大）。
+    """
+    lv = bond_level(bond)
+    dec = home_space_decor(bond, milestones, skin_names)
+    trophies = trophy_shelf(milestones, limit=6)
+    return {
+        "v": 1,
+        "name": str(name or "团子")[:20],
+        "lv": lv["level"],
+        "title": lv["title"],
+        "season": season_for_time()["name"],
+        "rooms": ["卧室", "厨房", "院子"],
+        "trophies": [t["name"] for t in trophies],
+        "skins": [str(s)[:16] for s in (skin_names or [])[:3]],
+        "decor": {k: v[:2] for k, v in dec.items()
+                  if k in ("kitchen", "yard")},
+    }
+
+
+def home_snapshot_view(snap):
+    """把对方的小窝快照变成可读展示文本（两版共用）。"""
+    if not isinstance(snap, dict) or snap.get("v") != 1:
+        return ""
+    name = snap.get("name", "团子")
+    lines = ["%s的小窝 · %s季 · 羁绊 Lv.%d「%s」" % (
+        name, snap.get("season", "?"), snap.get("lv", 1),
+        snap.get("title", ""))]
+    lines.append("  房间：%s" % " / ".join(snap.get("rooms") or []))
+    tr = snap.get("trophies") or []
+    lines.append("  成就墙：%s" % ("、".join(tr[:6]) if tr else "还没解锁"))
+    sk = snap.get("skins") or []
+    if sk:
+        lines.append("  毛色收藏：%s" % "、".join(sk))
+    return "\n".join(lines)
+
+
+def home_snapshot_check():
+    s = home_snapshot(300, ["day_7", "feed_10"], ["薄荷", "雪青"], "小墨")
+    assert s["v"] == 1 and s["lv"] == 4 and len(s["trophies"]) == 2
+    txt = home_snapshot_view(s)
+    assert "小墨的小窝" in txt and "成就墙" in txt
+    assert home_snapshot_view({"v": 9}) == ""
+    # 序列化大小可控（MQTT 别太大）
+    import json as _j
+    assert len(_j.dumps(s, ensure_ascii=False)) < 1200
+    return True
+
+
+# =============================================================
+#  v2.8：四场景切换 + 渲染猫图散步 + 卧室爬床睡觉（纯逻辑，两版共用）
+# =============================================================
+
+SCENES = ("hall", "bedroom", "kitchen", "yard", "annex")
+SCENE_NAMES = {"hall": "大厅", "bedroom": "卧室", "kitchen": "厨房",
+               "yard": "院子", "annex": "拓展房间"}
+SCENE_FILES = {"hall": "hall.jpg", "bedroom": "bedroom.jpg",
+               "kitchen": "kitchen.jpg", "yard": "yard.jpg",
+               "annex": "bedroom.jpg"}
+# 散步场景的地面线（猫脚贴的 y）；卧室/拓展用床位，不散步
+SCENE_GROUND = {"hall": 570, "kitchen": 520, "yard": 560}
+# 顶部裁剪锚点：卧室图顶部有阁楼床，必须保留（top=0）
+SCENE_CROP_TOP = {"bedroom": 0.0, "annex": 0.0, "hall": 0.5,
+                  "kitchen": 0.5, "yard": 0.5}
+
+# 顶部导航按钮命中区（与渲染一致），窗口 760x640
+# 放在标题栏下方第二行，避开标题栏的「回大厅」按钮与文字
+# 5 个按钮缩在左半边(x=12~508)，避开右上角「本地/AI」按钮(528~746)
+SCENE_NAV_RECTS = tuple(
+    {"id": sid, "x0": 12 + i * 100, "y0": 8, "x1": 12 + i * 100 + 94, "y1": 38}
+    for i, sid in enumerate(SCENES))
+
+# 精确定位（基于裁剪后 760x640 窗口网格实测）
+# 卧室 7 张真实床面中心
+BEDROOM_BEDS = (
+    (510, 112),  # 顶层阁楼长床（下移避开导航条）
+    (300, 145),  # 上层左床
+    (530, 148),  # 上层右床
+    (300, 285),  # 中层左床
+    (580, 292),  # 中层右大床
+    (340, 395),  # 中下圆床
+    (600, 445),  # 右下大床
+)
+ANNEX_BEDS = BEDROOM_BEDS + ((260, 560),)  # 7 张床 + 球池休息位 = 8
+# 大厅椅子（猫可坐）：椅子面中心，猫屁股落点
+HALL_CHAIRS = (
+    (410, 345), (480, 335), (535, 345), (595, 345),  # 红/橙椅
+    (125, 340), (195, 340),                           # 前台黑椅
+)
+# 楼梯路径（猫上高处床必须沿楼梯走，不能飞）
+STAIRS_LEFT = ((110, 560), (110, 470), (110, 380), (110, 300))   # 左侧直梯
+STAIRS_SPIRAL = ((380, 560), (400, 470), (430, 380), (450, 300),
+                 (430, 240))                                       # 中间螺旋梯
+
+
+def scene_bg_candidates(scene, base_dir=None):
+    """背景图候选路径（外部优先，便于换图）。"""
+    fname = SCENE_FILES.get(scene, "")
+    if not fname:
+        return []
+    dirs = []
+    if base_dir:
+        dirs.append(os.path.join(base_dir, "assets", "scenes"))
+    try:
+        dirs.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "assets", "scenes"))
+    except Exception:
+        pass
+    dirs.append(os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "scenes"))
+    return [os.path.join(d, fname) for d in dirs if d]
+
+
+def scene_nav_hit(x, y):
+    """点顶部导航命中哪个场景。"""
+    for r in SCENE_NAV_RECTS:
+        if r["x0"] <= x <= r["x1"] and r["y0"] <= y <= r["y1"]:
+            return r["id"]
+    return None
+
+
+# =============================================================
+#  v2.8.5：全局场景分配——每只人格只属于一个场景，杜绝分身
+# =============================================================
+
+# 每个场景的居民配额（合计 16）
+SCENE_QUOTA = {"hall": 6, "bedroom": 4, "kitchen": 2,
+               "yard": 2, "annex": 2}
+
+
+# =============================================================
+#  v2.9.0：人格喜欢去的地方（场景偏好，两版共用）
+# =============================================================
+
+# 每种人格偏好的场景（社交型→大厅、安静型→卧室、生活型→厨房、思考型→院子、工作型→拓展）
+MODE_FAVOR_SCENE = {
+    "chat": "hall", "social": "hall", "group": "hall", "power": "hall",
+    "sleep": "bedroom", "nostalgia": "bedroom", "counsel": "bedroom",
+    "overlap": "bedroom",
+    "kitchen": "kitchen", "local": "kitchen", "rant": "kitchen",
+    "study": "yard", "search": "yard", "writing": "yard",
+    "code": "annex", "translate": "annex",
+}
+
+
+def mode_favorite(mode):
+    """人格喜欢去的场景；未登记返回 None。"""
+    return MODE_FAVOR_SCENE.get(str(mode or ""))
+
+
+def scene_favor_stats(agents_by_scene):
+    """统计各场景里「在自己喜欢的地方」的人格数。"""
+    out = {}
+    for sc in SCENES:
+        ags = (agents_by_scene or {}).get(sc, []) or []
+        happy = sum(1 for a in ags if mode_favorite(a.get("mode")) == sc)
+        out[sc] = {"total": len(ags), "happy": happy}
+    return out
+
+
+def scene_assignment_by_favor(residents):
+    """按偏好分配（人格优先去喜欢的场景），容量满了才去别处。
+
+    返回 {scene: [resident,...]}，每只唯一。
+    """
+    out = {s: [] for s in SCENES}
+    leftover = []
+    for r in residents or []:
+        fav = mode_favorite(r.get("mode"))
+        if fav and len(out[fav]) < SCENE_QUOTA.get(fav, 0):
+            out[fav].append(r)
+        else:
+            leftover.append(r)
+    # 填满剩余容量（随机）
+    try:
+        leftover = random.sample(leftover, len(leftover))
+    except Exception:
+        pass
+    for sc in SCENES:
+        while len(out[sc]) < SCENE_QUOTA.get(sc, 0) and leftover:
+            out[sc].append(leftover.pop(0))
+    return out
+
+
+def scene_favor_check():
+    res = otherworld_residents()
+    asg = scene_assignment_by_favor(res)
+    names = [x["name"] for sc in SCENES for x in asg[sc]]
+    assert len(names) == len(set(names)) == len(res)
+    # 至少 12/16 在自己喜欢的场景（配额限制下尽量满足）
+    happy = sum(1 for sc in SCENES for r in asg[sc]
+                if mode_favorite(r["mode"]) == sc)
+    assert happy >= 12, happy
+    return True
+
+
+def scene_assignment(residents):
+    """把全体人格唯一分配到 5 个场景：{scene: [resident, ...]}。
+
+    用稳定排序（按 mode 名）保证每次分配一致；每只只出现在一个场景。
+    """
+    # v2.9.0：人格优先去喜欢的场景（配额内），其余随机补位
+    return scene_assignment_by_favor(residents)
+
+
+def scene_agents_all(residents, rng=None):
+    """用同一次全局分配构造所有场景 agent，保证人格不重复。
+
+    返回 {scene: [agent, ...]}；平台层初始化必须用这个，而不是逐场景调 scene_agents。
+    """
+    r = rng or random
+    asg = scene_assignment(residents)
+    out = {}
+    for sc in SCENES:
+        # 用 scene_agents 的场景内部布局逻辑，但喂给它已分配好的子集
+        out[sc] = scene_agents(asg[sc], sc, rng=r, preassigned=True)
+    return out
+
+
+def scene_roam_swap(agents_by_scene, rng=None, count=1):
+    """随机漫游：在两个场景间交换人格身份，让它们移动但永不重复。
+
+    交换 mode/name/rgb（位置/床/椅子留在原场景），相当于人格"走"到对方场景。
+    返回交换次数。
+    """
+    r = rng or random
+    done = 0
+    for _ in range(max(0, int(count))):
+        # 挑两个都有猫的场景
+        pairs = [s for s in SCENES if (agents_by_scene or {}).get(s)]
+        if len(pairs) < 2:
+            break
+        a, b = r.sample(pairs, 2)
+        aa, bb = agents_by_scene[a], agents_by_scene[b]
+        # 优先挑"想去对方场景"的人格（偏好驱动漫游）
+        ia_opts = [i for i, x in enumerate(aa) if mode_favorite(x.get("mode")) == b]
+        ib_opts = [i for i, x in enumerate(bb) if mode_favorite(x.get("mode")) == a]
+        ia = r.choice(ia_opts) if ia_opts else r.randrange(len(aa))
+        ib = r.choice(ib_opts) if ib_opts else r.randrange(len(bb))
+        for key in ("mode", "name", "rgb"):
+            aa[ia][key], bb[ib][key] = bb[ib][key], aa[ia][key]
+        done += 1
+    return done
+
+
+def scene_roam_check():
+    res = otherworld_residents()
+    # 必须用同一次全局分配构造所有场景（否则各自洗牌会重复）
+    asg = scene_assignment(res)
+    by = {}
+    for sc in SCENES:
+        ags = []
+        for i, x in enumerate(asg[sc]):
+            ag = {"mode": x.get("mode", ""), "name": x.get("name", ""),
+                  "rgb": x.get("rgb", (200, 200, 200)),
+                  "x": 100 + i * 60, "y": 500, "sleep": 0}
+            ags.append(ag)
+        by[sc] = ags
+    def names():
+        return [a["name"] for sc in SCENES for a in by[sc]]
+    assert len(names()) == len(set(names())) == 16
+    for _ in range(20):
+        scene_roam_swap(by, rng=random.Random(_))
+        assert len(names()) == len(set(names())) == 16, "漫游后出现重复人格"
+    return True
+
+
+def scene_assignment_check():
+    res = otherworld_residents()
+    asg = scene_assignment(res)
+    seen = []
+    for sc in SCENES:
+        seen += [x["name"] for x in asg[sc]]
+    assert len(seen) == len(set(seen)) == len(res), "有人格出现在多个场景"
+    assert set(seen) == set(x["name"] for x in res), "有人格没被分配"
+    return True
+
+
+def scene_agents(residents, scene="hall", rng=None, preassigned=False):
+    """初始化场景 agent：槽位唯一分配，绝不出现相同团子在同一位置。
+
+    hall: 前 6 只坐椅子（唯一椅位），其余地面散步（唯一槽位）
+    bedroom/annex: 每只分配唯一床位/微偏移（同床也错开）
+    """
+    r = rng or random
+    out = []
+    # v2.8.5：全局分配——本场景只取分给自己的人格（杜绝分身）
+    # v2.8.6：preassigned=True 时调用方已用同一次分配，跳过避免二次拆分
+    if not preassigned:
+        residents = scene_assignment(residents).get(scene, [])
+    n = len(residents)
+    for i, res in enumerate(residents or []):
+        a = {
+            "mode": res.get("mode", ""), "name": res.get("name", ""),
+            "rgb": res.get("rgb", (230, 230, 230)),
+            "facing": 1, "step": 0, "phase": r.randint(0, 20),
+            "speed": r.uniform(0.6, 1.1),
+            "sleep": 0, "sleep_phase": r.randint(0, 20),
+            "on_chair": 0, "path": [], "path_i": 0,
+        }
+        if scene == "hall":
+            if i < len(HALL_CHAIRS):
+                # 坐椅子：屁股落在椅面中心
+                cx, cy = HALL_CHAIRS[i]
+                a["chair"] = (cx, cy)
+                a["on_chair"] = 1
+                a["x"], a["y"] = cx, cy
+                a["tx"], a["ty"] = cx, cy
+            else:
+                # 地面散步：唯一槽位（沿 x 均匀 + 3 层地面带）
+                gi = i - len(HALL_CHAIRS)
+                gcount = max(1, n - len(HALL_CHAIRS))
+                ground = SCENE_GROUND.get(scene, 570)
+                lane = gi % 3
+                a["y"] = ground + (lane - 1) * 30
+                a["ty"] = a["y"]
+                a["x"] = 60 + gi * (OW_W - 120) // max(1, gcount)
+                a["tx"] = a["x"]
+        elif scene in ("bedroom", "annex"):
+            beds = ANNEX_BEDS if scene == "annex" else BEDROOM_BEDS
+            bi = i % len(beds)
+            bx, by = beds[bi]
+            a["bed"] = (bx, by)
+            a["x"] = a["bed"][0] + r.randint(-8, 8)
+            a["y"] = a["bed"][1] + r.randint(-6, 6)
+            # 高处床（y<200）必须走楼梯：地面 → 螺旋梯 → 床
+            if by < 170:
+                a["path"] = [(380, 560), (400, 470), (430, 380),
+                             (450, 300), (430, 240), a["bed"]]
+                a["path_i"] = 0
+                a["x"], a["y"] = (400, 470)   # 从楼梯中段出发（可见在爬）
+                a["path_i"] = 2
+            elif by < 320:
+                # 中层床：走左侧直梯
+                a["path"] = [(110, 560), (110, 470), (110, 380),
+                             (110, 300), a["bed"]]
+                a["path_i"] = 0
+                a["x"], a["y"] = (110, 450)   # 从直梯中段出发
+                a["path_i"] = 2
+        else:
+            # 厨房/院子：地面散步，唯一槽位
+            ground = SCENE_GROUND.get(scene, 560)
+            lane = i % 3
+            a["y"] = ground + (lane - 1) * 30
+            a["ty"] = a["y"]
+            a["x"] = 60 + i * (OW_W - 120) // max(1, n)
+            a["tx"] = a["x"]
+        out.append(a)
+    return out
+
+
+def scene_step(agents, scene="hall", tick=0, rng=None):
+    """推进一帧：坐椅子 / 沿楼梯爬床 / 地面散步。"""
+    r = rng or random
+    for a in agents or []:
+        if a.get("on_chair"):
+            # 坐椅子：不动，轻微呼吸
+            a["bob"] = abs(((tick // 3 + a.get("phase", 0)) % 8) - 4) * 0.12
+            continue
+        if a.get("path"):
+            # 沿路径逐点走（楼梯不能飞）
+            pi = a.get("path_i", 0)
+            path = a["path"]
+            if pi < len(path):
+                tx, ty = path[pi]
+                dx, dy = tx - a["x"], ty - a["y"]
+                d = (dx * dx + dy * dy) ** 0.5
+                if d < 5:
+                    a["path_i"] = pi + 1
+                else:
+                    sp = 8.0 * a.get("speed", 1.0)
+                    a["x"] += dx / d * sp
+                    a["y"] += dy / d * sp
+                    a["facing"] = 1 if dx >= 0 else -1
+                    a["step"] += 1
+                    a["bob"] = abs(((tick + a.get("phase", 0)) % 8) - 4) * 0.4 - 0.8
+            else:
+                a["sleep"] = 1
+                a["sleep_phase"] = tick
+            continue
+        if scene in ("bedroom", "annex"):
+            # 低处床：直接走过去（地面层，不飞）
+            bx, by = a.get("bed", (OW_W // 2, OW_H // 2))
+            dx, dy = bx - a["x"], by - a["y"]
+            d = (dx * dx + dy * dy) ** 0.5
+            if d > 6:
+                sp = 3.5 * a.get("speed", 1.0)
+                a["x"] += dx / d * sp
+                a["y"] += dy / d * sp
+                a["facing"] = 1 if dx >= 0 else -1
+                a["step"] += 1
+            else:
+                a["sleep"] = 1
+                a["sleep_phase"] = tick
+            continue
+        # 地面散步：朝目标走
+        dx, dy = a["tx"] - a["x"], a["ty"] - a["y"]
+        d = (dx * dx + dy * dy) ** 0.5
+        if d < 8:
+            a["tx"] = r.randint(60, OW_W - 60)
+            a["ty"] = a["y"] + r.randint(-3, 3)
+        else:
+            sp = 0.9 * a.get("speed", 1.0)
+            a["x"] += dx / d * sp
+            a["y"] += max(-0.5, min(0.5, dy / d * sp))
+            if abs(dx) > 2:
+                a["facing"] = 1 if dx > 0 else -1
+            a["step"] += 1
+        a["bob"] = abs(((tick + a.get("phase", 0)) % 8) - 4) * 0.5 - 1.0
+    # 地面散步避让（坐椅子/爬楼梯/睡觉的不参与）
+    if scene not in ("bedroom", "annex"):
+        walkers = [x for x in agents if not x.get("sleep") and not x.get("on_chair")]
+        for i, a in enumerate(walkers):
+            for b in walkers[i + 1:]:
+                if abs(a["y"] - b["y"]) > 40:
+                    continue
+                dx = b["x"] - a["x"]
+                if abs(dx) < 58 and abs(dx) > 0.1:
+                    push = (58 - abs(dx)) / 2.0
+                    sgn = 1 if dx > 0 else -1
+                    a["x"] = max(30, min(OW_W - 30, a["x"] - sgn * push))
+                    b["x"] = max(30, min(OW_W - 30, b["x"] + sgn * push))
+
+
+def scene_walk_bob(agent, tick=0):
+    """散步动画的垂直偏移（像素）：四足交替的轻微上下浮动。"""
+    if agent.get("sleep"):
+        # 睡觉：呼吸起伏，幅度更小更慢
+        return abs(((tick // 3 + agent.get("sleep_phase", 0)) % 8) - 4) * 0.18
+    return agent.get("bob", 0.0)
+
+
+def scene_check():
+    for s in SCENES:
+        assert s in SCENE_NAMES and s in SCENE_FILES
+    assert scene_nav_hit(100, 22) == "hall"
+    assert scene_nav_hit(12 + 4 * 100 + 50, 22) == "annex"
+    assert scene_nav_hit(630, 22) is None  # 本地/AI 区不是场景按钮
+    assert scene_nav_hit(5, 400) is None
+    # 大厅：前 6 只坐椅子，位置唯一
+    res = otherworld_residents()
+    hall = scene_agents(res, "hall", rng=random.Random(2))
+    assert sum(1 for a in hall if a.get("on_chair")) == min(6, len(res))
+    chair_pos = [a["chair"] for a in hall if a.get("on_chair")]
+    assert len(chair_pos) == len(set(chair_pos))
+    # 地面散步猫槽位唯一
+    walk = [a for a in hall if not a.get("on_chair")]
+    assert len(set((a["x"], a["y"]) for a in walk)) == len(walk)
+    # 卧室：床位唯一，高处床有楼梯路径
+    beds = scene_agents(res, "bedroom", rng=random.Random(1))
+    assert len(beds) == SCENE_QUOTA["bedroom"]
+    assert len(set(a["bed"] for a in beds)) == len(beds)
+    high = [a for a in beds if a.get("path")]
+    assert high and all(a["path"][0] in (STAIRS_LEFT[0], STAIRS_SPIRAL[0])
+                        for a in high)
+    # 推进后睡觉
+    for _ in range(150):
+        scene_step(beds, "bedroom", tick=_, rng=random.Random(_))
+    assert all(a.get("sleep") for a in beds)
+    # 拓展房间 8 床
+    an = scene_agents(res, "annex", rng=random.Random(3))
+    assert len(an) == SCENE_QUOTA["annex"] and len(set(a["bed"] for a in an)) == len(an)
+    return True
+
+
+def _scene_tint_img(base_img, rgb):
+    """按人格气泡色给真实猫图染色（复用 v1.20.9 口吻）。"""
+    tint = persona_bubble_tint(rgb)
+    rlut = [min(255, int(v * tint[0])) for v in range(256)]
+    glut = [min(255, int(v * tint[1])) for v in range(256)]
+    blut = [min(255, int(v * tint[2])) for v in range(256)]
+    r, g, b, a = base_img.split()
+    return Image.merge("RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+
+
+def compose_scene(bg_img, cat_img, agents, scene="hall", tick=0,
+                  interactions=None, names=True, ai_mode=False):
+    """合成四场景画面：背景图 + 染色真实猫图散步/睡觉。
+
+    bg_img: 背景图（会被裁剪缩放到 OW_W×OW_H）
+    cat_img: 原始猫图 RGBA（会被染色+缩放）
+    返回 RGBA Image。
+    """
+    # 背景：cover 裁剪
+    if bg_img is None:
+        img = Image.new("RGBA", (OW_W, OW_H), (30, 32, 48, 255))
+    else:
+        bg = bg_img.convert("RGBA")
+        bw, bh = bg.size
+        scale = max(OW_W / bw, OW_H / bh)
+        nw, nh = int(bw * scale), int(bh * scale)
+        if (nw, nh) != (bw, bh):
+            bg = bg.resize((nw, nh), Image.LANCZOS)
+        left = (nw - OW_W) // 2
+        anchor = SCENE_CROP_TOP.get(scene, 0.5)
+        top = int((nh - OW_H) * anchor)
+        img = bg.crop((left, top, left + OW_W, top + OW_H))
+    d = ImageDraw.Draw(img)
+    f_small = load_font(12)
+    f_nav = load_font(13, bold=True)
+
+    # 顶部半透明导航条 + 四个场景按钮
+    d.rectangle([0, 0, OW_W, 44], fill=(20, 22, 34, 170))
+    for r in SCENE_NAV_RECTS:
+        active = r["id"] == scene
+        d.rounded_rectangle(
+            [r["x0"], r["y0"], r["x1"], r["y1"]], radius=8,
+            fill=(240, 200, 120, 235) if active else (70, 72, 92, 220),
+            outline=(255, 220, 150) if active else (130, 130, 160))
+        d.text((r["x0"] + 10, r["y0"] + 6), SCENE_NAMES[r["id"]],
+               font=f_nav, fill=(60, 40, 20) if active else (225, 225, 240))
+    # 右上角模式按钮（与 OW_MODE_BTN 命中区一致）
+    _bx0, _by0, _bx1, _by1 = OW_MODE_BTN
+    _tag = "AI 实时 · 点切本地" if ai_mode else "本地闲聊 · 点切 AI"
+    d.rounded_rectangle([_bx0, _by0, _bx1, _by1], radius=10,
+                        fill=(96, 86, 132) if ai_mode else (70, 92, 102),
+                        outline=(150, 150, 190), width=1)
+    _tw = text_width(d, _tag, f_small)
+    d.text(((_bx0 + _bx1 - _tw) // 2, _by0 + 10), _tag,
+           font=f_small, fill=(250, 250, 255))
+
+    # 猫：染色 + 缩放 + 散步浮动
+    if cat_img is not None:
+        for a in agents or []:
+            try:
+                cat = _scene_tint_img(
+                    cat_img.convert("RGBA"), a.get("rgb", (230, 230, 230)))
+            except Exception:
+                cat = None
+            if cat is None:
+                continue
+            # 缩放到合适大小（睡觉时稍小）
+            is_bed = scene in ("bedroom", "annex")
+            size = 58 if (a.get("sleep") or is_bed) else (82 if a.get("on_chair") else 88)
+            cat = cat.resize((size, size), Image.LANCZOS)
+            if a.get("facing", 1) < 0:
+                cat = cat.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            bob = scene_walk_bob(a, tick)
+            cx, cy = int(a["x"]), int(a["y"] + bob)
+            # 脚贴地：猫图底边落在 cy（地面线/床面），不是中心对齐
+            px, py = cx - size // 2, cy - size
+            # 落脚阴影（散步场景才画，睡觉时藏在床上）
+            if not a.get("sleep"):
+                sh = Image.new("RGBA", (size, 12), (0, 0, 0, 0))
+                sd = ImageDraw.Draw(sh)
+                sd.ellipse([6, 2, size - 6, 10], fill=(0, 0, 0, 90))
+                img.alpha_composite(sh, (px, cy - 8))
+            img.alpha_composite(cat, (px, py))
+            if names:
+                nw = text_width(d, a.get("name", ""), f_small)
+                # 顶部猫标签画在脚下，避免压导航条
+                lbl_y = (cy + 4) if cy < 150 else (cy - size - 14)
+                # 标签底色用猫自己的颜色（加深），颜色相近也能靠底色+名字区分
+                cr, cg, cb = a.get("rgb", (200, 200, 200))
+                tag_bg = (int(cr * 0.55), int(cg * 0.55), int(cb * 0.55), 235)
+                d.rounded_rectangle([cx - nw // 2 - 4, lbl_y - 2,
+                                     cx + nw // 2 + 4, lbl_y + 12],
+                                    radius=5, fill=tag_bg,
+                                    outline=(255, 255, 255, 120))
+                d.text((cx - nw // 2, lbl_y),
+                       a.get("name", ""), font=f_small, fill=(255, 255, 255))
+            if a.get("sleep"):
+                zy = (cy - size - 8) if cy >= 150 else (cy + 18)
+                d.text((cx + 10, zy), "Z z", font=f_small,
+                       fill=(220, 220, 255))
+    # 互动气泡（最新一条）
+    if interactions:
+        na, nb, line = interactions[-1]
+        txt = "%s 和 %s：%s" % (na, nb, line)
+        bw = text_width(d, txt, f_small) + 20
+        bx = max(20, min(OW_W - bw - 20, OW_W // 2 - bw // 2))
+        d.rounded_rectangle([bx, OW_H - 92, bx + bw, OW_H - 66], radius=8,
+                            fill=(255, 250, 235, 235), outline=(220, 180, 120))
+        d.text((bx + 10, OW_H - 89), txt, font=f_small, fill=(70, 54, 40))
+    return img
+
+
+def scene_check_render():
+    """headless 渲染自检。"""
+    try:
+        bg = Image.new("RGB", (800, 600), (60, 70, 80))
+        cat = Image.new("RGBA", (64, 64), (220, 200, 180, 255))
+        res = otherworld_residents()[:4]
+        for sc in SCENES:
+            agents = scene_agents(res, sc, rng=random.Random(3))
+            for t in range(1, 5):
+                scene_step(agents, sc, tick=t, rng=random.Random(t))
+            img = compose_scene(bg, cat, agents, sc, tick=4)
+            assert img.size == (OW_W, OW_H)
+        return True
+    except Exception:
+        return False
+
+
+# =============================================================
+#  v2.8.4：小窝缩略图——谁在哪（纯逻辑，两版共用）
+# =============================================================
+
+def scene_roster(agents_by_scene):
+    """汇总各场景人格位置：{scene: [{name, pos, status, rgb}]}。
+
+    agents_by_scene = {scene_id: [agent, ...]}
+    status: 坐椅子 / 睡觉 / 爬楼梯 / 散步中
+    """
+    out = {}
+    for sc in SCENES:
+        rows = []
+        for a in (agents_by_scene or {}).get(sc, []) or []:
+            if a.get("on_chair"):
+                status = "坐在椅子上"
+            elif a.get("sleep"):
+                status = "睡在床上" if sc in ("bedroom", "annex") else "休息中"
+            elif a.get("path"):
+                status = "爬楼梯中"
+            else:
+                status = "散步中"
+            x, y = int(a.get("x", 0)), int(a.get("y", 0))
+            if sc in ("bedroom", "annex") and a.get("bed"):
+                pos = "床位(%d,%d)" % a["bed"]
+            elif a.get("on_chair"):
+                pos = "椅子(%d,%d)" % (x, y)
+            else:
+                pos = "地面(%d,%d)" % (x, y)
+            rows.append({"name": a.get("name", "?"), "pos": pos,
+                         "status": status, "rgb": a.get("rgb", (200, 200, 200)),
+                         "x": x, "y": y})
+        out[sc] = rows
+    return out
+
+
+def scene_roster_text(roster):
+    """把 roster 变成可读文本（Win 文本窗 / Mac 清单共用）。"""
+    lines = []
+    for sc in SCENES:
+        rows = roster.get(sc, [])
+        lines.append("【%s】%d 只" % (SCENE_NAMES[sc], len(rows)))
+        for r in rows:
+            lines.append("  · %s：%s（%s）" % (
+                r["name"], r["status"], r["pos"]))
+    return "\n".join(lines)
+
+
+def draw_scene_minimap(agents_by_scene, current=None, width=340):
+    """画小窝缩略图：5 个场景小格，每格用彩色圆点标人格位置。
+
+    返回 RGBA Image，尺寸 (width, ~width*0.72)。
+    """
+    h = int(width * 0.74)
+    img = Image.new("RGBA", (width, h), (28, 30, 44, 255))
+    d = ImageDraw.Draw(img)
+    f_title = load_font(13, bold=True)
+    f_small = load_font(10)
+    d.text((8, 6), "小窝地图 · 谁在哪", font=f_title, fill=(255, 226, 168))
+    cell_w = (width - 24) // 3
+    cell_h = (h - 44) // 2
+    for i, sc in enumerate(SCENES):
+        col, row = i % 3, i // 3
+        x0 = 8 + col * cell_w
+        y0 = 30 + row * cell_h
+        active = sc == current
+        d.rounded_rectangle([x0, y0, x0 + cell_w - 6, y0 + cell_h - 6],
+                            radius=6,
+                            fill=(52, 54, 74, 255) if active else (38, 40, 58, 255),
+                            outline=(240, 200, 120) if active else (90, 92, 120))
+        d.text((x0 + 6, y0 + 3), SCENE_NAMES[sc], font=f_small,
+               fill=(255, 226, 168) if active else (200, 200, 220))
+        # 场景内缩略坐标 → 小格
+        pad, inner_w = 6, cell_w - 18
+        inner_h = cell_h - 26
+        for a in (agents_by_scene or {}).get(sc, []) or []:
+            px = x0 + pad + int(a.get("x", 0)) / OW_W * inner_w
+            py = y0 + 18 + int(a.get("y", 0)) / OW_H * inner_h
+            rgb = a.get("rgb", (200, 200, 200))
+            r = 3 if not a.get("sleep") else 2
+            d.ellipse([px - r, py - r, px + r, py + r], fill=rgb)
+    return img
+
+
+def scene_map_check():
+    res = otherworld_residents()
+    by = {sc: scene_agents(res, sc, rng=random.Random(1)) for sc in SCENES}
+    roster = scene_roster(by)
+    assert sum(len(v) for v in roster.values()) > 0
+    assert "坐在椅子上" in scene_roster_text(roster)
+    img = draw_scene_minimap(by, current="hall")
+    assert img.size[0] == 340 and img.size[1] > 200
+    # 缩略图里每个场景的位置点都在格内（坐标有效）
+    for sc in SCENES:
+        for a in by[sc]:
+            assert 0 <= a["x"] <= OW_W and 0 <= a["y"] <= OW_H
     return True
