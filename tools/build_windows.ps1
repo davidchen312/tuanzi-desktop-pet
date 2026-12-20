@@ -36,7 +36,10 @@ info "构建 Windows 版 v$env:APP_VERSION"
 #  1. 打包团子 exe（onedir）
 # ---------------------------------------------------------------
 info "打包团子 exe"
-& python -m PyInstaller --noconfirm --clean --onedir --windowed --name 团子桌宠 --icon app.ico pet.py
+# v2.7.4：把 assets 目录打进包，里世界五场景的背景图（assets/scenes/*.jpg）才能显示。
+# 运行时 scene_bg_candidates() 会找 _internal/assets/scenes —— PyInstaller 的
+# --add-data 会把 assets 放到 _internal/assets，正好对上。Windows 下源/目标用分号分隔。
+& python -m PyInstaller --noconfirm --clean --onedir --windowed --name 团子桌宠 --icon app.ico --add-data "assets;assets" pet.py
 if ($LASTEXITCODE -ne 0) { die "打包团子 exe 失败" }
 ok "团子桌宠.exe"
 
