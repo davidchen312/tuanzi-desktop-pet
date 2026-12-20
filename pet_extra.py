@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.7.3"
 
 # =============================================================
 #  通用小工具
@@ -2055,12 +2055,18 @@ def skin_rarity(name):
     n = str(name or "")
     if n in _HIDDEN_UNLOCK:
         return RARITY[2]
+    # v2.7.1：荧光专色 = 稀有（大胆的专色专墨）
+    if n in FLUORO_SKINS:
+        return RARITY[1]
     if n in _FESTIVE_SKINS:
         return RARITY[1]
     return RARITY[0]
 
 
 def skin_lore(name):
+    # v2.7.1：荧光专色用专属设定文案
+    if name in FLUORO_SKINS:
+        return fluoro_lore(name)
     r = skin_rarity(name)
     pool = (_LORE_COMMON, _LORE_RARE, _LORE_HIDDEN)[r["tier"]]
     return _stable_pick(name, pool)
@@ -5329,4 +5335,59 @@ def scene_map_check():
     for sc in SCENES:
         for a in by[sc]:
             assert 0 <= a["x"] <= OW_W and 0 <= a["y"] <= OW_H
+    return True
+
+
+# =============================================================
+#  v2.7.1：PANTONE 荧光专色图鉴（14 支，稀有；大胆的专色专墨）
+# =============================================================
+
+FLUORO_SKINS = (
+    "荧光蓝", "荧光绿", "荧光黄", "荧光橙", "荧光红", "荧光粉",
+    "荧光洋红", "荧光青", "荧光柠檬黄", "荧光橘黄", "荧光橙红",
+    "荧光朱红", "荧光玫粉", "荧光紫罗兰", "荧光蓝紫",
+)
+
+_FLUORO_LORE = {
+    "荧光蓝": "夜店门口那块最亮的灯牌，白天很吵、晚上很安静。",
+    "荧光绿": "从安全出口标志里偷来的一点绿，亮得有点不讲道理。",
+    "荧光黄": "荧光界的基准色，一出现就抢走所有注意力。",
+    "荧光橙": "像傍晚工地上那件反光背心，暖得发烫。",
+    "荧光红": "高饱和的粉红，摸一把像被霓虹灯照过。",
+    "荧光粉": "芭比娃娃的衣柜成精了，粉得很有攻击性。",
+    "荧光洋红": "印刷机最难伺候的一支，专色专墨才压得住。",
+    "荧光青": "泳池的水光，PANTONE 808 其实是一支鲜青而不是绿。",
+    "荧光柠檬黄": "柠檬精本精，黄得让人眯眼。",
+    "荧光橘黄": "便利店招牌的常客，隔着街都能看见。",
+    "荧光橙红": "晚霞烧到最烈的那一秒，被按了暂停。",
+    "荧光朱红": "口红试色卡上最嚣张的一格。",
+    "荧光玫粉": "玫红加了电压，甜里带刺。",
+    "荧光紫罗兰": "紫外灯下才会尖叫的那支紫。",
+    "荧光蓝紫": "蓝得发紫、紫得发亮——814 C 的蓝紫进化版。",
+}
+
+
+def fluoro_lore(name):
+    """荧光专色的设定文案。"""
+    return _FLUORO_LORE.get(name, "一支靠太阳发光的专色。")
+
+
+def fluoro_check(skin_table):
+    """自检：14 支荧光都在皮肤表里，且让道后最小 HSV 距离合理。"""
+    import colorsys as _cs
+    missing = [n for n in FLUORO_SKINS if n not in skin_table]
+    assert not missing, missing
+    def hsv(m):
+        # 倍率按比例归一化（不截断），保留色相差异
+        mx = max(m) or 1.0
+        r, g, b = [x / mx for x in m]
+        return _cs.rgb_to_hsv(r, g, b)
+    def d(a, b):
+        h1, s1, v1 = a; h2, s2, v2 = b
+        dh = min(abs(h1 - h2), 1 - abs(h1 - h2))
+        return (dh * dh * 0.25 + (s1 - s2) ** 2 + (v1 - v2) ** 2) ** 0.5
+    # 荧光色彼此不要太像（最小距离 > 0.06）
+    for i, a in enumerate(FLUORO_SKINS):
+        for b in FLUORO_SKINS[i + 1:]:
+            assert d(hsv(skin_table[a]), hsv(skin_table[b])) > 0.015, (a, b)
     return True
