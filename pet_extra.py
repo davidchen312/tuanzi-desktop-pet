@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.5"
+APP_VERSION = "2.7.6"
 
 # =============================================================
 #  通用小工具
@@ -2047,7 +2047,7 @@ _LORE_HIDDEN = (
 
 
 # -*- coding: utf-8 -*-
-# v2.7.5 · 每款皮肤独一无二的图鉴设定文案（128 款非荧光）
+# v2.7.5 · 每款皮肤独一无二的图鉴设定文案（136 款非荧光）
 # 15 支荧光沿用 _FLUORO_LORE。一句一款，不与其它皮肤重复。
 SKIN_LORE = {
     # ——基础色（原色到乌云灰，共 30 款）——
@@ -2187,6 +2187,16 @@ SKIN_LORE = {
     "霜降白": "清晨草尖那层薄霜，太阳一出就害羞。",
     "霁蓝": "雨后放晴那块天，蓝得像刚洗过。",
     "石榴紫": "熟透的石榴籽，紫里透着一股甜劲。",
+
+    # ——PANTONE 补色（v2.7.6，与旧皮肤距离 > 0.20 的 8 款）——
+    "明黄": "把正午的阳光熬成了颜料，亮得毫不谦虚。",
+    "草绿": "刚翻过的草地，清新得能闻到泥土味。",
+    "薄荷青": "薄荷糖含到最后那一下，凉意从舌尖漫到鼻尖。",
+    "工艺蓝": "老蓝染布坊晾出的第一匹，蓝得踏实又耐看。",
+    "墨黑": "砚台磨到最浓的那一汪，黑得能照见人影。",
+    "柠檬黄": "柠檬切开时蹦出的那道光，酸得明亮。",
+    "奶油白": "奶油静置一夜后撇起的那一层，白得温柔。",
+    "泡泡糖粉": "嚼到第三颗才吹出的那个泡，粉得轻盈又张扬。",
 }
 
 
@@ -2304,8 +2314,8 @@ def codex_checks():
     lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
     assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
     assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
-    # v2.7.5：每款皮肤独一无二的图鉴简介——128 款专属 + 15 支荧光 = 143
-    assert len(SKIN_LORE) == 128, "专属文案应覆盖 128 款非荧光皮肤"
+    # v2.7.6：每款皮肤独一无二的图鉴简介——136 款专属 + 15 支荧光 = 151
+    assert len(SKIN_LORE) == 136, "专属文案应覆盖 136 款非荧光皮肤"
     all_lore = [SKIN_LORE[n] for n in SKIN_LORE] + [fluoro_lore(n) for n in FLUORO_SKINS]
     assert all(isinstance(x, str) and x.strip() for x in all_lore), "图鉴简介不可为空"
     assert len(set(all_lore)) == len(all_lore), "图鉴简介必须每款独一无二（发现重复）"
