@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.4"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.5"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -2262,6 +2262,7 @@ class PetApp:
         self._update_notified = False
         self._update_manual_result = None
         self._update_manual_pending = False
+        self._update_dl_state = None   # v2.7.5：一键更新下载状态
         try:
             self._update_checker = pet_extra.UpdateChecker(
                 pet_extra.REPO_WINDOWS, APP_VERSION, DATA_DIR)
@@ -3974,16 +3975,16 @@ class PetApp:
 
     # ---------------- v1.11.0：更新检查 ----------------
     def _drain_update_check(self, now):
-        """每帧调用：后台线程查完新版本后，冒一次气泡提示。
-
-        只提示一次（_update_notified），避免每次 tick 重复打扰。
-        """
+        """每帧调用：后台线程查完新版本后，提示并（手动时）自动下载。"""
         # —— 手动检查的结果优先消化（用户主动点的，要立刻回话）——
         manual = getattr(self, "_update_manual_result", None)
         if manual is not None:
             self._update_manual_result = None
-            show, text = manual
-            if show and text:
+            show, text, plan = manual
+            if plan and plan.get("newer") and plan.get("asset"):
+                self._hint("发现新版本 v%s，开始下载…" % plan["version"])
+                self._start_update_download(plan)
+            elif show and text:
                 self._hint(text)
             return
 
@@ -3997,8 +3998,48 @@ class PetApp:
         newer = ck.latest_newer()
         if newer:
             ver = newer.get("version", "")
-            self._chat_bubble("有新版本 %s 啦～去下载吧！" % ver, secs=8.0)
+            self._chat_bubble("有新版本 %s 啦～右键检查更新可一键下载～" % ver,
+                              secs=8.0)
             self._hint("发现新版本 %s" % ver)
+
+    def _start_update_download(self, plan):
+        """v2.7.5：后台下载安装包，状态由帧循环 _drain_update_download 消费。"""
+        if getattr(self, "_update_dl_state", None) == "downloading":
+            self._hint("正在下载中，请稍候～")
+            return
+        self._update_dl_state = "downloading"
+        asset = plan.get("asset")
+        outdir = os.path.join(os.path.dirname(DATA_DIR), "downloads")
+
+        def progress(done, total):
+            if total:
+                self._update_dl_state = ("progress", int(done * 100 / total))
+
+        def work():
+            try:
+                path, err = pet_extra.download_asset(
+                    asset, outdir, plan.get("digest", ""), progress)
+                self._update_dl_state = ("done", path, err)
+            except Exception as e:
+                self._update_dl_state = ("done", None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drain_update_download(self, now):
+        """每帧消费下载状态，完成则打开安装器。"""
+        st = getattr(self, "_update_dl_state", None)
+        if not isinstance(st, tuple) or st[0] != "done":
+            return
+        self._update_dl_state = None
+        _, path, err = st
+        if err:
+            self._hint("更新下载失败：%s" % err)
+            return
+        self._hint("更新已下载，正在打开安装器～")
+        try:
+            os.startfile(path)  # noqa
+        except Exception as e:
+            self._hint("打开安装器失败：%s" % e)
 
     def _check_update(self, manual=False):
         """右键「检查更新…」：立刻查一次并把结果说出来。
@@ -4020,10 +4061,16 @@ class PetApp:
                 # 真正的提示由主线程在下一帧读取（UI 只能在主线程碰）。
                 try:
                     res = pet_extra.fetch_latest_release(pet_extra.REPO_WINDOWS)
-                    show, text = pet_extra.update_notice(res, APP_VERSION)
+                    plan = pet_extra.update_plan(APP_VERSION, res)
+                    if res.get("ok"):
+                        text = ("发现新版本 v%s" % plan["version"]) if plan["newer"] \
+                            else "已经是最新版啦（%s）" % plan["version"]
+                    else:
+                        text = "检查更新失败：%s" % res.get("error", "未知原因")
+                    show = True
                 except Exception:
-                    show, text = True, "检查更新失败：连不上 GitHub"
-                self._update_manual_result = (show, text)
+                    show, text, plan = True, "检查更新失败：连不上 GitHub", None
+                self._update_manual_result = (show, text, plan)
 
             threading.Thread(target=_work, daemon=True).start()
             return
@@ -6225,6 +6272,8 @@ class PetApp:
         self._update_proactive(now)
         # —— v1.11.0：消化后台更新检查的结果 ——
         self._drain_update_check(now)
+        # v2.7.5：消化后台下载状态
+        self._drain_update_download(now)
         if (os.environ.get("DESKCAT_LOGFILE") and not self._logmark_done
                 and now - self._t0 > 1.5):
             self._logmark_done = True
@@ -7184,6 +7233,8 @@ def _selftest():
     assert "编程" in pet_extra.partner_mask_change_hint("小码", "code")
     assert "毛色" in pet_extra.partner_color_change_hint("小码", "薄荷")
     print("  v1.20.6 checks: 伙伴衣橱换装 OK")
+    assert pet_extra.update_checks(), "v2.7.5 更新计划自检失败"
+    print("  v2.7.5 checks: 一键更新下载计划 OK")
 
     print("全部自检通过。")
 

@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.4"
+APP_VERSION = "2.7.5"
 
 # =============================================================
 #  通用小工具
@@ -1422,6 +1422,11 @@ def fetch_latest_release(repo, timeout=NET_TIMEOUT):
         "url": data.get("html_url") or "",
         "name": data.get("name") or tag,
         "prerelease": bool(data.get("prerelease")),
+        # v2.7.5：带上资产清单，供 UI 一键更新挑包下载
+        "assets": [{"name": a.get("name") or "", "size": int(a.get("size") or 0),
+                    "digest": a.get("digest") or "",
+                    "url": a.get("browser_download_url") or ""}
+                   for a in (data.get("assets") or [])],
     }
 
 
@@ -2041,6 +2046,150 @@ _LORE_HIDDEN = (
 )
 
 
+# -*- coding: utf-8 -*-
+# v2.7.5 · 每款皮肤独一无二的图鉴设定文案（128 款非荧光）
+# 15 支荧光沿用 _FLUORO_LORE。一句一款，不与其它皮肤重复。
+SKIN_LORE = {
+    # ——基础色（原色到乌云灰，共 30 款）——
+    "原色": "最初遇见你的样子，没被任何颜色修饰过。",
+    "奶油": "刚打发的奶油尖角，甜得很有分寸。",
+    "橘猫": "楼道里最会讨饭的那只，天生一身橘子汽水色。",
+    "蓝猫": "像雨停后第一块露出的天，安静又干净。",
+    "樱花": "春天落在肩头没拂掉的那一片粉。",
+    "墨墨": "砚台里化开的一点黑，安静得能听见笔尖。",
+    "抹茶": "下午三点那杯微苦的抹茶，回甘藏在毛尖上。",
+    "焦糖": "布丁顶上那层脆壳，甜里带着火候。",
+    "薄荷": "夏夜风里的一点凉，闻一下就清醒。",
+    "葡萄": "紫得饱满，像刚从藤上摘下的那串。",
+    "柠檬": "酸得精神，一看就想起皱眉又上瘾的滋味。",
+    "玫瑰": "不开口也知道是它，香气先于颜色到。",
+    "巧克力": "化在掌心没舍得舔的那块，浓郁又黏人。",
+    "霜白": "清晨草叶上那层白，太阳一出来就化了。",
+    "蜜桃粉": "熟透的水蜜桃擦过脸颊，留下一点粉。",
+    "雾蓝": "下雨前远山的那层蓝，朦胧得刚好。",
+    "香芋紫": "奶茶里那勺香芋，软糯糯的温柔。",
+    "煤球黑": "炉子里滚了一夜的小黑炭，摸一手灰也舍不得丢。",
+    "草莓粉": "草莓蛋糕上第一颗果，甜得有点任性。",
+    "落日橙": "傍晚六点的天，橘红色慢慢沉下去。",
+    "青苹果": "咬一口就皱眉的酸，偏偏停不下来。",
+    "深海蓝": "往下潜十米才看得见的蓝，安静有重量。",
+    "奶茶": "三分糖去冰，是你点了无数次的那杯。",
+    "星空紫": "把整片银河卷在身上，夜里才显出真本事。",
+    "樱桃红": "小小一颗却红得理直气壮，像打了个胜仗。",
+    "珊瑚橙": "海底那丛不会说话的珊瑚，暖得温柔。",
+    "蜜瓜绿": "切开蜜瓜时那股清甜，连刀口都变软了。",
+    "孔雀绿": "孔雀开屏时最得意的那一眼绿。",
+    "天青蓝": "雨后初晴，窑火里烧出来的那种蓝。",
+    "乌云灰": "暴雨前的天色，闷着一口气等释放。",
+
+    # ——节日限定（10 款）——
+    "春节红": "春联贴上的第一天，整条巷子都喜气起来。",
+    "圣诞红": "壁炉边那顶红帽子，暖得能融化雪。",
+    "圣诞绿": "挂满小灯的冷杉，冬天里最不肯睡的那棵。",
+    "万圣橙": "南瓜灯挖好眼睛的那一刻，顽皮正式开场。",
+    "中秋金": "圆月落在月饼盒上的颜色，团圆很具体。",
+    "元宵粉": "一碗汤圆浮起来的软糯，连汤都甜。",
+    "七夕紫": "喜鹊搭桥那晚的天色，浪漫得有点害羞。",
+    "端午青": "粽叶裹住糯米的那层清苦，是节日的味道。",
+    "冬至蓝": "一年里最长的夜，蓝得格外深沉。",
+    "跨年银": "零点烟花散尽后，留在天上的那点亮。",
+
+    # ——自然与食物（第二批起，共 60 款）——
+    "森林绿": "走进林子深处，脚下苔藓软了一路。",
+    "牛仔蓝": "洗得发白的那件旧外套，越旧越合身。",
+    "蜂蜜黄": "从蜂巢里滤出的那勺，稠得拉丝。",
+    "丁香紫": "巷口那串丁香，香得让人放慢脚步。",
+    "鼠尾草绿": "厨房窗台上那盆草，剪一点就能入菜。",
+    "午夜蓝": "零点过后的天，蓝得没有一丝杂念。",
+    "橄榄绿": "地中海边那棵树，叶子背面泛着银。",
+    "砖红": "老墙上一块晒了几十年的红，沉得住气。",
+    "杏仁白": "剥开杏仁里面那点白，干净得朴素。",
+    "品红": "颜料管里最张扬的一支，挤出来就停不住。",
+    "芥末黄": "热狗上那道辣，冲得人直吸气又上瘾。",
+    "银灰": "月光落在铁栏杆上，冷冷的却好看。",
+    "紫藤": "架子上垂下来的那串花，紫得像瀑布。",
+    "陶土橙": "手捏的陶杯没上釉，留着泥土的暖。",
+    "深海青": "热带海水浅下去的那层，透得能看见鱼。",
+    "琥珀": "树脂封住了一只虫，把千万年慢慢熬成糖。",
+    "雾紫": "清晨紫雾没散，远处的树都软了轮廓。",
+    "苔绿": "石阶缝里挤出来那点绿，最会找地方活。",
+    "杏黄": "熟透的杏子压弯了枝，黄得发暖。",
+    "湖蓝": "风平浪静时湖面的蓝，像一块慢下来的天。",
+    "奶咖": "拿铁上那层奶泡，搅一搅才舍得喝。",
+    "玫瑰金": "首饰盒里那抹粉金，光一照就害羞。",
+    "薰衣草": "普罗旺斯的田垄，风一吹全是紫和香。",
+    "冰蓝": "从冰箱里拿出的那块冰，凉得透亮。",
+    "青柠": "切开的瞬间酸味窜上来，清醒得很。",
+    "蜜柚": "掰开一瓣柚子，汁水在指尖爆开。",
+    "芭比粉": "粉得理直气壮，从来不觉得自己太夸张。",
+    "松石绿": "沙漠里那块绿松石，蓝绿得不像真的。",
+    "宝蓝": "珠宝盒最底层那颗，蓝得很有底气。",
+    "银杏黄": "秋天铺满地的那层扇叶，踩上去脆响。",
+    "朗姆酒": "杯底最后一口，甜里带着海风的烈。",
+    "珍珠白": "贝壳磨了许久才有的光，温柔不刺眼。",
+    "黑加仑": "浆果汁染到指尖，紫得发黑那只。",
+    "开心果": "剥开裂缝露出那点绿，越剥越停不下。",
+    "蜜桃橘": "桃子和橘子谈恋爱，生出这一抹暖。",
+    "薄荷奶绿": "薄荷混进奶里，凉变软了，甜变轻了。",
+    "樱雾紫": "樱花落进薄雾里，粉和紫分不清彼此。",
+    "柠檬草": "那把草揉一揉就有柠檬味，夏天少不了它。",
+    "海盐蓝": "海风干在皮肤上的那点咸，蓝得很清爽。",
+    "焦糖玛奇朵": "三层味道叠一杯，最上头那层焦香最让人惦记。",
+    "蓝莓": "一颗接一颗往嘴里丢，紫得手指都染了。",
+    "柿子橙": "霜降后挂在枝头的小灯笼，甜得软塌塌。",
+    "抹茶拿铁": "抹茶和牛奶各让一步，苦和甜刚好握手。",
+    "灰粉": "褪色后的那点粉，安静得刚刚好。",
+    "暗夜紫": "夜里最深的那一层，藏着不肯说的秘密。",
+    "奶油黄": "刚出炉的黄油曲奇，香气比颜色更先到。",
+    "芋泥波波": "搅一搅杯底那层芋泥，糯得很有存在感。",
+    "太妃糖": "奶糖熬到微焦，甜里多了一点脾气。",
+    "椰奶白": "椰壳里那一口，清甜得不带一点负担。",
+    "夜航黑": "红眼航班窗外的黑，星星是唯一的乘客。",
+    "火龙果": "切开来像另一颗星球，籽多得很热闹。",
+    "牛油果": "绿得踏实的那一颗，抹面包刚刚好。",
+    "桂花酿": "秋天泡的那坛，香得连杯子都舍不得洗。",
+    "桑葚": "摘一颗染紫了手指，甜里带点酸。",
+
+    # ——诗意进阶（第三批起，共 30 款）——
+    "雾霭蓝": "雾散到一半时的蓝，像没睡醒的眼睛。",
+    "白桃乌龙": "茶香裹着桃气，喝一口像走进果园。",
+    "黑巧": "苦到极致反而回甘，成熟得不需要糖。",
+    "石榴红": "掰开时籽粒挤在一起，红得喜庆。",
+    "珍珠粉": "贝壳内侧那层润，粉得很有教养。",
+    "青提": "阳光玫瑰那一串，脆得能听见声音。",
+    "燕麦": "早晨那碗热乎的，朴素但少不了。",
+    "铁灰": "铸铁锅养出来的颜色，沉默又可靠。",
+    "胭脂": "古时女子点唇那一抹，红得有故事。",
+    "孔雀蓝": "尾羽末梢那点蓝，开屏时最得意。",
+    "南瓜色": "秋天最圆润的那种暖，抱起来就安心。",
+    "梅子": "青梅煮酒那颗，酸得让人想起少年。",
+    "豆沙": "红豆熬到起沙，甜得绵密不张扬。",
+    "象牙": "旧钢琴键的颜色，温润得有年头。",
+    "玫瑰褐": "干枯的玫瑰标本，颜色退了香还在。",
+    "藏鸦蓝": "夜色里乌鸦掠过的那道蓝，一闪就没。",
+    "海沫青": "浪花碎在礁石上，泡沫泛出的那点青。",
+    "桃夭粉": "桃花开得正闹的那树，粉得理直气壮。",
+    "素瓷青": "雨过天青的那只碗，釉色像一句古诗。",
+    "苍苔绿": "古井边长年的苔，绿得沉静有根。",
+    "沉香棕": "木香慢慢烧起来，时间都跟着慢了。",
+    "紫棠": "海棠开到深紫时，连风都放轻脚步。",
+    "金柚": "剥开那层厚皮，金黄的果肉在等冬天。",
+    "赤缇": "古画里那抹朱砂，落笔就成主角。",
+    "雪青": "雪地里透出的一点青，冷得很有分寸。",
+    "蜜柑": "冬天手心里那颗小太阳，甜得暖手。",
+    "青梅": "还没熟透的那颗，酸得让人皱鼻子。",
+    "豆蔻绿": "初夏枝头那点嫩，绿得像刚学会说话。",
+    "月白": "月光铺在宣纸上，白得带一点蓝。",
+
+    # ——节气限定与隐藏（7 款）——
+    "重阳黄": "登高那天的菊花黄，看一眼都是诗。",
+    "金桂": "八月桂花香，细小却铺满整条街。",
+    "霜降白": "清晨草尖那层薄霜，太阳一出就害羞。",
+    "霁蓝": "雨后放晴那块天，蓝得像刚洗过。",
+    "石榴紫": "熟透的石榴籽，紫里透着一股甜劲。",
+}
+
+
 def _stable_pick(name, pool):
     """按名字稳定地挑一句文案（进程间一致，不用随机的 hash()）。"""
     try:
@@ -2064,9 +2213,13 @@ def skin_rarity(name):
 
 
 def skin_lore(name):
+    # v2.7.5：每款皮肤一句专属设定文案（图鉴不再复用模板池）
+    if name in SKIN_LORE:
+        return SKIN_LORE[name]
     # v2.7.1：荧光专色用专属设定文案
     if name in FLUORO_SKINS:
         return fluoro_lore(name)
+    # 兜底：非皮肤表里的名字（如未来新增还没写文案的）仍按稀有度挑
     r = skin_rarity(name)
     pool = (_LORE_COMMON, _LORE_RARE, _LORE_HIDDEN)[r["tier"]]
     return _stable_pick(name, pool)
@@ -2151,6 +2304,12 @@ def codex_checks():
     lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
     assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
     assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
+    # v2.7.5：每款皮肤独一无二的图鉴简介——128 款专属 + 15 支荧光 = 143
+    assert len(SKIN_LORE) == 128, "专属文案应覆盖 128 款非荧光皮肤"
+    all_lore = [SKIN_LORE[n] for n in SKIN_LORE] + [fluoro_lore(n) for n in FLUORO_SKINS]
+    assert all(isinstance(x, str) and x.strip() for x in all_lore), "图鉴简介不可为空"
+    assert len(set(all_lore)) == len(all_lore), "图鉴简介必须每款独一无二（发现重复）"
+    assert not (set(SKIN_LORE) & set(FLUORO_SKINS)), "荧光皮肤不应写进普通文案表"
     return True
 
 
@@ -5390,4 +5549,154 @@ def fluoro_check(skin_table):
     for i, a in enumerate(FLUORO_SKINS):
         for b in FLUORO_SKINS[i + 1:]:
             assert d(hsv(skin_table[a]), hsv(skin_table[b])) > 0.015, (a, b)
+    return True
+
+
+# =============================================================
+#  v2.7.5：一键更新（UI 下载计划 + 下载器，纯标准库）
+# =============================================================
+
+def update_platform():
+    """当前运行平台对应要下载的资产类型。"""
+    if sys.platform == "darwin":
+        try:
+            import platform as _p
+            return "arm64" if _p.machine() == "arm64" else "x64"
+        except Exception:
+            return "arm64"
+    return "msi"
+
+
+def update_plan(current, release, platform=None):
+    """根据检查结果生成下载计划（纯逻辑，无网络、无副作用，可 selftest）。
+
+    current:  本地版本字符串（如 "2.7.4"）
+    release:  fetch_latest_release 的返回值（需带 assets 字段）
+    platform: arm64/x64/msi/green，缺省自动检测
+
+    返回 dict：
+        {"newer": bool, "version": str, "asset": dict|None,
+         "reason": str, "size": int, "digest": str, "url": str}
+    """
+    platform = platform or update_platform()
+    if not release or not release.get("ok"):
+        return {"newer": False, "version": "", "asset": None,
+                "reason": "查询失败", "size": 0, "digest": "", "url": ""}
+    ver = (release.get("version") or "").lstrip("v")
+    if not is_newer(ver, current):
+        return {"newer": False, "version": ver, "asset": None,
+                "reason": "已是最新", "size": 0, "digest": "", "url": ""}
+    pats = {"arm64": "macOS-arm64.dmg", "x64": "macOS-x64.dmg",
+            "msi": "-Setup-%s.msi" % ver, "green": "-green.zip"}
+    key = pats.get(platform, "")
+    chosen = None
+    for a in release.get("assets") or []:
+        if key and key in (a.get("name") or ""):
+            chosen = a
+            break
+    if chosen is None and platform in ("arm64", "x64"):
+        for a in release.get("assets") or []:
+            if "macOS-arm64.dmg" in (a.get("name") or ""):
+                chosen = a
+                break
+    if chosen is None:
+        return {"newer": True, "version": ver, "asset": None,
+                "reason": "没有匹配 %s 的安装包" % platform,
+                "size": 0, "digest": "", "url": ""}
+    return {"newer": True, "version": ver, "asset": chosen,
+            "reason": "发现新版本", "size": int(chosen.get("size") or 0),
+            "digest": (chosen.get("digest") or "").replace("sha256:", ""),
+            "url": chosen.get("url") or ""}
+
+
+def download_asset(asset, outdir, digest="", progress=None, retries=3, timeout=90):
+    """下载资产到 outdir，支持断点续传与 sha256 校验。
+
+    progress: 可选回调 progress(done_bytes, total_bytes)；在下载线程里调用，
+              调用方只写共享状态、不碰 UI。
+    返回 (path, error)：成功 error 为空；失败 path 可能为部分文件路径。
+    """
+    import hashlib
+    import urllib.request
+
+    try:
+        os.makedirs(outdir, exist_ok=True)
+    except Exception as e:
+        return None, "无法创建下载目录：%s" % e
+    name = asset.get("name") or "update.bin"
+    url = asset.get("url") or ""
+    if not url:
+        return None, "下载地址为空"
+    path = os.path.join(outdir, name)
+    total = int(asset.get("size") or 0)
+    ctx = None
+    try:
+        ctx = _build_ssl_context()
+    except Exception:
+        ctx = None
+    last = None
+    for attempt in range(1, retries + 1):
+        have = os.path.getsize(path) if os.path.exists(path) else 0
+        if total and have >= total:
+            break
+        headers = {"User-Agent": "TuanziDeskPet/Update"}
+        if have:
+            headers["Range"] = "bytes=%d-" % have
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            if ctx is not None:
+                resp = urllib.request.urlopen(req, timeout=timeout, context=ctx)
+            else:
+                resp = urllib.request.urlopen(req, timeout=timeout)
+            with resp, open(path, "ab" if have else "wb") as f:
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    have += len(chunk)
+                    if progress:
+                        try:
+                            progress(have, total)
+                        except Exception:
+                            pass
+        except Exception as e:
+            last = e
+            if attempt == retries:
+                return path, "下载中断：%s" % e
+    got = os.path.getsize(path) if os.path.exists(path) else 0
+    if total and got != total:
+        return path, "文件大小不符（%d/%d）" % (got, total)
+    if digest:
+        try:
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            if h.hexdigest() != digest:
+                return path, "校验失败（sha256 不一致）"
+        except Exception as e:
+            return path, "校验出错：%s" % e
+    return path, ""
+
+
+def update_checks():
+    """自检：更新计划逻辑（纯数据，不发网络）。"""
+    release = {"ok": True, "version": "v9.9.9", "assets": [
+        {"name": "TuanziPet-9.9.9-macOS-arm64.dmg", "size": 123,
+         "digest": "sha256:abc", "url": "http://x/arm64.dmg"},
+        {"name": "TuanziPet-9.9.9-macOS-x64.dmg", "size": 456,
+         "digest": "", "url": "http://x/x64.dmg"},
+        {"name": "TuanziDeskPet-Setup-9.9.9.msi", "size": 789,
+         "digest": "", "url": "http://x/setup.msi"},
+    ]}
+    p = update_plan("2.7.4", release, "arm64")
+    assert p["newer"] and p["version"] == "9.9.9" and p["size"] == 123, p
+    assert p["digest"] == "abc" and "arm64" in p["asset"]["name"], p
+    x = update_plan("9.9.9", release, "arm64")
+    assert not x["newer"] and x["asset"] is None, x
+    m = update_plan("2.7.4", release, "msi")
+    assert m["newer"] and "Setup" in m["asset"]["name"], m
+    bad = update_plan("2.7.4", {"ok": False, "error": "x"}, "arm64")
+    assert not bad["newer"], bad
     return True
