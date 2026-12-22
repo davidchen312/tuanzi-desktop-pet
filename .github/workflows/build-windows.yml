@@ -126,6 +126,16 @@ jobs:
           # （版本号一致、记忆提取、落盘读回）。
           python pet.py --selftest
 
+      - name: 校验双端共享逻辑对齐
+        shell: pwsh
+        run: |
+          # pet_extra.py 两端各一份，纯逻辑必须一致。拉取 Mac 仓的那份比对，
+          # 防止「改一端忘一端」（历史上出过 Win 漏函数导致崩溃的事故）。
+          # 网络抖动拉不到时只警告，不误伤构建；逻辑漂移则 exit 1 拦住。
+          python tools/check_parity.py `
+            --peer-repo davidchen312/tuanzi-desk-pet `
+            --local pet_extra.py --peer-fail-open
+
       - name: 跑伙伴单元测试
         shell: pwsh
         run: |
