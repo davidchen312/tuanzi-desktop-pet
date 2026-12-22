@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.10"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.11"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -663,6 +663,19 @@ SKIN_OPTIONS = [
     ("荧光蓝紫", (0.30, 0.40, 1.95)),
     # v2.7.10：新「荧光蓝」替代色——电光正蓝（H≈224°）
     ("荧光蓝", (0.05, 0.55, 1.95)),
+
+    # v2.7.11：网上霓虹/荧光色卡精选 10 支（RGB 按 HEX 原值换算倍率；
+    # 来源 rgb.wiki「Neon colors」、smart-color-ai「Neon Colors」、ysdaima 霓虹色卡）
+    ("霓虹绿", (0.354, 1.624, 0.139)),   # #39FF14 Neon Green
+    ("霓虹粉", (1.584, 0.102, 1.667)),   # #FF10F0 Neon Pink
+    ("霓虹蓝", (0.193, 0.516, 1.771)),   # #1F51FF Neon Blue
+    ("霓虹黄", (1.286, 1.624, 0.028)),   # #CFFF04 Neon Yellow
+    ("电光紫", (1.186, 0.000, 1.771)),   # #BF00FF Electric Purple
+    ("电光蓝", (0.776, 1.586, 1.771)),   # #7DF9FF Electric Blue
+    ("荧光蓝青", (0.130, 1.554, 1.653)),  # #15F4EE Fluorescent Blue
+    ("查特酒绿", (0.789, 1.624, 0.000)),  # #7FFF00 Chartreuse
+    ("霓虹玫瑰", (1.584, 0.000, 0.889)),  # #FF0080 Neon Rose
+    ("激光柠檬", (1.578, 1.618, 0.236)),  # #FEFE22 Laser Lemon
 
     # v2.7.6：PANTONE CONNECT 常规色中与旧皮肤距离 > 0.20 的 8 款（大胆补色，不撞旧色）
     ("明黄", (1.58, 1.46, 0.00)),
