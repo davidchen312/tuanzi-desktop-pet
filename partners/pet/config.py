@@ -453,6 +453,50 @@ SKINS: dict[str, dict] = {
 }
 
 
+# ---------------------------------------------------------------- v2.7.12：新增三只伙伴
+# 复用三套原有造型，只换配色 / 名字 / 台词，伙伴程序仍是同一个 exe。
+import copy as _copy
+
+
+def _derive_partner_skin(base, key, name, app_id, palette, about=""):
+    cfg = _copy.deepcopy(SKINS[base])
+    cfg["app_name"] = "%s桌面宠物" % name
+    cfg["app_id"] = app_id
+    cfg["version"] = "2.7.12"
+    for _k, _v in palette.items():
+        if _k in cfg["palette"]:
+            cfg["palette"][_k] = _v
+    cfg["lines"] = dict(cfg["lines"])
+    cfg["lines"]["tutorial"] = [
+        "你好呀，我是%s！右键可以打开菜单～" % name,
+        "我今天也在你家桌面上，一起待着吧。",
+    ]
+    cfg["about_body"] = about or ("我是%s，陪你写东西、发呆和散步。\n右键打开菜单。" % name)
+    return cfg
+
+
+SKINS["xiaoxue"] = _derive_partner_skin(
+    "xiaolv", "xiaoxue", "小雪", "XiaoXueDesktopPet",
+    {"skin": (244, 248, 255), "skin_dark": (206, 216, 234),
+     "skin_shadow": (172, 186, 210), "belly": (255, 255, 255),
+     "belly_line": (218, 226, 240), "spike": (250, 190, 208),
+     "spike_dark": (226, 142, 168), "scarf": (238, 122, 158),
+     "scarf_dark": (192, 78, 116), "cheek": (252, 176, 190),
+     "nose": (190, 132, 150), "outline": (78, 86, 106)})
+SKINS["xiaoju"] = _derive_partner_skin(
+    "xiaomao", "xiaoju", "小橘", "XiaoJuDesktopPet",
+    {"fur": (246, 168, 74), "orange": (232, 132, 48),
+     "fish": (250, 204, 128), "fish_dark": (206, 142, 66),
+     "outline": (96, 58, 34)})
+SKINS["xiaozi"] = _derive_partner_skin(
+    "dahu", "xiaozi", "小紫", "XiaoZiDesktopPet",
+    {"hull": (174, 138, 226), "hull_dark": (128, 92, 182),
+     "hull_light": (214, 188, 248), "hull_shadow": (96, 66, 144),
+     "stripe": (232, 196, 122), "track": (128, 104, 164),
+     "track_dark": (88, 68, 124), "metal": (196, 182, 220),
+     "outline": (58, 42, 84)})
+
+
 # ---------------------------------------------------------------- 皮肤展开
 SKIN = ""
 APP_NAME = ""

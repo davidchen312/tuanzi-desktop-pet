@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import random
@@ -23,6 +24,30 @@ from tkinter import messagebox
 from . import bond, config, geometry, sprites, state as state_module, win32
 
 log = logging.getLogger(__name__)
+
+
+# v2.7.12：主团子写 companion_policy.json，伙伴进程每次散步前读一次。
+# 这样在团子右键里关掉「自动散步」，正在桌面上跑的伙伴也会立刻停下。
+_WALK_POLICY_CACHE = {"mtime": -1.0, "allowed": True}
+
+
+def _auto_walk_allowed():
+    import os as _os
+    env = _os.environ.get("DESKCAT_AUTO_WALK")
+    allowed = (env != "0") if env is not None else True
+    try:
+        path = (Path(_os.environ.get("APPDATA", str(Path.home())))
+                / "DeskCatPet" / "companion_policy.json")
+        st = path.stat()
+        if st.st_mtime != _WALK_POLICY_CACHE["mtime"]:
+            with path.open("r", encoding="utf-8") as _f:
+                _data = json.load(_f)
+            _WALK_POLICY_CACHE["allowed"] = bool(_data.get("auto_walk", True))
+            _WALK_POLICY_CACHE["mtime"] = st.st_mtime
+        allowed = _WALK_POLICY_CACHE["allowed"]
+    except Exception:
+        pass
+    return allowed
 
 
 @dataclass
@@ -783,6 +808,11 @@ class PetApp:
             return
 
         if self.mode == "walk":
+            if not _auto_walk_allowed():
+                self.mode = "idle"
+                self.mode_t = 0.0
+                self.next_idle_at = now + self._idle_delay()
+                return
             self.mode_t += dt
             speed = config.WALK_SPEED * self.scale
             dx = self.walk_target_x - self.x
@@ -808,7 +838,10 @@ class PetApp:
             self._enter_sleep(announce=True)
             return
         if now >= self.next_idle_at:
-            self._start_walk(now)
+            if _auto_walk_allowed():
+                self._start_walk(now)
+            else:
+                self.next_idle_at = now + 3.0
             return
         if now >= self.next_chat_at and not self.bubble_text:
             self._maybe_chat(now)
@@ -1491,6 +1524,18 @@ class PetApp:
                 log.debug("写入心跳失败", exc_info=True)
             # 顺便看看有没有新来的伙伴 —— 有就回应一句
             self._bond_greet()
+
+        # ---- v1.20.1：消费主团子发来的群聊回复（按我的 skin 取）----
+        # 主团子有 Key，为在场伙伴按人格口吻生成回复写进 bond.json；
+        # 这里取回发给自己的，用气泡显示出来。
+        try:
+            for _m in bond.take_chat(
+                    config.PARTNERS_DATA_ROOT, config.SKIN):
+                _txt = str(_m.get("text", "") or "").strip()
+                if _txt:
+                    self._say(_txt, seconds=5.0)
+        except Exception:
+            pass
 
         # ---- 搭话 ----
         if now < self._next_chitchat:

@@ -52,9 +52,12 @@ if ($LASTEXITCODE -ne 0) { die "打包伙伴 exe 失败" }
 Copy-Item "dist\伙伴\伙伴.exe" "小绿.exe" -Force
 Copy-Item "小绿.exe" "大虎.exe" -Force
 Copy-Item "小绿.exe" "小耄.exe" -Force
+Copy-Item "小绿.exe" "小雪.exe" -Force
+Copy-Item "小绿.exe" "小橘.exe" -Force
+Copy-Item "小绿.exe" "小紫.exe" -Force
 if (Test-Path "伙伴_internal") { Remove-Item "伙伴_internal" -Recurse -Force }
 Move-Item "dist\伙伴\_internal" "伙伴_internal"
-ok "小绿.exe / 大虎.exe / 小耄.exe"
+ok "小绿 / 大虎 / 小耄 / 小雪 / 小橘 / 小紫.exe"
 
 # ---------------------------------------------------------------
 #  3. 签名工具

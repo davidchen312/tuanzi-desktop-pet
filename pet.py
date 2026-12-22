@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.11"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.12"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -503,6 +503,9 @@ CMD_SHOW_HOME = 612                  # v2.7：秀小窝
 CMD_PEEK_HOME = 613                  # v2.7：看朋友小窝
 CMD_MAP = 614                        # v2.8.4：小窝地图
 CMD_WEATHER, CMD_WEATHER_CITY = 620, 621  # v2.7.7：天气预报模式 / 设置天气城市
+CMD_LIFE_MODE_BASE = 630                  # v2.7.12：系统模式（630~633 四款）
+CMD_AUTO_WALK = 635                       # v2.7.12：自动散步（伙伴跟着停）
+CMD_PARTNER_XUE, CMD_PARTNER_JU, CMD_PARTNER_ZI = 304, 305, 306
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -2093,6 +2096,10 @@ class PetApp:
         self.first_run = not os.path.exists(STATE_FILE)
         self.muted = bool(self.state.get("muted", False)) or quiet
         self.topmost = bool(self.state.get("topmost", CFG["always_on_top"]))
+        # v2.7.12：系统模式（儿童/青年/心理疾病/老年）与自动散步开关
+        self.life_mode = pet_extra.normalize_life_mode(
+            self.state.get("life_mode", "youth"))
+        self.auto_walk = bool(self.state.get("auto_walk", True))
         self.satiety = float(self.state.get("satiety", CFG["start_satiety"]))
 
         # —— v1.2 小账本统计 ——
@@ -2400,6 +2407,42 @@ class PetApp:
         d["launches"] += 1
         return d
 
+    def _companion_policy_file(self):
+        return os.path.join(DATA_DIR, "companion_policy.json")
+
+    def _write_companion_policy(self):
+        """写一份给独立伙伴进程读的策略：散步开关 + 系统模式。
+
+        主团子和伙伴是不同进程，光改自己内存里的开关没用；
+        伙伴每隔几秒重读这个文件，就能立刻停下散步。
+        """
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(self._companion_policy_file(), "w", encoding="utf-8") as f:
+                json.dump({"auto_walk": bool(self.auto_walk),
+                           "life_mode": self.life_mode,
+                           "partners_max": pet_extra.MAX_PARTNERS},
+                          f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def set_life_mode(self, mode):
+        _m = pet_extra.normalize_life_mode(mode)
+        if _m == self.life_mode:
+            return False
+        self.life_mode = _m
+        self._write_companion_policy()
+        self._save_state()
+        self._hint("%s：%s" % (pet_extra.life_mode_label(_m),
+                              pet_extra.life_mode_desc(_m)))
+        return True
+
+    def set_auto_walk(self, enabled):
+        self.auto_walk = bool(enabled)
+        self._write_companion_policy()
+        self._save_state()
+        self._hint("自动散步：" + ("开" if self.auto_walk else "关（伙伴也一起停下）"))
+
     def _save_state(self):
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
@@ -2431,6 +2474,9 @@ class PetApp:
                     "proactive_enabled": self.proactive_enabled,
                     "proactive_used": {k: float(v) for k, v
                                        in self.proactive_used.items()},
+                    # v2.7.12：系统模式 / 自动散步（伙伴读同一份策略文件）
+                    "life_mode": self.life_mode,
+                    "auto_walk": bool(self.auto_walk),
                 }, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -2676,6 +2722,9 @@ class PetApp:
         self.chat_bubble_until = now + 5.0
 
     def _toggle_proactive(self):
+        if not pet_extra.life_mode_allows(self.life_mode, "proactive"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "主动开口"))
+            return
         self.proactive_enabled = not self.proactive_enabled
         self.state["proactive_enabled"] = self.proactive_enabled
         if self.proactive_enabled:
@@ -2877,6 +2926,9 @@ class PetApp:
             pass
 
     def _start_game(self, game_type: str):
+        if not pet_extra.life_mode_allows(self.life_mode, "games"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "房间小游戏"))
+            return
         if game_type not in pet_extra.GAME_TYPES:
             return
         # v1.15.1：有伙伴在场就能玩纯本地局，不必先加暗号房间
@@ -3285,6 +3337,19 @@ class PetApp:
                 item("清空团子的记忆", CMD_MEMORY_CLEAR)
             # v1.18.0：皮肤图鉴
             item("皮肤图鉴（稀有度·解锁）", CMD_CODEX)
+            # v2.7.12：系统模式——决定开放哪些功能，和 ai_mode（口吻）正交
+            _sub_life = _user32.CreatePopupMenu()
+            for _li, _lm in enumerate(pet_extra.LIFE_MODE_ORDER):
+                _user32.AppendMenuW(
+                    _sub_life,
+                    MF_STRING | (MF_CHECKED if _lm == self.life_mode else 0),
+                    CMD_LIFE_MODE_BASE + _li,
+                    pet_extra.life_mode_label(_lm))
+            _user32.AppendMenuW(m, MF_POPUP, _sub_life, "系统模式 · %s" % (
+                pet_extra.life_mode_label(self.life_mode)))
+            item("自动散步：%s" % ("开" if self.auto_walk else "关"),
+                 CMD_AUTO_WALK,
+                 MF_STRING | (MF_CHECKED if self.auto_walk else 0))
             pomo_label = "学习番茄钟：开"
             if self.pomo_kind == "focus":
                 left = max(0, int(self.pomo_end - time.time()))
@@ -3318,6 +3383,9 @@ class PetApp:
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_XL, "叫小绿出来")
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_DH, "叫大虎出来")
             _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_XM, "叫小耄出来")
+            _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_XUE, "叫小雪出来")
+            _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_JU, "叫小橘出来")
+            _user32.AppendMenuW(sub_partner, MF_STRING, CMD_PARTNER_ZI, "叫小紫出来")
             _user32.AppendMenuW(sub_partner, MF_SEPARATOR, 0, None)
             # —— v1.20.1：人格面具伙伴（召唤后可聊对应模式）——
             sub_mask = _user32.CreatePopupMenu()
@@ -3516,6 +3584,16 @@ class PetApp:
             self._launch_partner("dahu")
         elif cmd == CMD_PARTNER_XM:
             self._launch_partner("xiaomao")
+        elif cmd == CMD_PARTNER_XUE:
+            self._launch_partner("xiaoxue")
+        elif cmd == CMD_PARTNER_JU:
+            self._launch_partner("xiaoju")
+        elif cmd == CMD_PARTNER_ZI:
+            self._launch_partner("xiaozi")
+        elif CMD_LIFE_MODE_BASE <= cmd < CMD_LIFE_MODE_BASE + 4:
+            self.set_life_mode(pet_extra.LIFE_MODE_ORDER[cmd - CMD_LIFE_MODE_BASE])
+        elif cmd == CMD_AUTO_WALK:
+            self.set_auto_walk(not self.auto_walk)
         elif CMD_MASK_PARTNER_BASE <= cmd < CMD_MASK_PARTNER_BASE + len(pet_extra.MODE_SKIN_UI_ORDER):
             # v1.20.1：人格面具伙伴——用面具名加入 bond，主团子按该面具口吻回话
             _idx = cmd - CMD_MASK_PARTNER_BASE
@@ -3539,7 +3617,10 @@ class PetApp:
         elif cmd == CMD_IMPORT_SKIN:
             self._import_skin()
         elif cmd == CMD_WORKSHOP_IMPORT:
-            self._import_workshop_code()
+            if pet_extra.life_mode_allows(self.life_mode, "workshop"):
+                self._import_workshop_code()
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "工坊"))
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -3841,6 +3922,10 @@ class PetApp:
         "xiaolv": ("小绿", "Local\\XiaoLvDesktopPet"),
         "dahu": ("大虎", "Local\\DaHuDesktopPet"),
         "xiaomao": ("小耄", "Local\\XiaoMaoDesktopPet"),
+        # v2.7.12：再添三只（同一套伙伴程序换肤，不增加打包体积）
+        "xiaoxue": ("小雪", "Local\\XiaoXueDesktopPet"),
+        "xiaoju": ("小橘", "Local\\XiaoJuDesktopPet"),
+        "xiaozi": ("小紫", "Local\\XiaoZiDesktopPet"),
     }
 
     def _partner_dir(self) -> str:
@@ -3856,7 +3941,8 @@ class PetApp:
             return None
         base = os.path.dirname(sys.executable)
         name = {"xiaolv": "小绿.exe", "dahu": "大虎.exe",
-                "xiaomao": "小耄.exe"}[skin]
+                "xiaomao": "小耄.exe", "xiaoxue": "小雪.exe",
+                "xiaoju": "小橘.exe", "xiaozi": "小紫.exe"}[skin]
         for cand in (os.path.join(base, name), os.path.join(base, "_internal", name)):
             if os.path.isfile(cand):
                 return cand
@@ -3923,6 +4009,7 @@ class PetApp:
         if self._partner_running(mutex):
             self._hint("%s已经在桌面上啦" % label)
             return
+        self._write_companion_policy()
         cmd = None
         exe = self._partner_exe(skin)
         if exe:
@@ -3946,6 +4033,7 @@ class PetApp:
             env = os.environ.copy()
             if partner_name:
                 env["PARTNER_NAME"] = partner_name
+            env["DESKCAT_AUTO_WALK"] = "1" if self.auto_walk else "0"
             subprocess.Popen(
                 cmd, cwd=cwd, env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -4690,6 +4778,9 @@ class PetApp:
             self._hint("番茄钟先停啦")
             self._save_state()
             return
+        if not pet_extra.life_mode_allows(self.life_mode, "focus"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "专注计时"))
+            return
         self.pomo_kind = "focus"
         self.pomo_end = now + self.pomo_minutes * 60
         self._hint("番茄钟开始，专注 %d 分钟！" % self.pomo_minutes)
@@ -5041,6 +5132,11 @@ class PetApp:
             return
         self._chat_log("你：" + text)
         self.stats["chats"] += 1
+        if not pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+            _locked = pet_extra.life_mode_notice(self.life_mode, "联网聊天")
+            self._chat_log("团子：" + _locked + "，先陪你玩会儿吧～")
+            self._chat_bubble(_locked)
+            return
         self.last_interact = time.time()
         self.ai_busy = True
         self._chat_bubble("……", 1.2)
@@ -5398,6 +5494,9 @@ class PetApp:
                     self._hint("没有填暗号哦")
 
     def _visit_peer(self, peer):
+        if not pet_extra.life_mode_allows(self.life_mode, "net_room"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "串门"))
+            return
         if self.away or self._visit_pending:
             return
         self._visit_pending = True      # v1.6.4：在途互斥，防连点两家
@@ -5490,6 +5589,9 @@ class PetApp:
                                btn_w, btn_h, True)
 
     def _room_submit(self):
+        if not pet_extra.life_mode_allows(self.life_mode, "net_room"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "暗号房间"))
+            return
         if not self.room_input_hwnd or not _user32.IsWindow(self.room_input_hwnd):
             return
         n = _user32.GetWindowTextLengthW(self.room_input_hwnd)
@@ -5848,6 +5950,9 @@ class PetApp:
 
     # ---------------- v1.20.0：里世界（人格大厅）—— Win32 分层窗口 ----------------
     def _open_otherworld(self):
+        if not pet_extra.life_mode_allows(self.life_mode, "otherworld"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "里世界"))
+            return
         if self.ow_hwnd and _user32.IsWindow(self.ow_hwnd):
             _user32.SetForegroundWindow(self.ow_hwnd)
             return
@@ -7290,6 +7395,19 @@ def _selftest():
     assert pet_extra.otherworld_checks()
     assert len(pet_extra.otherworld_residents()) == 17
     assert CMD_OTHERWORLD == 540 and CMD_OTHERWORLD > CMD_MODE_SKIN + 17
+    # v2.7.12：系统模式 / 更多伙伴 / 散步联动
+    assert CMD_LIFE_MODE_BASE == 630 and CMD_AUTO_WALK == 635
+    assert pet_extra.life_mode_checks()
+    assert pet_extra.MAX_PARTNERS == 16
+    assert set(("xiaoxue", "xiaoju", "xiaozi")).issubset(set(PetApp.PARTNERS))
+    assert hasattr(PetApp, "_write_companion_policy")
+    try:
+        from partners.pet import config as _pcfg
+        assert all(_k in _pcfg.SKINS for _k in
+                   ("xiaoxue", "xiaoju", "xiaozi")), "三只新伙伴皮肤未注册"
+    except ImportError:
+        pass
+    print("  v2.7.12 checks: 系统模式 + 伙伴散步联动 OK")
     assert getattr(PetApp, "_open_otherworld", None) is not None, "缺里世界入口"
     print("  v1.20.0 checks: 里世界人格大厅 OK")
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"

@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.11"
+APP_VERSION = "2.7.12"
 
 # =============================================================
 #  通用小工具
@@ -1504,6 +1504,94 @@ def update_notice(result, current_version):
     if is_newer(ver, current_version):
         return True, "发现新版本 %s 啦！去 GitHub 下载吧～" % ver
     return True, "已经是最新版啦（%s）" % ver
+
+
+MAX_PARTNERS = 16   # v2.7.12：从 10 提到 16，网格摆放可容纳更多伙伴
+
+# =============================================================
+#  v2.7.12：系统模式（儿童 / 青年 / 心理疾病 / 老年）
+#  与 ai_mode（聊天/学习/天气…）正交：系统模式决定「能用哪些功能」，
+#  ai_mode 决定「用什么口吻说话」。默认青年模式，功能全开。
+# =============================================================
+LIFE_MODE_ORDER = ("child", "youth", "mental", "elder")
+LIFE_MODE_LABELS = {
+    "child": "儿童模式",
+    "youth": "青年模式",
+    "mental": "心理疾病模式",
+    "elder": "老年模式",
+}
+LIFE_MODE_DESC = {
+    "child": "安全陪伴：关掉联网聊天、串门、夜间熬夜与工坊分享码。",
+    "youth": "完整功能：所有玩法都开放。",
+    "mental": "低刺激陪伴：关掉番茄钟、签到连续天数、小游戏、串门与主动弹话，保留温柔聊天和伙伴。",
+    "elder": "简洁陪伴：关掉小游戏、串门、工坊、里世界与 AI 设置，保留大字气泡和伙伴。",
+}
+# 被阉割的功能键（一律只允许在白名单模式里使用）
+LIFE_MODE_DISABLED = {
+    "child": ("ai_chat", "net_room", "night_stay", "workshop"),
+    "youth": (),
+    "mental": ("games", "focus", "streak", "net_room", "proactive"),
+    "elder": ("games", "net_room", "workshop", "otherworld", "ai_settings"),
+}
+_LIFE_MODE_ALIAS = {
+    "儿童": "child", "小孩": "child", "少年": "child",
+    "青年": "youth", "成人": "youth", "成年": "youth",
+    "心理疾病": "mental", "低刺激": "mental", "心理": "mental",
+    "老年": "elder", "长辈": "elder", "老人": "elder",
+}
+
+
+def normalize_life_mode(value):
+    """把设置里的值收敛到四种系统模式，认不出来的回落到青年模式。"""
+    s = str(value or "").strip().lower()
+    if s in LIFE_MODE_ORDER:
+        return s
+    return _LIFE_MODE_ALIAS.get(s, "youth")
+
+
+def life_mode_label(mode):
+    return LIFE_MODE_LABELS.get(normalize_life_mode(mode), LIFE_MODE_LABELS["youth"])
+
+
+def life_mode_desc(mode):
+    return LIFE_MODE_DESC.get(normalize_life_mode(mode), LIFE_MODE_DESC["youth"])
+
+
+def life_mode_allows(mode, feature):
+    """某系统模式下是否开放某功能。"""
+    m = normalize_life_mode(mode)
+    return str(feature or "") not in LIFE_MODE_DISABLED.get(m, ())
+
+
+def life_mode_notice(mode, feature):
+    """功能被阉割时给用户的一句人话。"""
+    return "%s下已关闭「%s」" % (life_mode_label(mode), feature)
+
+
+def partner_walk_allowed(host_auto_walk):
+    """伙伴散步跟着主团子的自动散步开关走，而不是各读各的存档。"""
+    return bool(host_auto_walk)
+
+
+def life_mode_checks():
+    assert len(LIFE_MODE_ORDER) == 4
+    assert len(set(LIFE_MODE_LABELS.values())) == 4
+    assert normalize_life_mode("儿童") == "child"
+    assert normalize_life_mode("老年") == "elder"
+    assert normalize_life_mode("bogus") == "youth"
+    assert life_mode_allows("youth", "ai_chat")
+    assert not life_mode_allows("child", "ai_chat")
+    assert not life_mode_allows("child", "net_room")
+    assert not life_mode_allows("mental", "games")
+    assert not life_mode_allows("mental", "focus")
+    assert not life_mode_allows("elder", "otherworld")
+    assert life_mode_allows("child", "partners"), "儿童模式仍可陪伙伴玩"
+    assert life_mode_allows("mental", "ai_chat"), "低刺激模式保留温柔聊天"
+    assert "儿童模式" in life_mode_notice("child", "串门")
+    assert MAX_PARTNERS >= 16
+    assert partner_walk_allowed(False) is False
+    assert partner_walk_allowed(True) is True
+    return True
 
 
 # ============================================================

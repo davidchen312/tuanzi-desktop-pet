@@ -35,7 +35,7 @@ def _select_skin_from_args(argv: list[str] | None) -> str:
         elif arg.startswith("--skin="):
             skin = arg.split("=", 1)[1]
     skin = skin.strip().lower()
-    if skin not in ("xiaolv", "dahu", "xiaomao"):
+    if skin not in ("xiaolv", "dahu", "xiaomao", "xiaoxue", "xiaoju", "xiaozi"):
         # 打包后双击 小绿.exe / 大虎.exe / 小耄.exe 也能选对皮肤
         skin = ""
         if getattr(sys, "frozen", False):
@@ -46,6 +46,12 @@ def _select_skin_from_args(argv: list[str] | None) -> str:
                 skin = "xiaolv"
             elif "xiaomao" in exe_name or "小耄" in exe_name:
                 skin = "xiaomao"
+            elif "xiaoxue" in exe_name or "小雪" in exe_name:
+                skin = "xiaoxue"
+            elif "xiaoju" in exe_name or "小橘" in exe_name:
+                skin = "xiaoju"
+            elif "xiaozi" in exe_name or "小紫" in exe_name:
+                skin = "xiaozi"
         skin = skin or "xiaolv"
     os.environ["PARTNER_SKIN"] = skin
     return skin
