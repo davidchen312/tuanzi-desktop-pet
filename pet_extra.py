@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.8"
+APP_VERSION = "2.7.9"
 
 # =============================================================
 #  通用小工具
@@ -2584,8 +2584,8 @@ MODE_SKIN_ORDER = ("chat", "counsel", "study", "social",
                    "power", "local", "search", "nostalgia", "overlap",
                    "code", "translate", "writing", "rant", "kitchen", "sleep", "group")
 # v2.7.8：天气模式「小晴」也做成可点的人格面具入口（皮肤面板 + 伙伴面具）。
-# 单独列 UI 顺序而不并入 MODE_SKIN_ORDER —— 后者被里世界 16 座位、作息、
-# 事件人格、小剧场和伙伴关系等大量硬编码 16 的核心逻辑引用，保持稳定。
+# v2.7.9：里世界（大厅居民/座位/作息/场景/漫游）统一接入 17 款 MODE_SKIN_UI_ORDER；
+# MODE_SKIN_ORDER 仍保留 16 款核心人格，供旧断言与兼容逻辑使用。
 MODE_SKIN_UI_ORDER = MODE_SKIN_ORDER + ("weather",)
 
 
@@ -2772,6 +2772,11 @@ OTHERWORLD_LINES = {
         "人气真旺，我招呼不过来了。", "谁想接？举爪。",
         "群里热闹，我先记着。",
     ],
+    "weather": [
+        "今天风挺舒服的，要不要出去走走？", "我刚看了眼天，云薄薄的～",
+        "记得带伞哦，我说不准会不会飘雨。", "晴也好，阴也好，我都在。",
+        "窗外这会儿凉，多穿一件喵。",
+    ],
 }
 
 # 通用过场句：谁刚坐下 / 冷场时救场，保证大厅一直有声音。
@@ -2782,9 +2787,9 @@ OTHERWORLD_FILLERS = (
 
 
 def otherworld_residents():
-    """大厅 16 位居民：直接取人格面具的名字 + 气泡色（严格同源）。"""
+    """大厅 17 位居民（含小晴）：直接取人格面具的名字 + 气泡色（严格同源）。"""
     out = []
-    for mode in MODE_SKIN_ORDER:
+    for mode in MODE_SKIN_UI_ORDER:
         p = mode_persona(mode)
         out.append({
             "mode": mode,
@@ -2797,12 +2802,12 @@ def otherworld_residents():
 
 
 def otherworld_seats():
-    """16 个座位（4×4 网格），返回 [(x, y), ...]，单位像素。"""
-    cols, rows = 4, 4
-    gap_x, gap_y = 176, 104
-    x0, y0 = 108, 150
+    """17 个内置座位（5 列 × 4 行的前 17 位，含小晴），返回 [(x, y), ...]。"""
+    cols, rows = 5, 4
+    gap_x, gap_y = 140, 104
+    x0, y0 = 100, 150
     return [(x0 + c * gap_x, y0 + r * gap_y)
-            for r in range(rows) for c in range(cols)]
+            for r in range(rows) for c in range(cols)][:17]
 
 
 def otherworld_line(mode, tick=0, rng=None):
@@ -3075,16 +3080,17 @@ def compose_otherworld(residents, seats, speaker_idx=0, text="", history=None,
 
 def otherworld_checks():
     res = otherworld_residents()
-    assert len(res) == 16, "里世界应有 16 位人格居民"
+    assert len(res) == 17, "里世界应有 17 位人格居民（含小晴）"
     names = [r["name"] for r in res]
     assert names == ["团子", "听雨", "小墨", "阿灵", "小管家", "团团", "小书童", "小忆",
-                     "小叠", "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群"], \
+                     "小叠", "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群",
+                     "小晴"], \
         "居民名字须与人格面具一致"
     for r in res:
         assert r["rgb"] == persona_bubble_rgb(r["mode"]), "居民颜色须取气泡色"
         assert OTHERWORLD_LINES.get(r["mode"]), "居民应有本地台词: %s" % r["mode"]
     seats = otherworld_seats()
-    assert len(seats) == 16 and len(set(seats)) == 16, "座位须唯一且够 16 个"
+    assert len(seats) == 17 and len(set(seats)) == 17, "座位须唯一且够 17 个"
     # 轮转排程：连续 tick 会换人，不抢话
     r = random.Random(7)
     a = otherworld_plan(res, 0, rng=r)
@@ -3239,7 +3245,7 @@ def ow_pair_key(a, b):
 
 def ow_initial_bonds(modes=None):
     """生成初始关系网：默认全 0，再叠加天然关系（对称）。"""
-    modes = list(modes or MODE_SKIN_ORDER)
+    modes = list(modes or MODE_SKIN_UI_ORDER)
     bonds = {}
     for seed, val in _OW_BOND_SEED.items():
         if seed[0] in modes and seed[1] in modes:
@@ -3337,7 +3343,7 @@ def otherworld_improv_check():
     assert improv_mood_for("sleep", "code", bonds) == "sleepy"
     assert improv_mood_for("code", "code", bonds) is None
     assert improv_mood_for("rant", "search", bonds) in ("tease", "neutral")
-    for m in MODE_SKIN_ORDER:
+    for m in MODE_SKIN_UI_ORDER:
         t = otherworld_improv(m, "chat", bonds)
         assert isinstance(t, str) and len(t) < 24
     return True
@@ -3373,8 +3379,8 @@ def ow_scene_decorations(scene):
         "night": ((20, 22, 40), (34, 36, 62), _OW_SLEEPY_MODES, "夜深了，轻一点"),
     }
     bg, halo, sleepy, tip = table[s]
-    awake = list(MODE_SKIN_ORDER) if sleepy is None else [
-        m for m in MODE_SKIN_ORDER if m not in sleepy]
+    awake = list(MODE_SKIN_UI_ORDER) if sleepy is None else [
+        m for m in MODE_SKIN_UI_ORDER if m not in sleepy]
     return {"scene": s, "bg": bg, "halo": halo,
             "awake": awake, "sleepy": list(sleepy or []), "tip": tip}
 
@@ -3385,8 +3391,8 @@ def ow_scene_check():
         assert ow_scene_for_time(ts) == want, (h, ow_scene_for_time(ts))
     day = ow_scene_decorations("day")
     night = ow_scene_decorations("night")
-    assert len(day["awake"]) == 16 and not day["sleepy"]
-    assert len(night["awake"]) == 12 and len(night["sleepy"]) == 4
+    assert len(day["awake"]) == 17 and not day["sleepy"]
+    assert len(night["awake"]) == 13 and len(night["sleepy"]) == 4
     assert "sleep" in night["sleepy"]
     return True
 
@@ -3594,7 +3600,7 @@ def skit_validate(skit):
     cast = skit.get("cast") or []
     if not isinstance(cast, list) or not cast:
         raise ValueError("剧情包缺参与人格")
-    cast = [str(x) for x in cast if str(x) in MODE_SKIN_ORDER][:16]
+    cast = [str(x) for x in cast if str(x) in MODE_SKIN_UI_ORDER][:17]
     if not cast:
         raise ValueError("剧情包参与人格不合法")
     topic = str(skit.get("topic") or "随便聊聊")[:60]
@@ -3755,13 +3761,13 @@ def otherworld_seats_extended(count):
     """座位：16 内置用 4×4；自定义客座从下方补行（最多 4 位/行）。"""
     base = list(otherworld_seats())
     extra = max(0, int(count) - len(base))
-    x0, y0 = 108, 150
-    gap_x, gap_y = 176, 104
+    x0, y0 = 100, 150
+    gap_x, gap_y = 140, 104
     row, col = 4, 0
     for _ in range(extra):
         base.append((x0 + col * gap_x, y0 + row * gap_y))
         col += 1
-        if col >= 4:
+        if col >= 5:
             col = 0
             row += 1
     return base
@@ -3808,9 +3814,9 @@ def v2_storage_check():
     back = load_custom_personas("/tmp/v2_store_test")
     assert len(back) == 1 and back[0]["name"] == "小侦探"
     res = otherworld_residents_with_custom("/tmp/v2_store_test")
-    assert len(res) == 17 and res[-1].get("guest")
-    seats = otherworld_seats_extended(17)
-    assert len(seats) == 17
+    assert len(res) == 18 and res[-1].get("guest")
+    seats = otherworld_seats_extended(18)
+    assert len(seats) == 18
     return True
 
 
@@ -3907,7 +3913,7 @@ def ow_event_check():
         assert ev.get("id") and ev.get("title") and ev.get("desc")
         assert len(ev.get("choices", ())) == 2, "每个事件须两选项"
         for m in ev.get("cast", ()):
-            assert m in MODE_SKIN_ORDER, "事件人格须合法"
+            assert m in MODE_SKIN_UI_ORDER, "事件人格须合法"
     ev = ow_event_plan(0)
     assert isinstance(ev, dict) and ev.get("title")
     bonds = ow_initial_bonds()
@@ -4960,9 +4966,9 @@ def scene_nav_hit(x, y):
 #  v2.8.5：全局场景分配——每只人格只属于一个场景，杜绝分身
 # =============================================================
 
-# 每个场景的居民配额（合计 16）
+# 每个场景的居民配额（合计 17，含小晴）
 SCENE_QUOTA = {"hall": 6, "bedroom": 4, "kitchen": 2,
-               "yard": 2, "annex": 2}
+               "yard": 3, "annex": 2}
 
 
 # =============================================================
@@ -4977,6 +4983,7 @@ MODE_FAVOR_SCENE = {
     "kitchen": "kitchen", "local": "kitchen", "rant": "kitchen",
     "study": "yard", "search": "yard", "writing": "yard",
     "code": "annex", "translate": "annex",
+    "weather": "yard",          # 小晴爱去院子看天
 }
 
 
@@ -5095,10 +5102,10 @@ def scene_roam_check():
         by[sc] = ags
     def names():
         return [a["name"] for sc in SCENES for a in by[sc]]
-    assert len(names()) == len(set(names())) == 16
+    assert len(names()) == len(set(names())) == len(res)
     for _ in range(20):
         scene_roam_swap(by, rng=random.Random(_))
-        assert len(names()) == len(set(names())) == 16, "漫游后出现重复人格"
+        assert len(names()) == len(set(names())) == len(res), "漫游后出现重复人格"
     return True
 
 

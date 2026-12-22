@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.8"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.9"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -7273,8 +7273,8 @@ def _selftest():
     print("  v1.19.4 checks: 8 个新聊天模式（含小晴天气预报）OK")
     # ---- v1.20.0 里世界人格大厅 ----
     assert pet_extra.otherworld_checks()
-    assert len(pet_extra.otherworld_residents()) == 16
-    assert CMD_OTHERWORLD == 540 and CMD_OTHERWORLD > CMD_MODE_SKIN + 16
+    assert len(pet_extra.otherworld_residents()) == 17
+    assert CMD_OTHERWORLD == 540 and CMD_OTHERWORLD > CMD_MODE_SKIN + 17
     assert getattr(PetApp, "_open_otherworld", None) is not None, "缺里世界入口"
     print("  v1.20.0 checks: 里世界人格大厅 OK")
     assert pet_extra.v2_data_checks(), "v2.0 数据层自检失败"
