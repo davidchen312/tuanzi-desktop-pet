@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.6"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.7"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -502,6 +502,7 @@ CMD_STORY = 611                      # v2.6：我们的故事
 CMD_SHOW_HOME = 612                  # v2.7：秀小窝
 CMD_PEEK_HOME = 613                  # v2.7：看朋友小窝
 CMD_MAP = 614                        # v2.8.4：小窝地图
+CMD_WEATHER, CMD_WEATHER_CITY = 620, 621  # v2.7.7：天气预报模式 / 设置天气城市
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -2088,6 +2089,10 @@ class PetApp:
         self.ai_base_url = str(_cfg.get("base_url", "") or CFG["ai_base_url"])
         self.local_base_url = str(_cfg.get("local_base_url", "") or CFG["local_base_url"])
         self.local_model = str(_cfg.get("local_model", "") or CFG["local_model"])
+        # v2.7.7：天气预报模式的固定城市（菜单里可改，默认北京）
+        self.weather_city = str(_cfg.get("weather_city", "")
+                                or pet_extra.WEATHER_DEFAULT_CITY)
+        self._await_weather_city = False
         self.ai_history = []               # 聊天模式的对话上下文（本次运行）
         self.ai_counsel_history = []       # v1.4：辅导模式的对话上下文（本次运行）
         self.ai_study_history = []         # v1.7.4：学习模式的对话上下文（本次运行）
@@ -2102,7 +2107,7 @@ class PetApp:
         self.ai_mode = self.state.get("ai_mode", "chat")
         if self.ai_mode not in ("chat", "counsel", "study", "social", "power",
                                 "local", "nostalgia", "code", "translate", "writing",
-                                "rant", "kitchen", "sleep", "group"):
+                                "rant", "kitchen", "sleep", "group", "weather"):
             self.ai_mode = "chat"
         self.overlap_mode = str(self.state.get("overlap_mode", "") or "")
         if self.overlap_mode not in ("", "search", "study", "social",
@@ -3181,6 +3186,11 @@ class PetApp:
                     CMD_MODE_SKIN + 9 + _i,
                     ("✓ " if _on else "") + "%s模式" % _nm)
             _user32.AppendMenuW(m, MF_POPUP, sub_newmodes, "更多聊天模式")
+            # v2.7.7：天气预报模式（真实联网取 Open-Meteo 实时天气）
+            item("天气预报模式：%s" % ("开" if self.ai_mode == "weather" else "关"),
+                 CMD_WEATHER,
+                 MF_STRING | (MF_CHECKED if self.ai_mode == "weather" else 0))
+            item("设置天气城市（%s）" % self.weather_city, CMD_WEATHER_CITY)
             item("看心情日记", CMD_JOURNAL)
             item("本周心情报告", CMD_MOOD_REPORT)
             item("我的学习笔记", CMD_STUDY_NOTE)
@@ -3469,6 +3479,12 @@ class PetApp:
         elif CMD_MODE_SKIN <= cmd < CMD_MODE_SKIN + len(pet_extra.MODE_SKIN_ORDER):
             idx = cmd - CMD_MODE_SKIN
             self.set_mode_skin(pet_extra.MODE_SKIN_ORDER[idx])
+        elif cmd == CMD_WEATHER:
+            self.set_mode_skin("chat" if self.ai_mode == "weather" else "weather")
+        elif cmd == CMD_WEATHER_CITY:
+            self._await_weather_city = True
+            self._open_chat(welcome=False)
+            self._hint("在聊天框输入城市名，如 上海（天气预报模式用）")
         elif CMD_SKIN <= cmd < CMD_SKIN + len(SKIN_OPTIONS):
             idx = cmd - CMD_SKIN
             # 走 _set_skin：会同步清缓存、复位自制皮肤标记
@@ -4274,7 +4290,7 @@ class PetApp:
         搜索是小书童面具：落到聊天模式并打开搜索开关，气泡走淡蓝同源色。
         不碰 self.skin，图鉴收集与手动皮肤都不受影响。
         """
-        if mode not in pet_extra.MODE_SKIN_ORDER:
+        if mode not in pet_extra.MODE_SKIN_ORDER and mode != "weather":
             return False
         if mode == "search":
             if self.ai_mode != "chat":
@@ -4930,6 +4946,16 @@ class PetApp:
         if self.chat_key_mode:
             self._set_api_key(text)
             return
+        if getattr(self, "_await_weather_city", False):
+            self._await_weather_city = False
+            _city = text.strip() or pet_extra.WEATHER_DEFAULT_CITY
+            self.weather_city = _city
+            _wcfg = _ai_load_config()
+            _wcfg["weather_city"] = _city
+            _ai_save_config(_wcfg)
+            self._chat_log("团子：天气城市设成「%s」啦～" % _city)
+            self._hint("天气城市：%s" % _city)
+            return
         if self.ai_busy:
             self._chat_log("团子：等一下啦，我还在想上一句……")
             return
@@ -5046,6 +5072,14 @@ class PetApp:
                 hist = self.ai_history
             messages = [{"role": "system", "content": system},
                         {"role": "system", "content": _ai_status(self)}]
+            # v2.7.7：天气预报模式——只在问到天气时才联网查并注入实时播报
+            if (mode == "weather"
+                    and pet_extra.is_weather_question(user_text)):
+                _wctx = pet_extra.weather_context(
+                    getattr(self, "weather_city",
+                            pet_extra.WEATHER_DEFAULT_CITY))
+                if _wctx:
+                    messages.append({"role": "system", "content": _wctx})
             # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
             # 放在 _ai_status 之后、对话历史之前：让模型先看到
             # 「现在几点、什么心情」再看到「主人以前说过什么」。
@@ -7166,11 +7200,12 @@ def _selftest():
     # v1.19.4：7 个新模式的面具/system/气泡色齐备
     for _k, _nm in (("code", "小码"), ("translate", "小译"), ("writing", "小笔"),
                     ("rant", "小炮"), ("kitchen", "小厨"), ("sleep", "小眠"),
-                    ("group", "小群")):
+                    ("group", "小群"), ("weather", "小晴")):
         assert pet_extra.mode_persona(_k)["name"] == _nm
         assert pet_extra.NEW_MODE_SYSTEMS[_k]
         assert pet_extra.persona_bubble_rgb(_k) == pet_extra.PERSONA_BUBBLE_RGB[_k]
-    print("  v1.19.4 checks: 7 个新聊天模式（含小群群聊）OK")
+    assert pet_extra.weather_checks()
+    print("  v1.19.4 checks: 8 个新聊天模式（含小晴天气预报）OK")
     # ---- v1.20.0 里世界人格大厅 ----
     assert pet_extra.otherworld_checks()
     assert len(pet_extra.otherworld_residents()) == 16

@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.6"
+APP_VERSION = "2.7.7"
 
 # =============================================================
 #  通用小工具
@@ -1743,7 +1743,7 @@ def mode_persona_checks():
     # v1.19.4：7 个新模式的面具 + system 常量
     for _k, _nm in (("code", "小码"), ("translate", "小译"), ("writing", "小笔"),
                     ("rant", "小炮"), ("kitchen", "小厨"), ("sleep", "小眠"),
-                    ("group", "小群")):
+                    ("group", "小群"), ("weather", "小晴")):
         assert MODE_PERSONAS[_k]["name"] == _nm, "缺新模式面具: %s" % _k
         assert NEW_MODE_SYSTEMS[_k] and len(NEW_MODE_SYSTEMS[_k]) < 180, \
             "新模式 system 应简短: %s" % _k
@@ -1752,7 +1752,7 @@ def mode_persona_checks():
     # v1.19.9：菜单正式名映射，且皮肤（面具）名不受影响
     for _k, _dn in (("code", "编程"), ("translate", "翻译"), ("writing", "写作"),
                     ("rant", "吐槽"), ("kitchen", "厨房"), ("sleep", "哄睡"),
-                    ("group", "多猫群聊")):
+                    ("group", "多猫群聊"), ("weather", "天气预报")):
         assert mode_display_name(_k) == _dn, "模式正式名不对: %s" % _k
     assert mode_display_name("chat") == "团子", "未知/普通模式回退面具名"
     assert mode_persona("code")["name"] == "小码", "正式名不得改皮肤面具名"
@@ -1825,6 +1825,11 @@ _NEW_MODE_PERSONAS = {
         "style": "热闹又体贴，招呼伙伴一起接话，不抢戏。",
         "catch": "大家都来聊两句！",
     },
+    "weather": {
+        "name": "小晴", "title": "会看云识天气的小预报员",
+        "style": "报天气又准又贴心，顺带提醒带伞、添衣、防风。",
+        "catch": "今天这天气呀，听我报～",
+    },
 }
 for _k, _v in _NEW_MODE_PERSONAS.items():
     MODE_PERSONAS[_k] = _v
@@ -1835,7 +1840,7 @@ for _k, _v in _NEW_MODE_PERSONAS.items():
 MODE_DISPLAY_NAMES = {
     "code": "编程", "translate": "翻译", "writing": "写作",
     "rant": "吐槽", "kitchen": "厨房", "sleep": "哄睡",
-    "group": "多猫群聊",
+    "group": "多猫群聊", "weather": "天气预报",
 }
 
 
@@ -1876,6 +1881,11 @@ NEW_MODE_SYSTEMS = {
     "group": (
         "现在开启「多猫群聊模式」：你是群里的主团子。回答保持简短口语，"
         "留出让伙伴接话的余地；其他小猫会跟着一起回应。别一个人说太长。"
+    ),
+    "weather": (
+        "现在开启「天气预报模式」：你是团子气象员小晴。主人问天气、温度、"
+        "要不要带伞、穿什么时，依据注入的实时天气数据回答，用团子口吻给穿衣带伞建议；"
+        "没有实时数据时诚实说没查到，别编数字。"
     ),
 }
 
@@ -2501,6 +2511,7 @@ PERSONA_BUBBLE_RGB = {
     "kitchen":   (255, 240, 216),   # 厨房奶白（v1.20.8 取小管家亮黄与阿灵暖橘中间色，去黄去棕）
     "sleep":     (220, 226, 244),   # 哄睡淡夜蓝
     "group":     (240, 232, 246),   # 群聊淡藕荷
+    "weather":   (224, 242, 255),   # 天气预报淡晴空蓝（v2.7.7）
 }
 
 
@@ -2537,7 +2548,8 @@ def persona_bubble_tint_for_mode(mode="chat", searching=False,
 def persona_bubble_checks():
     modes = ("chat", "counsel", "study", "social", "power",
              "local", "nostalgia", "search", "overlap",
-             "code", "translate", "writing", "rant", "kitchen", "sleep", "group")
+             "code", "translate", "writing", "rant", "kitchen", "sleep", "group",
+             "weather")
     for m in modes:
         c = PERSONA_BUBBLE_RGB.get(m)
         assert c and len(c) == 3 and all(0 <= v <= 255 for v in c), \
@@ -5709,4 +5721,143 @@ def update_checks():
     assert m["newer"] and "Setup" in m["asset"]["name"], m
     bad = update_plan("2.7.4", {"ok": False, "error": "x"}, "arm64")
     assert not bad["newer"], bad
+    return True
+
+
+# =============================================================
+#  v2.7.7 · 天气预报模式（weather）：第一个真实联网取数据的模式
+#  数据源 Open-Meteo（免 key、无需定位权限），设置里固定一座城市；
+#  只在问到天气时才由平台层注入 weather_context()。断网静默兜底。
+# =============================================================
+
+WEATHER_DEFAULT_CITY = "北京"
+WEATHER_GEO_API = "https://geocoding-api.open-meteo.com/v1/search"
+WEATHER_FORECAST_API = "https://api.open-meteo.com/v1/forecast"
+WEATHER_TIMEOUT = 8
+
+# WMO weather interpretation codes -> 中文
+_WEATHER_CODE_ZH = {
+    0: "晴", 1: "大致晴朗", 2: "局部多云", 3: "阴",
+    45: "雾", 48: "雾凇",
+    51: "毛毛雨", 53: "小雨", 55: "中雨", 56: "冻雨", 57: "冻雨",
+    61: "小雨", 63: "中雨", 65: "大雨", 66: "冻雨", 67: "冻雨",
+    71: "小雪", 73: "中雪", 75: "大雪", 77: "雪粒",
+    80: "阵雨", 81: "强阵雨", 82: "暴雨",
+    85: "阵雪", 86: "强阵雪",
+    95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "强雷暴伴冰雹",
+}
+
+_WEATHER_QUESTION_WORDS = (
+    "天气", "气温", "温度", "下雨", "降雨", "下雪", "带伞", "穿什么",
+    "穿衣", "冷不冷", "热不热", "风大", "几度", "多少度", "forecast",
+    "weather", "空气质量", "湿度",
+)
+
+
+def is_weather_question(text):
+    """是否是在问天气（大小写不敏感，命中任一关键词即 True）。"""
+    t = (text or "").lower()
+    return any(w in t for w in _WEATHER_QUESTION_WORDS)
+
+
+def weather_code_zh(code):
+    """WMO 天气代码 → 中文描述；未知回退「多变」。"""
+    try:
+        return _WEATHER_CODE_ZH.get(int(code), "多变")
+    except Exception:
+        return "多变"
+
+
+def _weather_get_json(url, timeout=WEATHER_TIMEOUT):
+    """GET JSON，复用项目 SSL 上下文，任何异常静默返回 None。"""
+    import urllib.parse
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "TuanziDeskPet"})
+    try:
+        ctx = _build_ssl_context()
+        if ctx is not None:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return json.loads(resp.read().decode("utf-8", "replace"))
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+
+def fetch_weather(city=None, timeout=WEATHER_TIMEOUT):
+    """查指定城市的实时天气（Open-Meteo，免 key）。
+
+    返回 dict：
+        成功 -> {"ok": True, "city": "北京", "temp": -5.9, "feels": -10.3,
+                 "humidity": 52, "wind": 6.5, "code": 0, "desc": "晴"}
+        失败 -> {"ok": False, "error": "..."}
+    任何异常都吞掉并转成 ok=False —— 调用方不该因此崩。
+    """
+    import urllib.parse
+    city = (city or WEATHER_DEFAULT_CITY).strip() or WEATHER_DEFAULT_CITY
+    q = urllib.parse.urlencode({"name": city, "count": 1,
+                                "language": "zh", "format": "json"})
+    geo = _weather_get_json(WEATHER_GEO_API + "?" + q, timeout)
+    results = (geo or {}).get("results") or []
+    if not results:
+        return {"ok": False, "error": "没找到这座城市: %s" % city}
+    loc = results[0]
+    q2 = urllib.parse.urlencode({
+        "latitude": loc["latitude"], "longitude": loc["longitude"],
+        "current": ("temperature_2m,relative_humidity_2m,"
+                    "apparent_temperature,weather_code,wind_speed_10m"),
+        "timezone": "auto",
+    })
+    fc = _weather_get_json(WEATHER_FORECAST_API + "?" + q2, timeout)
+    cur = (fc or {}).get("current")
+    if not isinstance(cur, dict) or "temperature_2m" not in cur:
+        return {"ok": False, "error": "天气数据暂时取不到"}
+    try:
+        return {
+            "ok": True,
+            "city": loc.get("name", city),
+            "temp": cur["temperature_2m"],
+            "feels": cur.get("apparent_temperature"),
+            "humidity": cur.get("relative_humidity_2m"),
+            "wind": cur.get("wind_speed_10m"),
+            "code": cur.get("weather_code"),
+            "desc": weather_code_zh(cur.get("weather_code")),
+        }
+    except Exception as e:
+        return {"ok": False, "error": "解析天气数据失败: %s" % e}
+
+
+def weather_context(city=None):
+    """拼成注入聊天 system 的简短实时播报；查不到返回空串（不编数字）。"""
+    w = fetch_weather(city)
+    if not w.get("ok"):
+        return ""
+    bits = ["【实时天气】%s：%s，%s°C" % (w["city"], w["desc"], w["temp"])]
+    if w.get("feels") is not None:
+        bits.append("体感 %s°C" % w["feels"])
+    if w.get("humidity") is not None:
+        bits.append("湿度 %s%%" % w["humidity"])
+    if w.get("wind") is not None:
+        bits.append("风速 %s km/h" % w["wind"])
+    return "，".join(bits) + "。请据此用团子口吻回答，并给一句穿衣/带伞建议。"
+
+
+def weather_checks():
+    """天气模式纯逻辑自检（不发网络）。"""
+    assert is_weather_question("今天天气怎么样")
+    assert is_weather_question("要不要带伞")
+    assert is_weather_question("穿什么衣服")
+    assert is_weather_question("WHAT'S THE WEATHER")
+    assert not is_weather_question("今天吃什么好呢")
+    assert not is_weather_question("")
+    assert weather_code_zh(0) == "晴"
+    assert weather_code_zh(61) == "小雨"
+    assert weather_code_zh(95) == "雷阵雨"
+    assert weather_code_zh(999) == "多变"
+    assert weather_code_zh("bad") == "多变"
+    assert MODE_PERSONAS["weather"]["name"] == "小晴"
+    assert MODE_DISPLAY_NAMES["weather"] == "天气预报"
+    assert "小晴" in NEW_MODE_SYSTEMS["weather"]
+    assert WEATHER_DEFAULT_CITY and WEATHER_GEO_API.startswith("https://")
+    assert WEATHER_FORECAST_API.startswith("https://")
     return True
