@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.7"
+APP_VERSION = "2.7.8"
 
 # =============================================================
 #  通用小工具
@@ -2583,12 +2583,16 @@ def persona_bubble_checks():
 MODE_SKIN_ORDER = ("chat", "counsel", "study", "social",
                    "power", "local", "search", "nostalgia", "overlap",
                    "code", "translate", "writing", "rant", "kitchen", "sleep", "group")
+# v2.7.8：天气模式「小晴」也做成可点的人格面具入口（皮肤面板 + 伙伴面具）。
+# 单独列 UI 顺序而不并入 MODE_SKIN_ORDER —— 后者被里世界 16 座位、作息、
+# 事件人格、小剧场和伙伴关系等大量硬编码 16 的核心逻辑引用，保持稳定。
+MODE_SKIN_UI_ORDER = MODE_SKIN_ORDER + ("weather",)
 
 
 def mode_skin_entries():
-    """皮肤面板用的模式皮肤：[(mode, 面具名, 气泡RGB), ...]。"""
+    """皮肤面板用的模式皮肤：[(mode, 面具名, 气泡RGB), ...]，17 款含小晴。"""
     out = []
-    for m in MODE_SKIN_ORDER:
+    for m in MODE_SKIN_UI_ORDER:
         out.append((m, mode_persona(m)["name"], persona_bubble_rgb(m)))
     return out
 
@@ -2610,13 +2614,15 @@ def mode_skin_is_active(mode, ai_mode, searching=False, overlap=False):
 
 def mode_skin_checks():
     es = mode_skin_entries()
-    assert len(es) == len(MODE_SKIN_ORDER) == 16, "应有 16 款人格面具皮肤"
+    assert len(MODE_SKIN_ORDER) == 16, "核心人格仍为 16 款"
+    assert len(es) == len(MODE_SKIN_UI_ORDER) == 17, "应有 17 款人格面具皮肤（含小晴）"
     for m, name, rgb in es:
         assert name == mode_persona(m)["name"], "名字须取人格面具: %s" % m
         assert rgb == persona_bubble_rgb(m), "颜色须取气泡色: %s" % m
     assert [n for _, n, _ in es] == ["团子", "听雨", "小墨", "阿灵",
                                      "小管家", "团团", "小书童", "小忆", "小叠",
-                                     "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群"]
+                                     "小码", "小译", "小笔", "小炮", "小厨", "小眠", "小群",
+                                     "小晴"]
     assert persona_bubble_rgb("overlap") == (232, 218, 255), "小叠色取气泡淡紫"
     assert mode_skin_is_active("study", "study", False)
     assert not mode_skin_is_active("study", "chat", False)
@@ -2627,6 +2633,7 @@ def mode_skin_checks():
     assert not mode_skin_is_active("study", "study", False, True)
     assert not mode_skin_is_active("search", "chat", True, True)
     assert not mode_skin_is_active("overlap", "chat", False, False)
+    assert mode_skin_is_active("weather", "weather", False), "小晴面具须能打勾"
     return True
 
 
@@ -3119,7 +3126,7 @@ def partner_mask_mode(skin):
     if not s.startswith(PARTNER_MASK_PREFIX):
         return None
     mode = s[len(PARTNER_MASK_PREFIX):]
-    return mode if mode in MODE_SKIN_ORDER else None
+    return mode if mode in MODE_SKIN_UI_ORDER else None
 
 
 def partner_is_mask(skin):
@@ -3128,9 +3135,9 @@ def partner_is_mask(skin):
 
 
 def partner_mask_entries():
-    """伙伴页面具区用：[(skin, mode, 面具名, 气泡RGB), ...] 共 16 个。"""
+    """伙伴页面具区用：[(skin, mode, 面具名, 气泡RGB), ...] 共 17 个（含小晴）。"""
     out = []
-    for m in MODE_SKIN_ORDER:
+    for m in MODE_SKIN_UI_ORDER:
         out.append((partner_mask_skin(m), m,
                     mode_persona(m)["name"], persona_bubble_rgb(m)))
     return out
@@ -3138,19 +3145,19 @@ def partner_mask_entries():
 
 def partner_mask_name(mode):
     """面具伙伴的默认名字：面具名本身，例如 code → 小码。"""
-    return mode_persona(mode)["name"] if mode in MODE_SKIN_ORDER else "伙伴"
+    return mode_persona(mode)["name"] if mode in MODE_SKIN_UI_ORDER else "伙伴"
 
 
 def partner_chat_title(name, mode):
     """面具伙伴的专属聊天窗标题。"""
     persona = mode_persona(mode)
-    return "和%s聊 · %s" % (name, mode_display_name(mode)) if mode in MODE_SKIN_ORDER \
+    return "和%s聊 · %s" % (name, mode_display_name(mode)) if mode in MODE_SKIN_UI_ORDER \
         else "和%s聊" % name
 
 
 def partner_chat_hint(name, mode):
     """召唤面具伙伴成功时的提示。"""
-    if mode not in MODE_SKIN_ORDER:
+    if mode not in MODE_SKIN_UI_ORDER:
         return "%s 来啦！" % name
     return "%s 来啦！右键它可以聊「%s」" % (
         name, mode_display_name(mode))
@@ -3158,8 +3165,8 @@ def partner_chat_hint(name, mode):
 
 def partner_mask_checks():
     entries = partner_mask_entries()
-    assert len(entries) == 16, "应有 16 款人格面具伙伴皮肤"
-    assert len(set(e[0] for e in entries)) == 16, "面具皮肤标识须唯一"
+    assert len(entries) == 17, "应有 17 款人格面具伙伴皮肤（含小晴）"
+    assert len(set(e[0] for e in entries)) == 17, "面具皮肤标识须唯一"
     for skin, mode, name, rgb in entries:
         assert partner_mask_mode(skin) == mode, "皮肤↔模式须互转"
         assert partner_is_mask(skin), "须识别为面具皮肤"
@@ -3172,6 +3179,8 @@ def partner_mask_checks():
     assert "衣橱" in partner_skin_window_title("小码")
     assert "毛色" in partner_color_change_hint("小码", "薄荷")
     assert "编程" in partner_mask_change_hint("小码", "code")
+    assert partner_mask_mode("@面具:weather") == "weather", "小晴面具伙伴须可识别"
+    assert "天气预报" in partner_chat_title("小晴", "weather")
     return True
 
 
