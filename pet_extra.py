@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.14"
+APP_VERSION = "2.7.15"
 
 # =============================================================
 #  通用小工具
@@ -5704,8 +5704,58 @@ def skin_render_lab(mult):
     return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
 
 
+def skin_ciede2000(lab1, lab2):
+    """CIEDE2000 感知色差，比 ΔE76 更接近人眼在小色块上的分辨感受。"""
+    import math as _m
+    L1, a1, b1 = lab1
+    L2, a2, b2 = lab2
+    C1 = _m.hypot(a1, b1)
+    C2 = _m.hypot(a2, b2)
+    avg_C = (C1 + C2) / 2.0
+    G = 0.5 * (1 - _m.sqrt(avg_C ** 7 / (avg_C ** 7 + 25 ** 7)))
+    a1p, a2p = (1 + G) * a1, (1 + G) * a2
+    C1p, C2p = _m.hypot(a1p, b1), _m.hypot(a2p, b2)
+
+    def _hue(a, b):
+        return _m.degrees(_m.atan2(b, a)) % 360 if (a or b) else 0.0
+
+    h1p, h2p = _hue(a1p, b1), _hue(a2p, b2)
+    dLp, dCp = L2 - L1, C2p - C1p
+    if C1p * C2p == 0:
+        dhp = 0.0
+    elif abs(h2p - h1p) <= 180:
+        dhp = h2p - h1p
+    elif h2p - h1p > 180:
+        dhp = h2p - h1p - 360
+    else:
+        dhp = h2p - h1p + 360
+    dHp = 2 * _m.sqrt(C1p * C2p) * _m.sin(_m.radians(dhp / 2))
+    avg_L = (L1 + L2) / 2.0
+    avg_Cp = (C1p + C2p) / 2.0
+    if C1p * C2p == 0:
+        avg_hp = h1p + h2p
+    elif abs(h1p - h2p) <= 180:
+        avg_hp = (h1p + h2p) / 2
+    elif h1p + h2p < 360:
+        avg_hp = (h1p + h2p + 360) / 2
+    else:
+        avg_hp = (h1p + h2p - 360) / 2
+    T = (1 - 0.17 * _m.cos(_m.radians(avg_hp - 30))
+         + 0.24 * _m.cos(_m.radians(2 * avg_hp))
+         + 0.32 * _m.cos(_m.radians(3 * avg_hp + 6))
+         - 0.20 * _m.cos(_m.radians(4 * avg_hp - 63)))
+    dtheta = 30 * _m.exp(-((avg_hp - 275) / 25) ** 2)
+    R_C = 2 * _m.sqrt(avg_Cp ** 7 / (avg_Cp ** 7 + 25 ** 7))
+    S_L = 1 + (0.015 * (avg_L - 50) ** 2) / _m.sqrt(20 + (avg_L - 50) ** 2)
+    S_C = 1 + 0.045 * avg_Cp
+    S_H = 1 + 0.015 * avg_Cp * T
+    R_T = -_m.sin(_m.radians(2 * dtheta)) * R_C
+    return _m.sqrt((dLp / S_L) ** 2 + (dCp / S_C) ** 2
+                   + (dHp / S_H) ** 2 + R_T * (dCp / S_C) * (dHp / S_H))
+
+
 def fluoro_check(skin_table):
-    """自检：36 支荧光/霓虹都在皮肤表里，且按实际渲染色彼此可分辨（ΔE76 ≥ 10）。"""
+    """自检：36 支荧光/霓虹都在皮肤表里，按真实渲染色 ΔE76 ≥ 10 且 CIEDE2000 ≥ 6。"""
     import math as _m
     missing = [n for n in FLUORO_SKINS if n not in skin_table]
     assert not missing, missing
@@ -5713,13 +5763,15 @@ def fluoro_check(skin_table):
     for i, a in enumerate(FLUORO_SKINS):
         for b in FLUORO_SKINS[i + 1:]:
             assert _m.dist(labs[a], labs[b]) >= 10.0, (a, b)
-    # 全表也要避免「几乎看不出差别」的撞色（经典基准色之间保留 ≥ 5.5 的宽松线）
+            assert skin_ciede2000(labs[a], labs[b]) >= 6.0, (a, b)
+    # 全表也要避免「几乎看不出差别」的撞色（经典浅色渐变保留 ≥ 4.0 宽松线）
     if len(skin_table) >= 100:
         all_labs = {n: skin_render_lab(m) for n, m in skin_table.items()}
         names = list(all_labs)
         for i, a in enumerate(names):
             for b in names[i + 1:]:
                 assert _m.dist(all_labs[a], all_labs[b]) >= 5.5, (a, b)
+                assert skin_ciede2000(all_labs[a], all_labs[b]) >= 4.0, (a, b)
     return True
 
 
