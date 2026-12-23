@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.16"
+APP_VERSION = "2.7.17"
 
 # =============================================================
 #  通用小工具
@@ -5755,7 +5755,11 @@ def skin_ciede2000(lab1, lab2):
 
 
 def fluoro_check(skin_table):
-    """自检：36 支荧光/霓虹都在皮肤表里，按真实渲染色 ΔE76 ≥ 10 且 CIEDE2000 ≥ 6。"""
+    """自检：36 支荧光/霓虹都在皮肤表里，按真实渲染色 ΔE76 ≥ 10 且 CIEDE2000 ≥ 6.2。
+
+    v2.7.17：按真实渲染色做全表感知去重后提高阈值——荧光/霓虹 ΔE76 ≥ 10 /
+    CIEDE2000 ≥ 6.2，全表任意两款 ΔE76 ≥ 8 / CIEDE2000 ≥ 5.5。
+    """
     import math as _m
     missing = [n for n in FLUORO_SKINS if n not in skin_table]
     assert not missing, missing
@@ -5763,15 +5767,14 @@ def fluoro_check(skin_table):
     for i, a in enumerate(FLUORO_SKINS):
         for b in FLUORO_SKINS[i + 1:]:
             assert _m.dist(labs[a], labs[b]) >= 10.0, (a, b)
-            assert skin_ciede2000(labs[a], labs[b]) >= 6.0, (a, b)
-    # 全表也要避免「几乎看不出差别」的撞色（经典浅色渐变保留 ≥ 4.0 宽松线）
+            assert skin_ciede2000(labs[a], labs[b]) >= 6.2, (a, b)
     if len(skin_table) >= 100:
         all_labs = {n: skin_render_lab(m) for n, m in skin_table.items()}
         names = list(all_labs)
         for i, a in enumerate(names):
             for b in names[i + 1:]:
-                assert _m.dist(all_labs[a], all_labs[b]) >= 5.5, (a, b)
-                assert skin_ciede2000(all_labs[a], all_labs[b]) >= 4.0, (a, b)
+                assert _m.dist(all_labs[a], all_labs[b]) >= 8.0, (a, b)
+                assert skin_ciede2000(all_labs[a], all_labs[b]) >= 5.5, (a, b)
     return True
 
 
