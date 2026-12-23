@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.13"
+APP_VERSION = "2.7.14"
 
 # =============================================================
 #  通用小工具
@@ -5683,24 +5683,43 @@ def fluoro_lore(name):
     return _FLUORO_LORE.get(name, "一支靠太阳发光的专色。")
 
 
+def skin_render_lab(mult):
+    """皮肤倍率按真实渲染规则（逐通道 min(255, int(v*m))）换算成 CIELAB。
+
+    v2.7.14：旧版只对未截断的倍率做 HSV 比较，会漏掉高倍率被 255 截断后
+    「荧光黄 / 荧光橘黄」这类渲染出来几乎一模一样的撞色。
+    """
+    import math as _m
+    base = (161, 157, 144)
+    def _lin(u):
+        u = u / 255.0
+        return u / 12.92 if u <= 0.04045 else ((u + 0.055) / 1.055) ** 2.4
+    r, g, b = [_lin(min(255, int(v * m))) for v, m in zip(base, mult)]
+    X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+    Y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+    Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+    def _f(t):
+        return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    fx, fy, fz = _f(X), _f(Y), _f(Z)
+    return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+
+
 def fluoro_check(skin_table):
-    """自检：36 支荧光/霓虹都在皮肤表里，且彼此最小 HSV 距离合理。"""
-    import colorsys as _cs
+    """自检：36 支荧光/霓虹都在皮肤表里，且按实际渲染色彼此可分辨（ΔE76 ≥ 10）。"""
+    import math as _m
     missing = [n for n in FLUORO_SKINS if n not in skin_table]
     assert not missing, missing
-    def hsv(m):
-        # 倍率按比例归一化（不截断），保留色相差异
-        mx = max(m) or 1.0
-        r, g, b = [x / mx for x in m]
-        return _cs.rgb_to_hsv(r, g, b)
-    def d(a, b):
-        h1, s1, v1 = a; h2, s2, v2 = b
-        dh = min(abs(h1 - h2), 1 - abs(h1 - h2))
-        return (dh * dh * 0.25 + (s1 - s2) ** 2 + (v1 - v2) ** 2) ** 0.5
-    # 荧光色彼此不要太像（最小距离 > 0.015）
+    labs = {n: skin_render_lab(skin_table[n]) for n in FLUORO_SKINS}
     for i, a in enumerate(FLUORO_SKINS):
         for b in FLUORO_SKINS[i + 1:]:
-            assert d(hsv(skin_table[a]), hsv(skin_table[b])) > 0.015, (a, b)
+            assert _m.dist(labs[a], labs[b]) >= 10.0, (a, b)
+    # 全表也要避免「几乎看不出差别」的撞色（经典基准色之间保留 ≥ 5.5 的宽松线）
+    if len(skin_table) >= 100:
+        all_labs = {n: skin_render_lab(m) for n, m in skin_table.items()}
+        names = list(all_labs)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                assert _m.dist(all_labs[a], all_labs[b]) >= 5.5, (a, b)
     return True
 
 
