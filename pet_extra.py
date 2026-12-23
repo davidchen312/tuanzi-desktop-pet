@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.17"
+APP_VERSION = "2.7.18"
 
 # =============================================================
 #  通用小工具
@@ -1521,14 +1521,27 @@ LIFE_MODE_LABELS = {
     "elder": "老年模式",
 }
 LIFE_MODE_DESC = {
-    "child": "安全陪伴：关掉联网聊天、串门、夜间熬夜与工坊分享码。",
+    "child": "安全陪伴：关闭联网聊天、AI 设置、串门、夜间打盹与工坊分享码，仅保留本地陪伴与互动。",
     "youth": "完整功能：所有玩法都开放。",
-    "mental": "低刺激陪伴：关掉番茄钟、签到连续天数、小游戏、串门与主动弹话，保留温柔聊天和伙伴。",
-    "elder": "简洁陪伴：关掉小游戏、串门、工坊、里世界与 AI 设置，保留大字气泡和伙伴。",
+    "mental": "低刺激陪伴：关闭番茄钟、签到连续天数、小游戏、串门与主动弹话，保留温柔聊天和伙伴。",
+    "elder": "简洁陪伴：关闭小游戏、串门、工坊、里世界与 AI 设置，气泡字更大，保留伙伴。",
 }
-# 被阉割的功能键（一律只允许在白名单模式里使用）
+# 功能键 → 给主人看的中文名（菜单/按钮禁用时的提示）
+LIFE_MODE_FEATURE_LABELS = {
+    "ai_chat": "联网聊天与 AI 模式",
+    "ai_settings": "AI 设置",
+    "net_room": "串门与暗号房间",
+    "night_stay": "夜间打盹",
+    "workshop": "创作工坊与分享码",
+    "games": "房间小游戏",
+    "focus": "专注番茄钟",
+    "streak": "签到连续天数",
+    "proactive": "主动弹话",
+    "otherworld": "里世界人格大厅",
+}
+# 被阉割的功能键（v2.7.18：入口层、执行层、状态层三处统一生效）
 LIFE_MODE_DISABLED = {
-    "child": ("ai_chat", "net_room", "night_stay", "workshop"),
+    "child": ("ai_chat", "ai_settings", "net_room", "night_stay", "workshop"),
     "youth": (),
     "mental": ("games", "focus", "streak", "net_room", "proactive"),
     "elder": ("games", "net_room", "workshop", "otherworld", "ai_settings"),
@@ -1565,7 +1578,22 @@ def life_mode_allows(mode, feature):
 
 def life_mode_notice(mode, feature):
     """功能被阉割时给用户的一句人话。"""
-    return "%s下已关闭「%s」" % (life_mode_label(mode), feature)
+    label = LIFE_MODE_FEATURE_LABELS.get(feature, feature)
+    return "%s下已关闭「%s」" % (life_mode_label(mode), label)
+
+
+def life_mode_locked_features(mode):
+    """返回该模式被关闭的功能键列表。"""
+    return list(LIFE_MODE_DISABLED.get(normalize_life_mode(mode), ()))
+
+
+def life_mode_locked_summary(mode):
+    """设置页用的一句话：本模式关闭了哪些功能。"""
+    keys = life_mode_locked_features(mode)
+    if not keys:
+        return "无：全部功能开放"
+    return "已关闭：" + "、".join(
+        LIFE_MODE_FEATURE_LABELS.get(k, k) for k in keys)
 
 
 def partner_walk_allowed(host_auto_walk):
@@ -1587,7 +1615,17 @@ def life_mode_checks():
     assert not life_mode_allows("elder", "otherworld")
     assert life_mode_allows("child", "partners"), "儿童模式仍可陪伙伴玩"
     assert life_mode_allows("mental", "ai_chat"), "低刺激模式保留温柔聊天"
-    assert "儿童模式" in life_mode_notice("child", "串门")
+    assert "儿童模式" in life_mode_notice("child", "net_room")
+    assert not life_mode_allows("child", "ai_settings")
+    assert not life_mode_allows("child", "workshop")
+    assert not life_mode_allows("mental", "proactive")
+    assert not life_mode_allows("mental", "streak")
+    assert not life_mode_allows("elder", "games")
+    assert not life_mode_allows("elder", "ai_settings")
+    assert life_mode_allows("youth", "otherworld")
+    assert "联网聊天" in life_mode_notice("child", "ai_chat")
+    assert "已关闭" in life_mode_locked_summary("child")
+    assert life_mode_locked_summary("youth").startswith("无")
     assert MAX_PARTNERS >= 16
     assert partner_walk_allowed(False) is False
     assert partner_walk_allowed(True) is True

@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.17"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.7.18"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -2443,10 +2443,46 @@ class PetApp:
         if _m == self.life_mode:
             return False
         self.life_mode = _m
+        self.enforce_life_mode()
         self._write_companion_policy()
         self._save_state()
         self._hint("%s：%s" % (pet_extra.life_mode_label(_m),
                               pet_extra.life_mode_desc(_m)))
+        return True
+
+    def enforce_life_mode(self):
+        """v2.7.18：切到受限系统模式后，立刻停掉并收敛正在运行的被禁功能。"""
+        _m = self.life_mode
+        if not pet_extra.life_mode_allows(_m, "focus") and self.pomo_kind:
+            self.pomo_kind = None
+            self.pomo_end = 0.0
+        if not pet_extra.life_mode_allows(_m, "net_room"):
+            if self.net_room:
+                try:
+                    self.nm.stop_mqtt()
+                except Exception:
+                    pass
+                self.net_room = ""
+            if self.allow_visit:
+                self.allow_visit = False
+                try:
+                    self.nm.set_allow(False)
+                except Exception:
+                    pass
+            if self.guest:
+                try:
+                    self.nm.send_guest_away()
+                except Exception:
+                    pass
+                self.guest = None
+        if not pet_extra.life_mode_allows(_m, "proactive"):
+            self.proactive_enabled = False
+            self.proactive_at = time.time() + 999999
+        if not pet_extra.life_mode_allows(_m, "games"):
+            try:
+                self._stop_game()
+            except Exception:
+                pass
         return True
 
     def set_auto_walk(self, enabled):
@@ -3261,6 +3297,14 @@ class PetApp:
         m = _user32.CreatePopupMenu()
         hungry = self.satiety < CFG["hungry_threshold"]
 
+        _lm = self.life_mode
+
+        def _lock(feature, label, flags=MF_STRING):
+            """v2.7.18：按系统模式灰掉被阉割的菜单入口。"""
+            if pet_extra.life_mode_allows(_lm, feature):
+                return label, flags
+            return label + "（已关闭）", flags | MF_GRAYED
+
         def item(label, cid, flags=MF_STRING):
             _user32.AppendMenuW(m, flags, cid, label)
 
@@ -3276,7 +3320,8 @@ class PetApp:
             item("喂食  (+%d 饱食度)" % CFG["feed_value"], CMD_FEED)
             item("逗一逗", CMD_PLAY)
             item("摸一摸", CMD_PET)
-            item("和团子聊天（AI）", CMD_CHAT)
+            _lbl, _fl = _lock("ai_chat", "和团子聊天（AI）")
+            item(_lbl, CMD_CHAT, _fl)
             # v2.2：工坊自定义人格——点一只就用它的口吻聊
             _ccards = pet_extra.load_custom_personas(DATA_DIR)
             if _ccards:
@@ -3285,36 +3330,46 @@ class PetApp:
                     _user32.AppendMenuW(_sub_cc, MF_STRING,
                                         CMD_CUSTOM_CHAT_BASE + _ci,
                                         "和%s聊" % _cc["name"])
-                _user32.AppendMenuW(m, MF_POPUP, _sub_cc, "和自定义人格聊")
-            item("里世界（人格大厅）", CMD_OTHERWORLD)
+                _cc_txt, _cc_en = _lock("ai_chat", "和自定义人格聊")
+                _user32.AppendMenuW(m, MF_POPUP | (MF_GRAYED if _cc_en & MF_GRAYED else 0),
+                                    _sub_cc, _cc_txt)
+            _lbl, _fl = _lock("otherworld", "里世界（人格大厅）")
+            item(_lbl, CMD_OTHERWORLD, _fl)
             item("羁绊档案（等级/日记/回忆）", CMD_BOND)
             item("我们的故事（连续章节）", CMD_STORY)
             item("秀我的小窝给房间朋友", CMD_SHOW_HOME)
             if getattr(self, "peer_homes", None):
                 item("看朋友的小窝（%d）" % len(self.peer_homes), CMD_PEEK_HOME)
             item("小窝地图（谁在哪）", CMD_MAP)
-            item("心理辅导模式：%s" % ("开" if self.ai_mode == "counsel" else "关"),
-                 CMD_COUNSEL,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "counsel" else 0))
-            item("学习模式：%s" % ("开" if self.ai_mode == "study" else "关"),
-                 CMD_STUDY,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "study" else 0))
-            item("社交模式：%s" % ("开" if self.ai_mode == "social" else "关"),
-                 CMD_SOCIAL,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "social" else 0))
+            _lbl, _fl = _lock("ai_chat",
+                              "心理辅导模式：%s" % ("开" if self.ai_mode == "counsel" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "counsel" else 0))
+            item(_lbl, CMD_COUNSEL, _fl)
+            _lbl, _fl = _lock("ai_chat",
+                              "学习模式：%s" % ("开" if self.ai_mode == "study" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "study" else 0))
+            item(_lbl, CMD_STUDY, _fl)
+            _lbl, _fl = _lock("ai_chat",
+                              "社交模式：%s" % ("开" if self.ai_mode == "social" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "social" else 0))
+            item(_lbl, CMD_SOCIAL, _fl)
             item("社交小练习", CMD_SOCIAL_TIP)
-            item("权限模式：%s" % ("开" if self.ai_mode == "power" else "关"),
-                 CMD_POWER,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "power" else 0))
-            item("本地模式（Ollama·免Key）：%s" % ("开" if self.ai_mode == "local" else "关"),
-                 CMD_LOCAL,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "local" else 0))
-            item("回忆杀（翻旧账）：%s" % ("开" if self.ai_mode == "nostalgia" else "关"),
-                 CMD_NOSTALGIA,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "nostalgia" else 0))
-            item("搜索模式：%s" % ("开" if self.search_mode else "关"),
-                 CMD_SEARCH,
-                 MF_STRING | (MF_CHECKED if self.search_mode else 0))
+            _lbl, _fl = _lock("ai_chat",
+                              "权限模式：%s" % ("开" if self.ai_mode == "power" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "power" else 0))
+            item(_lbl, CMD_POWER, _fl)
+            _lbl, _fl = _lock("ai_chat",
+                              "本地模式（Ollama·免Key）：%s" % ("开" if self.ai_mode == "local" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "local" else 0))
+            item(_lbl, CMD_LOCAL, _fl)
+            _lbl, _fl = _lock("ai_chat",
+                              "回忆杀（翻旧账）：%s" % ("开" if self.ai_mode == "nostalgia" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "nostalgia" else 0))
+            item(_lbl, CMD_NOSTALGIA, _fl)
+            _lbl, _fl = _lock("ai_chat",
+                              "搜索模式：%s" % ("开" if self.search_mode else "关"),
+                              MF_STRING | (MF_CHECKED if self.search_mode else 0))
+            item(_lbl, CMD_SEARCH, _fl)
             item("重叠模式：%s" % (OVERLAP_LABEL.get(self.overlap_mode, "") or "关"),
                  CMD_OVERLAP,
                  MF_STRING | (MF_CHECKED if self._overlap_active() else 0))
@@ -3329,12 +3384,16 @@ class PetApp:
                     MF_STRING | (MF_CHECKED if _on else 0),
                     CMD_MODE_SKIN + 9 + _i,
                     ("✓ " if _on else "") + "%s模式" % _nm)
-            _user32.AppendMenuW(m, MF_POPUP, sub_newmodes, "更多聊天模式")
+            _nm_txt, _nm_en = _lock("ai_chat", "更多聊天模式")
+            _user32.AppendMenuW(m, MF_POPUP | (MF_GRAYED if _nm_en & MF_GRAYED else 0),
+                                sub_newmodes, _nm_txt)
             # v2.7.7：天气预报模式（真实联网取 Open-Meteo 实时天气）
-            item("天气预报模式：%s" % ("开" if self.ai_mode == "weather" else "关"),
-                 CMD_WEATHER,
-                 MF_STRING | (MF_CHECKED if self.ai_mode == "weather" else 0))
-            item("设置天气城市（%s）" % self.weather_city, CMD_WEATHER_CITY)
+            _lbl, _fl = _lock("ai_chat",
+                              "天气预报模式：%s" % ("开" if self.ai_mode == "weather" else "关"),
+                              MF_STRING | (MF_CHECKED if self.ai_mode == "weather" else 0))
+            item(_lbl, CMD_WEATHER, _fl)
+            _lbl, _fl = _lock("ai_chat", "设置天气城市（%s）" % self.weather_city)
+            item(_lbl, CMD_WEATHER_CITY, _fl)
             item("看心情日记", CMD_JOURNAL)
             item("本周心情报告", CMD_MOOD_REPORT)
             item("我的学习笔记", CMD_STUDY_NOTE)
@@ -3369,8 +3428,9 @@ class PetApp:
             elif self.pomo_kind == "break":
                 left = max(0, int(self.pomo_end - time.time()))
                 pomo_label = "学习番茄钟：休息 %d:%02d" % (left // 60, left % 60)
-            item(pomo_label, CMD_POMODORO,
-                 MF_STRING | (MF_CHECKED if self.pomo_kind else 0))
+            _lbl, _fl = _lock("focus", pomo_label,
+                              MF_STRING | (MF_CHECKED if self.pomo_kind else 0))
+            item(_lbl, CMD_POMODORO, _fl)
             # v1.16.0：AI 服务商子菜单（换厂商后需重新粘对应平台的 Key）
             sub_prov = _user32.CreatePopupMenu()
             for _i, (_pid, _p) in enumerate(AI_PROVIDERS.items()):
@@ -3378,7 +3438,9 @@ class PetApp:
                     sub_prov,
                     MF_STRING | (MF_CHECKED if _pid == getattr(self, "ai_provider", "") else 0),
                     CMD_PROVIDER_BASE + _i, _p["label"])
-            _user32.AppendMenuW(m, MF_POPUP, sub_prov, "AI 服务商")
+            _pv_txt, _pv_en = _lock("ai_settings", "AI 服务商")
+            _user32.AppendMenuW(m, MF_POPUP | (MF_GRAYED if _pv_en & MF_GRAYED else 0),
+                                sub_prov, _pv_txt)
             item("情绪皮肤（心情染毛色）", CMD_MOOD_MIRROR,
                  MF_STRING | (MF_CHECKED if getattr(self, "mood_mirror_enabled", False) else 0))
             item("多猫群聊（伙伴一起接话）", CMD_GROUP_CHAT,
@@ -3386,7 +3448,8 @@ class PetApp:
             item("人格面具（切模式换人格口吻）", CMD_PERSONA,
                  MF_STRING | (MF_CHECKED if getattr(self, "persona_enabled", True) else 0))
             if self.ai_key:
-                item("忘记 AI Key", CMD_AIKEY)
+                _lbl, _fl = _lock("ai_settings", "忘记 AI Key")
+                item(_lbl, CMD_AIKEY, _fl)
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
             item("给团子画礼物", CMD_DRAW)
             item("团子的礼物舱", CMD_GIFT)
@@ -3434,9 +3497,12 @@ class PetApp:
             _user32.AppendMenuW(sub, MF_STRING, CMD_VISIT_REFRESH, "刷新邻居列表")
             _user32.AppendMenuW(sub, MF_STRING | (MF_CHECKED if self.allow_visit else 0),
                                 CMD_VISIT_ALLOW, "允许串门")
-            _user32.AppendMenuW(m, MF_POPUP, sub, "串门")
+            _s_txt, _s_en = _lock("net_room", "串门")
+            _user32.AppendMenuW(m, MF_POPUP | (MF_GRAYED if _s_en & MF_GRAYED else 0),
+                                sub, _s_txt)
             if self.guest:
-                item("送客", CMD_SENDGUEST)
+                _lbl, _fl = _lock("net_room", "送客")
+                item(_lbl, CMD_SENDGUEST, _fl)
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
             item("饱食度：%d / 100%s" % (int(self.satiety), "（饿坏了）" if hungry else ""),
                  900, MF_STRING | MF_GRAYED)
@@ -3452,8 +3518,9 @@ class PetApp:
                                     (MF_CHECKED if _on else 0),
                                     CMD_MODE_SKIN + i,
                                     ("✓ " if _on else "") + _pname)
-            _user32.AppendMenuW(sub_skin, MF_POPUP, sub_mode_skin,
-                                "人格面具皮肤（换上就开模式）")
+            _ms_txt, _ms_en = _lock("ai_chat", "人格面具皮肤（换上就开模式）")
+            _user32.AppendMenuW(sub_skin, MF_POPUP | (MF_GRAYED if _ms_en & MF_GRAYED else 0),
+                                sub_mode_skin, _ms_txt)
             _user32.AppendMenuW(sub_skin, MF_SEPARATOR, 0, None)
             for i, (name, _rgb) in enumerate(SKIN_OPTIONS):
                 _user32.AppendMenuW(sub_skin, MF_STRING |
@@ -3482,12 +3549,14 @@ class PetApp:
                  902, MF_STRING | MF_GRAYED)
             # —— v1.10.0：表情包 / 主动开口 / 月报 / 小游戏 ——
             item("导出表情包…", CMD_STICKER)
-            item("主动开口：%s" % ("开" if self.proactive_enabled else "关"),
-                 CMD_PROACTIVE,
-                 MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
+            _lbl, _fl = _lock("proactive",
+                              "主动开口：%s" % ("开" if self.proactive_enabled else "关"),
+                              MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
+            item(_lbl, CMD_PROACTIVE, _fl)
             item("月度陪伴报告…", CMD_MONTH)
             # v2.1：工坊分享码导入（在 Mac/工坊生成，这里粘贴后导入）
-            item("导入工坊分享码（剪贴板）", CMD_WORKSHOP_IMPORT)
+            _lbl, _fl = _lock("workshop", "导入工坊分享码（剪贴板）")
+            item(_lbl, CMD_WORKSHOP_IMPORT, _fl)
             # —— v1.11.0：检查更新 ——
             item("检查更新…", CMD_CHECK_UPDATE)
             # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
@@ -3496,8 +3565,11 @@ class PetApp:
             _user32.AppendMenuW(sub_game, MF_STRING, CMD_GAME_RACE, "赛跑（30 秒）")
             _user32.AppendMenuW(sub_game, MF_STRING, CMD_GAME_CATCH, "接鱼干（30 秒）")
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
-            item("结束游戏", CMD_GAME_STOP)
-            _user32.AppendMenuW(m, MF_POPUP, sub_game, "房间小游戏")
+            _lbl, _fl = _lock("games", "结束游戏")
+            item(_lbl, CMD_GAME_STOP, _fl)
+            _g_txt, _g_en = _lock("games", "房间小游戏")
+            _user32.AppendMenuW(m, MF_POPUP | (MF_GRAYED if _g_en & MF_GRAYED else 0),
+                                sub_game, _g_txt)
             _user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
             item("提示音：%s" % ("开" if not self.muted else "关"), CMD_SOUND,
                  MF_STRING | (0 if self.muted else MF_CHECKED))
@@ -3527,15 +3599,21 @@ class PetApp:
         elif cmd == CMD_PET:
             self.pet()
         elif cmd == CMD_CHAT:
-            self._open_chat()
+            if pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+                self._open_chat()
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_chat"))
         elif CMD_CUSTOM_CHAT_BASE <= cmd < CMD_CUSTOM_CHAT_BASE + 16:
             _ci = cmd - CMD_CUSTOM_CHAT_BASE
             _cards = pet_extra.load_custom_personas(DATA_DIR)
             _modes = pet_extra.register_custom_personas(_cards)
             if 0 <= _ci < len(_modes):
-                self.ai_mode = _modes[_ci]
-                self._hint("换上「%s」口吻，开聊～" % _cards[_ci]["name"][:10])
-                self._open_chat()
+                if not pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+                    self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_chat"))
+                else:
+                    self.ai_mode = _modes[_ci]
+                    self._hint("换上「%s」口吻，开聊～" % _cards[_ci]["name"][:10])
+                    self._open_chat()
         elif cmd == CMD_OTHERWORLD:
             self._open_otherworld()
         elif cmd == CMD_BOND:
@@ -3638,7 +3716,8 @@ class PetApp:
         elif cmd == CMD_GAME_CATCH:
             self._start_game("catch")
         elif cmd == CMD_GAME_STOP:
-            self._stop_game()
+            if pet_extra.life_mode_allows(self.life_mode, "games"):
+                self._stop_game()
         elif CMD_CUSTOM_USE <= cmd < CMD_CUSTOM_USE + 20:
             names = sorted(self.custom_skins)
             j = cmd - CMD_CUSTOM_USE
@@ -3650,14 +3729,23 @@ class PetApp:
             if j < len(names):
                 self._delete_skin(names[j])
         elif CMD_MODE_SKIN <= cmd < CMD_MODE_SKIN + len(pet_extra.MODE_SKIN_UI_ORDER):
-            idx = cmd - CMD_MODE_SKIN
-            self.set_mode_skin(pet_extra.MODE_SKIN_UI_ORDER[idx])
+            if pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+                idx = cmd - CMD_MODE_SKIN
+                self.set_mode_skin(pet_extra.MODE_SKIN_UI_ORDER[idx])
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_chat"))
         elif cmd == CMD_WEATHER:
-            self.set_mode_skin("chat" if self.ai_mode == "weather" else "weather")
+            if pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+                self.set_mode_skin("chat" if self.ai_mode == "weather" else "weather")
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_chat"))
         elif cmd == CMD_WEATHER_CITY:
-            self._await_weather_city = True
-            self._open_chat(welcome=False)
-            self._hint("在聊天框输入城市名，如 上海（天气预报模式用）")
+            if pet_extra.life_mode_allows(self.life_mode, "ai_chat"):
+                self._await_weather_city = True
+                self._open_chat(welcome=False)
+                self._hint("在聊天框输入城市名，如 上海（天气预报模式用）")
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_chat"))
         elif CMD_SKIN <= cmd < CMD_SKIN + len(SKIN_OPTIONS):
             idx = cmd - CMD_SKIN
             # 走 _set_skin：会同步清缓存、复位自制皮肤标记
@@ -3669,23 +3757,30 @@ class PetApp:
             if idx < len(self.net_peers):
                 self._visit_peer(self.net_peers[idx])
         elif cmd == CMD_VISIT_REFRESH:
-            self._hint("正在找邻居…")
+            if pet_extra.life_mode_allows(self.life_mode, "net_room"):
+                self._hint("正在找邻居…")
         elif cmd == CMD_VISIT_ALLOW:
-            self.allow_visit = not self.allow_visit
-            self.nm.set_allow(self.allow_visit)
-            self._save_state()
-            self._hint("串门：开" if self.allow_visit else "串门：关")
+            if pet_extra.life_mode_allows(self.life_mode, "net_room"):
+                self.allow_visit = not self.allow_visit
+                self.nm.set_allow(self.allow_visit)
+                self._save_state()
+                self._hint("串门：开" if self.allow_visit else "串门：关")
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "net_room"))
         elif cmd == CMD_HOME:
             self._go_home()
         elif cmd == CMD_SENDGUEST:
-            self.nm.send_guest_away()
+            if pet_extra.life_mode_allows(self.life_mode, "net_room"):
+                self.nm.send_guest_away()
         elif cmd == CMD_ROOM:
-            self._open_room_dialog()
+            if pet_extra.life_mode_allows(self.life_mode, "net_room"):
+                self._open_room_dialog()
         elif cmd == CMD_ROOM_OFF:
-            self.nm.stop_mqtt()
-            self.net_room = ""
-            self._save_state()
-            self._hint("已退出暗号房间")
+            if pet_extra.life_mode_allows(self.life_mode, "net_room"):
+                self.nm.stop_mqtt()
+                self.net_room = ""
+                self._save_state()
+                self._hint("已退出暗号房间")
         elif cmd == CMD_MEMORY:
             self._show_memories()
         elif cmd == CMD_CODEX:
@@ -3696,7 +3791,10 @@ class PetApp:
             else:
                 self._chat_log("清空失败…")
         elif CMD_PROVIDER_BASE <= cmd < CMD_PROVIDER_BASE + len(AI_PROVIDERS):
-            _idx = cmd - CMD_PROVIDER_BASE
+            if not pet_extra.life_mode_allows(self.life_mode, "ai_settings"):
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_settings"))
+            elif True:
+                _idx = cmd - CMD_PROVIDER_BASE
             _pid = list(AI_PROVIDERS.keys())[_idx]
             _p = AI_PROVIDERS[_pid]
             cfg = _ai_load_config()
@@ -3734,12 +3832,15 @@ class PetApp:
             _ai_save_config(cfg)
             self._hint("人格面具：%s" % ("开" if self.persona_enabled else "关"))
         elif cmd == CMD_AIKEY:
-            cfg = _ai_load_config()
-            cfg.pop("api_key", None)
-            _ai_save_config(cfg)
-            self.ai_key = ""
-            self.chat_key_mode = True
-            self._hint("AI Key 忘记啦")
+            if pet_extra.life_mode_allows(self.life_mode, "ai_settings"):
+                cfg = _ai_load_config()
+                cfg.pop("api_key", None)
+                _ai_save_config(cfg)
+                self.ai_key = ""
+                self.chat_key_mode = True
+                self._hint("AI Key 忘记啦")
+            else:
+                self._hint(pet_extra.life_mode_notice(self.life_mode, "ai_settings"))
         elif cmd == CMD_SOUND:
             self.muted = not self.muted
             self._save_state()
