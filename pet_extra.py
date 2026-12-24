@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.7.20"
+APP_VERSION = "2.8.0"
 
 # =============================================================
 #  通用小工具
@@ -2149,6 +2149,8 @@ _FESTIVE_SKINS = {
     "七夕紫", "端午青", "冬至蓝", "跨年银",
     # v1.18.0 第五批：节气限定三款
     "重阳黄", "金桂", "霜降白",
+    # v2.8.0：相遇纪念日专属皮肤
+    "初见粉", "满月金", "百日橙", "周年星",
 }
 
 # 隐藏皮肤 → 满足条件才在图鉴点亮（不影响实际换肤，只是收集玩法）
@@ -2332,6 +2334,11 @@ SKIN_LORE = {
     "柠檬黄": "柠檬切开时蹦出的那道光，酸得明亮。",
     "奶油白": "奶油静置一夜后撇起的那一层，白得温柔。",
     "泡泡糖粉": "嚼到第三颗才吹出的那个泡，粉得轻盈又张扬。",
+    # v2.8.0：四张相遇纪念卡的配色
+    "初见粉": "第一天你点了我一下，耳朵尖就偷偷染上了这抹粉。",
+    "满月金": "满一个月时窗外落进来的那束金光，被我收进毛里。",
+    "百日橙": "第一百天的晚霞是橘子味的，暖得刚好裹住整只猫。",
+    "周年星": "一周年那晚的星屑落在背上，亮了一整年也没褪。",
 }
 
 
@@ -2449,8 +2456,8 @@ def codex_checks():
     lock3, cond3 = skin_unlocked("石榴紫", {"feeds": 80}, 5)
     assert lock3 and "80" in cond3, "喂饭80次应解锁石榴紫"
     assert not skin_unlocked("霁蓝", {"best_streak": 9}, 5)[0], "签到不足应锁霁蓝"
-    # v2.7.6/2.7.10/2.7.11/2.7.13：每款皮肤独一无二的图鉴简介——135 款专属 + 36 支荧光/霓虹 = 171
-    assert len(SKIN_LORE) == 135, "专属文案应覆盖 135 款非荧光皮肤"
+    # v2.7.6/2.7.10/2.7.11/2.7.13：每款皮肤独一无二的图鉴简介——139 款专属 + 36 支荧光/霓虹 = 175
+    assert len(SKIN_LORE) == 139, "专属文案应覆盖 139 款非荧光皮肤"
     all_lore = [SKIN_LORE[n] for n in SKIN_LORE] + [fluoro_lore(n) for n in FLUORO_SKINS]
     assert all(isinstance(x, str) and x.strip() for x in all_lore), "图鉴简介不可为空"
     assert len(set(all_lore)) == len(all_lore), "图鉴简介必须每款独一无二（发现重复）"
@@ -6069,11 +6076,19 @@ def fetch_weather(city=None, timeout=WEATHER_TIMEOUT):
         return {"ok": False, "error": "解析天气数据失败: %s" % e}
 
 
-def weather_context(city=None):
-    """拼成注入聊天 system 的简短实时播报；查不到返回空串（不编数字）。"""
+def weather_context(city=None, on_weather=None):
+    """拼成注入聊天 system 的简短实时播报；查不到返回空串（不编数字）。
+
+    v2.8.0：可通过 on_weather(w) 回调把本次天气交给渲染层（雨伞/雪帽道具）。
+    """
     w = fetch_weather(city)
     if not w.get("ok"):
         return ""
+    if on_weather:
+        try:
+            on_weather(w)
+        except Exception:
+            pass
     bits = ["【实时天气】%s：%s，%s°C" % (w["city"], w["desc"], w["temp"])]
     if w.get("feels") is not None:
         bits.append("体感 %s°C" % w["feels"])
@@ -6102,4 +6117,235 @@ def weather_checks():
     assert "小晴" in NEW_MODE_SYSTEMS["weather"]
     assert WEATHER_DEFAULT_CITY and WEATHER_GEO_API.startswith("https://")
     assert WEATHER_FORECAST_API.startswith("https://")
+    return True
+
+
+# =============================================================
+#  v2.8.0 · Grok 灵感六件套（纯逻辑，双端共用，0 网络）
+#   1) 梦话 / 晨间说梦   2) 相遇纪念日手写卡片 + 纪念皮肤
+#   3) 桌边小纸条       4) 跟着光标的眼神 / 头顶跳起来拍
+#   5) 便当菜单         6) 天气小道具（伞 / 雪帽）
+# =============================================================
+
+# 夜间梦话：睡着时偶尔冒一句，不联网、不打扰
+DREAM_LINES = (
+    "梦里有好多小鱼干……堆成一座小山",
+    "梦到在云朵上打了个滚，软软的",
+    "梦见你带我去看会发光的海……",
+    "梦里追着一只会飞的毛线球，没追上",
+    "梦到桌子变成了大草坪，跑了好久",
+    "梦里有人一直摸我的头，呼噜呼噜……",
+    "梦见一碗热乎乎的糯米团，冒白气",
+    "梦里的小鱼干都会自己游过来～",
+    "梦到窗外下起亮晶晶的星星雨",
+    "梦里我坐在一大团棉花糖上发呆",
+)
+
+# 晨间说梦：从昨天的互动里挑一句，醒来第一次点它时讲
+MORNING_DREAM_BY = {
+    "feeds": ("梦见你端来一整盘好吃的，我一口一口全吃光啦……",
+              "梦里全是饭香，原来昨天被你喂得饱饱的～"),
+    "pets": ("梦到又被人摸了好多下头，糊里糊涂地打呼噜……",
+             "梦里我的毛被顺得亮亮的，是你昨天摸的吧～"),
+    "clicks": ("梦里你一直点我，我就一直弹呀弹，跳得老高！",
+               "梦见自己变成了一颗弹力小球，弹了一整夜～"),
+    "focus_sessions": ("梦里你安安静静地看书，我就趴在旁边守着……",
+                       "梦到一起专注的时光，连梦里都很安心～"),
+    "plays": ("梦里我们一起追毛线球，你跑得比我快一点点！",
+              "梦到你陪我玩了好多回，笑醒啦～"),
+    "water_cups": ("梦里一直在咕嘟咕嘟喝水，肚子圆滚滚的～",
+                   "梦见好多亮晶晶的水杯，排成一排～"),
+    "chat_turns": ("梦里听你讲了好多话，我把每句都收进小口袋啦……",
+                   "梦到和你聊到很晚，声音暖暖的～"),
+}
+MORNING_DREAM_FALLBACK = (
+    "梦见窗外的光慢慢亮起来，然后就看见你啦。",
+    "梦有点记不清了，只记得醒来的时候心情很好～",
+    "梦到在阳光里蜷成一团，做了一个软绵绵的梦。",
+)
+
+
+def dream_line(rng=None):
+    """取一句夜间梦话。"""
+    import random as _r
+    return _r.choice(DREAM_LINES)
+
+
+def morning_dream_line(stats=None, rng=None):
+    """按昨天的互动挑一句晨间说梦；stats 为互动计数 dict。"""
+    import random as _r
+    r = rng or _r
+    st = stats or {}
+    keys = [k for k in MORNING_DREAM_BY if int(st.get(k, 0) or 0) > 0]
+    if keys:
+        k = r.choice(keys)
+        return r.choice(MORNING_DREAM_BY[k])
+    return r.choice(MORNING_DREAM_FALLBACK)
+
+
+# 相遇纪念日：第 7 / 30 / 100 / 365 天送手写小卡片 + 解锁纪念皮肤
+ANNIVERSARY_SKINS = {
+    7: "初见粉",
+    30: "满月金",
+    100: "百日橙",
+    365: "周年星",
+}
+ANNIVERSARY_CARDS = {
+    7: ("相遇第 7 天",
+        "还记得第一天见面吗？那天你轻轻点了我一下，\n我就决定赖在你桌边不走了。\n—— 团子，手写于第 7 天"),
+    30: ("满月纪念 · 第 30 天",
+        "一个月啦！我数过，你摸了我的头好多好多次，\n也喂过我好多顿。\n以后也要一起慢慢过哦～"),
+    100: ("百日纪念 · 第 100 天",
+        "一百天了喵！我把每一天的太阳都收进毛里，\n所以现在摸起来比一开始更暖一点。\n谢谢你一直都在。"),
+    365: ("一周年 · 第 365 天",
+        "整整一年！桌边的光换过好多回，\n你偶尔很忙、偶尔很累，但总会回来看看我。\n明年也请多多指教呀～"),
+}
+
+
+def anniversary_card(days):
+    """返回 (标题, 卡片正文, 纪念皮肤名) 或 None。"""
+    try:
+        d = int(days)
+    except Exception:
+        return None
+    if d not in ANNIVERSARY_CARDS:
+        return None
+    title, body = ANNIVERSARY_CARDS[d]
+    return title, body, ANNIVERSARY_SKINS[d]
+
+
+# 桌边小纸条：离开电脑一段时间回来时，桌角留一张
+AWAY_NOTE_LINES = (
+    "我追了一会儿光标，没追上……",
+    "我把桌上的图标挨个数了一遍，数到一半忘了。",
+    "偷偷打了个盹，梦见一整盘小鱼干。",
+    "试着把窗口旁的光斑拨到左边，成功了！",
+    "练习了三次伸懒腰，一次比一次圆。",
+    "盯着屏幕发了一会儿呆，觉得你桌面挺好看的。",
+    "数了数你离开的秒数……数困了。",
+    "给自己理了理毛，顺便替你看了看桌角。",
+)
+
+
+def away_note_line(elapsed=0, rng=None):
+    """按离开时长生成一句小纸条内容。"""
+    import random as _r
+    r = rng or _r
+    try:
+        sec = int(elapsed or 0)
+    except Exception:
+        sec = 0
+    if sec >= 1800:
+        return "你走了好久好久，我把盹睡成了两觉，醒来还在这里等你。"
+    return r.choice(AWAY_NOTE_LINES)
+
+
+# 便当菜单：除小鱼干外再加三样，各有不同反应；最爱会原地转一圈
+BENTO_FOODS = {
+    "小鱼干": {"gain": 8,  "line": "小鱼干真香～", "effect": "nom"},
+    "糯米团": {"gain": 12, "line": "软乎乎的糯米团，黏到小胡子啦～", "effect": "spin"},
+    "小鱼饼干": {"gain": 10, "line": "咔嚓咔嚓，小鱼饼干脆脆的！", "effect": "crunch"},
+    "牛奶":   {"gain": 9,  "line": "咕嘟咕嘟，牛奶沾了一点点白胡子～", "effect": "sparkle"},
+}
+BENTO_ORDER = ("小鱼干", "糯米团", "小鱼饼干", "牛奶")
+BENTO_FAVORITE = "糯米团"
+
+
+def bento_info(name):
+    """返回某样食物的 {gain, line, effect}；未知返回 None。"""
+    d = BENTO_FOODS.get(name)
+    return dict(d) if d else None
+
+
+def bento_reaction(name, favorite=None):
+    """返回 (气泡文案, 动画效果)；吃到最爱时原地转一圈。"""
+    d = bento_info(name)
+    if not d:
+        return "", ""
+    fav = favorite or BENTO_FAVORITE
+    if name == fav:
+        return "最喜欢「%s」啦！转个圈给你看～" % name, "spin"
+    return d["line"], d["effect"]
+
+
+# 光标眼神 / 头顶拍：与光标距离、头顶停留判定
+def gaze_vector(mouse_x, mouse_y, cat_cx, cat_cy, radius=260.0):
+    """返回 (-1..1, -1..1, 是否在注视范围)；供眼睛与身体微微歪斜。"""
+    try:
+        dx = float(mouse_x) - float(cat_cx)
+        dy = float(mouse_y) - float(cat_cy)
+    except Exception:
+        return 0.0, 0.0, False
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist > radius or dist < 1.0:
+        return 0.0, 0.0, False
+    falloff = max(0.0, 1.0 - dist / radius)
+    return (max(-1.0, min(1.0, dx / radius)) * (0.45 + 0.55 * falloff),
+            max(-1.0, min(1.0, dy / radius)) * (0.45 + 0.55 * falloff),
+            True)
+
+
+def cursor_overhead(mouse_x, mouse_y, cat_cx, cat_top, sw, sh):
+    """光标停在猫头顶附近（正上方 10~90px）才触发跳起拍。"""
+    try:
+        mx, my = float(mouse_x), float(mouse_y)
+        cx, top = float(cat_cx), float(cat_top)
+    except Exception:
+        return False
+    return (abs(mx - cx) <= max(28.0, sw * 0.42)
+            and top - 90 <= my <= top + 6)
+
+
+# 天气小道具：下雨撑伞，下雪戴帽
+def weather_prop(desc="", code=None):
+    """按天气描述或 WMO code 返回 'umbrella' / 'hat' / ''。"""
+    s = str(desc or "")
+    try:
+        c = int(code) if code is not None else None
+    except Exception:
+        c = None
+    if c is None:
+        c = -1
+    if ("雪" in s or "冰雹" in s or "霰" in s
+            or c in (71, 73, 75, 77, 85, 86, 96, 99)):
+        return "hat"
+    if ("雨" in s or "毛毛雨" in s or "阵雨" in s or "雷" in s
+            or 51 <= c <= 67 or 80 <= c <= 82 or 95 <= c <= 99):
+        return "umbrella"
+    return ""
+
+
+def weather_prop_label(prop):
+    return {"umbrella": "小伞", "hat": "小毛线帽"}.get(prop, "")
+
+
+def v280_checks():
+    """v2.8.0 六件套纯逻辑自检。"""
+    assert len(DREAM_LINES) >= 8 and len(AWAY_NOTE_LINES) >= 6
+    assert "feeds" in MORNING_DREAM_BY and "pets" in MORNING_DREAM_BY
+    import random as _rnd
+    _rng = _rnd.Random(7)
+    assert morning_dream_line({"pets": 5, "feeds": 0}, _rng) in MORNING_DREAM_BY["pets"]
+    assert morning_dream_line({"feeds": 3, "pets": 0}, _rng) in MORNING_DREAM_BY["feeds"]
+    assert morning_dream_line({}, _rng) in MORNING_DREAM_FALLBACK
+    assert set(ANNIVERSARY_SKINS) == {7, 30, 100, 365}
+    for d in (7, 30, 100, 365):
+        title, body, skin = anniversary_card(d)
+        assert title and body and skin in ANNIVERSARY_SKINS.values()
+        assert skin in SKIN_LORE and skin in _FESTIVE_SKINS
+    assert anniversary_card(8) is None
+    assert set(BENTO_ORDER) == set(BENTO_FOODS)
+    assert bento_reaction("糯米团")[1] == "spin"
+    assert bento_reaction("小鱼干")[1] == "nom"
+    assert bento_info("不存在的食物") is None
+    assert gaze_vector(100, 100, 100, 100)[2] is False
+    assert gaze_vector(400, 100, 100, 100)[2] is False
+    assert gaze_vector(160, 100, 100, 100)[2] is True
+    assert cursor_overhead(100, 30, 100, 60, 120, 120) is True
+    assert cursor_overhead(100, 300, 100, 60, 120, 120) is False
+    assert weather_prop("小雨", 61) == "umbrella"
+    assert weather_prop("中雪", 73) == "hat"
+    assert weather_prop("晴", 0) == ""
+    assert weather_prop("", 95) == "umbrella"
+    assert weather_prop("", 85) == "hat"
     return True

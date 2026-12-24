@@ -79,7 +79,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.7.20"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.0"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -100,6 +100,12 @@ CFG = {
     "mood_lonely_seconds": 120,  # 这么久没人理 → 委屈
     "mood_bubble_min": 22.0,  # 心情气泡最小间隔（秒）
     "mood_bubble_max": 40.0,
+    # v2.8.0：Grok 灵感六件套
+    "dream_interval_min": 90.0,
+    "away_note_idle": 180.0,
+    "gaze_radius": 260.0,
+    "cursor_swat_hold": 1.2,
+    "weather_prop_enabled": True,
     # —— v1.17.0 情绪皮肤 / 多猫群聊 ——
     "mood_mirror_enabled": True,
     "mood_mirror_strength": 0.8,
@@ -506,6 +512,8 @@ CMD_WEATHER, CMD_WEATHER_CITY = 620, 621  # v2.7.7：天气预报模式 / 设置
 CMD_LIFE_MODE_BASE = 630                  # v2.7.12：系统模式（630~633 四款）
 CMD_AUTO_WALK = 635                       # v2.7.12：自动散步（伙伴跟着停）
 CMD_PARTNER_XUE, CMD_PARTNER_JU, CMD_PARTNER_ZI = 304, 305, 306
+CMD_BENTO_BASE = 640                  # v2.8.0：便当菜单（640~643，见 BENTO_ORDER）
+CMD_AWAY_NOTE = 645                   # v2.8.0：重读桌边小纸条
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -701,6 +709,11 @@ SKIN_OPTIONS = [
     ("柠檬黄", (1.46, 1.28, 0.03)),
     ("奶油白", (1.57, 1.56, 1.62)),
     ("泡泡糖粉", (1.44, 0.83, 1.22)),
+    # v2.8.0：相遇纪念日专属皮肤（第 7 / 30 / 100 / 365 天）
+    ("初见粉", (1.58, 1.13, 1.42)),
+    ("满月金", (1.58, 1.40, 0.82)),
+    ("百日橙", (1.58, 0.94, 0.49)),
+    ("周年星", (1.18, 1.31, 1.77)),
 
 ]
 _SKIN_BY_NAME = {name: rgb for name, rgb in SKIN_OPTIONS}
@@ -2156,6 +2169,48 @@ class PetApp:
         self.mood_bubble_text = ""
         self.mood_bubble_until = 0.0
         self.mood_bubble_at = time.time() + random.uniform(10.0, 20.0)
+        # —— v2.8.0：梦话 / 纪念日 / 小纸条 / 眼神 / 便当 / 天气道具 ——
+        self.dream_text = str(self.state.get("dream_text", "") or "")
+        self.next_dream_at = time.time() + random.uniform(60.0, 120.0)
+        self.last_dream_date = str(self.state.get("last_dream_date", "") or "")
+        self.morning_dream_pending = self._safe_bool(
+            self.state.get("morning_dream_pending", True), True)
+        self.last_morning_date = str(self.state.get("last_morning_date", "") or "")
+        self.last_dream_summary = str(self.state.get("last_dream_summary", "") or "")
+        self.away_note_text = ""
+        self.away_note_until = 0.0
+        self.away_note_pending = False
+        self.last_away_note = str(self.state.get("last_away_note", "") or "")
+        self.last_user_activity = time.time()
+        self._last_cursor_pos = None
+        self.gaze_dx = 0.0
+        self.gaze_dy = 0.0
+        self.gaze_active = False
+        self.cursor_overhead_since = 0.0
+        self.swat_until = 0.0
+        self.spin_until = 0.0
+        self.pantry = {}
+        _saved_pantry = self.state.get("pantry")
+        if isinstance(_saved_pantry, dict):
+            for _k in pet_extra.BENTO_ORDER[1:]:
+                try:
+                    self.pantry[_k] = max(0, min(999, int(_saved_pantry.get(_k, 2))))
+                except Exception:
+                    self.pantry[_k] = 2
+        for _k in pet_extra.BENTO_ORDER[1:]:
+            self.pantry.setdefault(_k, 2)
+        self.favorite_food = str(self.state.get("favorite_food", "")
+                                 or pet_extra.BENTO_FAVORITE)
+        if self.favorite_food not in pet_extra.BENTO_FOODS:
+            self.favorite_food = pet_extra.BENTO_FAVORITE
+        self.weather_prop = str(self.state.get("weather_prop", "") or "")
+        self.weather_prop_date = str(self.state.get("weather_prop_date", "") or "")
+        self.weather_prop_enabled = self._safe_bool(
+            self.state.get("weather_prop_enabled", True), True)
+        self.anniversary_card = ("", "", "")
+        self.anniversary_card_until = 0.0
+        self.milestones = set(self.state.get("milestones") or [])
+        self._last_anniv_day = 0
 
         # —— 随机小动作（idle 微动画）——
         self.idle = {
@@ -2525,6 +2580,19 @@ class PetApp:
                     # v2.7.12：系统模式 / 自动散步（伙伴读同一份策略文件）
                     "life_mode": self.life_mode,
                     "auto_walk": bool(self.auto_walk),
+                    # v2.8.0：梦话 / 小纸条 / 便当 / 天气道具 / 纪念日
+                    "dream_text": self.dream_text,
+                    "last_dream_date": self.last_dream_date,
+                    "morning_dream_pending": bool(self.morning_dream_pending),
+                    "last_morning_date": self.last_morning_date,
+                    "last_dream_summary": self.last_dream_summary,
+                    "last_away_note": self.last_away_note,
+                    "pantry": {k: int(v) for k, v in self.pantry.items()},
+                    "favorite_food": self.favorite_food,
+                    "weather_prop": self.weather_prop,
+                    "weather_prop_date": self.weather_prop_date,
+                    "weather_prop_enabled": bool(self.weather_prop_enabled),
+                    "milestones": sorted(self.milestones),
                 }, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -2788,6 +2856,143 @@ class PetApp:
         except Exception:
             pass
         return 1
+
+    # —— v2.8.0：Grok 灵感六件套 ——
+    def wake(self):
+        """v2.8.0：从夜间小憩中醒来，第一次点它会讲昨晚的梦。"""
+        self.asleep = False
+        self._check_morning_dream()
+
+    def _check_morning_dream(self):
+        """早上第一次点它，讲讲昨晚梦见什么（取自昨天互动）。"""
+        today_s = datetime.date.today().isoformat()
+        if self.last_morning_date == today_s or not self.morning_dream_pending:
+            return
+        self.last_morning_date = today_s
+        self.morning_dream_pending = False
+        self.last_dream_summary = pet_extra.morning_dream_line(self.stats or {})
+        self._hint("早上好～我梦见：%s" % self.last_dream_summary)
+        self._save_state()
+
+    def _check_anniversary(self):
+        """第 7 / 30 / 100 / 365 天送手写小卡片并解锁纪念皮肤。"""
+        days = self._days_together()
+        if days == self._last_anniv_day:
+            return
+        self._last_anniv_day = days
+        for d in (7, 30, 100, 365):
+            key = "anniv_%d" % d
+            if days >= d and key not in self.milestones:
+                self.milestones.add(key)
+                card = pet_extra.anniversary_card(d)
+                if card:
+                    self.anniversary_card = card
+                    self.anniversary_card_until = time.time() + 14.0
+                    self._hint("送你一张手写小卡片！还解锁了「%s」皮肤～" % card[2])
+                    self._save_state()
+
+    def bento_counts(self):
+        out = {"小鱼干": int(self.snacks)}
+        for k in pet_extra.BENTO_ORDER[1:]:
+            out[k] = int(self.pantry.get(k, 0))
+        return out
+
+    def feed_bento(self, name) -> bool:
+        info = pet_extra.bento_info(name)
+        if not info:
+            return False
+        counts = self.bento_counts()
+        if int(counts.get(name, 0)) <= 0:
+            self._hint("「%s」没有啦，明天签到再补货～" % name)
+            return False
+        if self.satiety >= 99.0:
+            self._hint("现在吃不下，晚点再喂吧～")
+            return False
+        if name == "小鱼干":
+            self.snacks = max(0, int(self.snacks) - 1)
+        else:
+            self.pantry[name] = max(0, int(self.pantry.get(name, 0)) - 1)
+        if getattr(self, "asleep", False):
+            self.wake()
+        self.stop_walk()
+        self.stats["feeds"] += 1
+        before = self.satiety
+        self.satiety = min(100.0, self.satiety + int(info["gain"]))
+        gained = int(round(self.satiety - before))
+        self.nom = 1.0
+        self.floats.append([("+%d" % gained) if gained > 0 else "吃不下啦", 0.0])
+        line, effect = pet_extra.bento_reaction(name, self.favorite_food)
+        self._hint(line)
+        if effect == "spin":
+            self.spin_until = time.time() + 1.1
+        if CFG["sound_on_feed"] and not self.muted:
+            play_beep("feed")
+        self.was_hungry = False
+        self.last_beep = time.time()
+        self._save_state()
+        return True
+
+    def note_user_activity(self, cursor_pos=None):
+        now = time.time()
+        if cursor_pos is not None and getattr(self, "_last_cursor_pos", None) != cursor_pos:
+            self._last_cursor_pos = cursor_pos
+            self.last_user_activity = now
+            if self.away_note_pending:
+                self.away_note_pending = False
+                self.away_note_text = self.last_away_note
+                self.away_note_until = now + 12.0
+                self._hint("你回来啦～桌角留了张小纸条")
+
+    def set_gaze(self, dx, dy, active, overhead=False):
+        now = time.time()
+        self.gaze_dx = float(dx) if active else 0.0
+        self.gaze_dy = float(dy) if active else 0.0
+        self.gaze_active = bool(active)
+        if overhead and not getattr(self, "asleep", False):
+            if not self.cursor_overhead_since:
+                self.cursor_overhead_since = now
+            elif now - self.cursor_overhead_since >= CFG["cursor_swat_hold"] \
+                    and now - self.swat_until > 4.0:
+                self.jump()
+                self._hint("够不到呀！")
+                self.swat_until = now
+                self.cursor_overhead_since = 0.0
+        else:
+            self.cursor_overhead_since = 0.0
+
+    def set_weather_prop(self, prop):
+        today_s = datetime.date.today().isoformat()
+        self.weather_prop_date = today_s
+        self.weather_prop = prop if (self.weather_prop_enabled and prop
+                                     in ("umbrella", "hat")) else ""
+        self._save_state()
+
+    def _update_v280(self, dt, now):
+        today_s = datetime.date.today().isoformat()
+        # Windows 端无独立夜间模式：深夜 + 长时间无操作视为小憩
+        _hr = datetime.datetime.fromtimestamp(now).hour
+        self.asleep = bool((_hr >= 22 or _hr < 7)
+                           and now - self.last_user_activity > 90.0)
+        # 夜间梦话
+        if getattr(self, "asleep", False) and now >= self.next_dream_at:
+            self.dream_text = pet_extra.dream_line()
+            self.mood_bubble_text = "💤 " + self.dream_text
+            self.mood_bubble_until = now + 6.5
+            self.mood_bubble_at = now + 999.0
+            self.next_dream_at = now + random.uniform(
+                CFG["dream_interval_min"], CFG["dream_interval_min"] * 2.0)
+            self.last_dream_date = today_s
+            self._save_state()
+        idle = now - self.last_user_activity
+        if idle >= CFG["away_note_idle"] and not self.away_note_pending:
+            self.last_away_note = pet_extra.away_note_line(idle)
+            self.away_note_pending = True
+            self._save_state()
+        if self.weather_prop and self.weather_prop_date != today_s:
+            self.weather_prop = ""
+            self.weather_prop_date = today_s
+            self._save_state()
+        self._check_anniversary()
 
     # —— 表情包导出 ——
     def _export_sticker(self):
@@ -3278,6 +3483,10 @@ class PetApp:
         self._press = None
         self._moved = False
         self.last_interact = time.time()
+        if getattr(self, "asleep", False):
+            self.wake()
+        else:
+            self._check_morning_dream()
         if moved:
             self._save_state()
         else:
@@ -3318,6 +3527,17 @@ class PetApp:
             item("退出", CMD_QUIT)
         else:
             item("喂食  (+%d 饱食度)" % CFG["feed_value"], CMD_FEED)
+            # v2.8.0：便当菜单（小鱼干 / 糯米团 / 小鱼饼干 / 牛奶）
+            _sub_bento = _user32.CreatePopupMenu()
+            _bc = self.bento_counts()
+            for _bi, _food in enumerate(pet_extra.BENTO_ORDER):
+                _n = int(_bc.get(_food, 0))
+                _fav = " ♥最爱" if _food == self.favorite_food else ""
+                _user32.AppendMenuW(_sub_bento, MF_STRING | (0 if _n > 0 else MF_GRAYED),
+                                    CMD_BENTO_BASE + _bi,
+                                    "%s（×%d）%s" % (_food, _n, _fav))
+            _user32.AppendMenuW(m, MF_POPUP, _sub_bento, "便当菜单")
+            item("看看桌边小纸条", CMD_AWAY_NOTE)
             item("逗一逗", CMD_PLAY)
             item("摸一摸", CMD_PET)
             _lbl, _fl = _lock("ai_chat", "和团子聊天（AI）")
@@ -3589,7 +3809,16 @@ class PetApp:
         _user32.PostMessageW(self.hwnd, 0, 0, 0)
         _user32.DestroyMenu(m)
 
-        if cmd == CMD_FEED:
+        if CMD_BENTO_BASE <= cmd < CMD_BENTO_BASE + len(pet_extra.BENTO_ORDER):
+            self.feed_bento(pet_extra.BENTO_ORDER[cmd - CMD_BENTO_BASE])
+        elif cmd == CMD_AWAY_NOTE:
+            if self.last_away_note:
+                self.away_note_text = self.last_away_note
+                self.away_note_until = time.time() + 12.0
+                self._hint("小纸条：「%s」" % self.last_away_note)
+            else:
+                self._hint("还没有小纸条哦，离开一会儿再回来看看～")
+        elif cmd == CMD_FEED:
             self.feed()
         elif cmd == CMD_PLAY:
             self.stats["plays"] += 1
@@ -5366,7 +5595,9 @@ class PetApp:
                     and pet_extra.is_weather_question(user_text)):
                 _wctx = pet_extra.weather_context(
                     getattr(self, "weather_city",
-                            pet_extra.WEATHER_DEFAULT_CITY))
+                            pet_extra.WEATHER_DEFAULT_CITY),
+                    on_weather=lambda w: self.set_weather_prop(
+                        pet_extra.weather_prop(w.get("desc"), w.get("code"))))
                 if _wctx:
                     messages.append({"role": "system", "content": _wctx})
             # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
@@ -6737,6 +6968,22 @@ class PetApp:
         self.floats = [f for f in self.floats if f[1] < 1.2]
 
         self._update_hover()
+        # v2.8.0：光标眼神 / 小纸条 / 梦话 / 纪念日 / 天气道具
+        try:
+            pos = self._cursor_pos()
+            self.note_user_activity(pos)
+            wx, wy = self._win_rect()[:2]
+            cat_cx = wx + self.win_w / 2.0
+            cat_top = wy + self.floor_y - self.sh
+            gx, gy, active = pet_extra.gaze_vector(
+                pos[0], pos[1], cat_cx, cat_top + self.sh / 2.0,
+                CFG["gaze_radius"])
+            overhead = pet_extra.cursor_overhead(
+                pos[0], pos[1], cat_cx, cat_top, self.sw, self.sh)
+            self.set_gaze(gx, gy, active, overhead)
+        except Exception:
+            pass
+        self._update_v280(dt, now)
         self._render()
 
     def _update_hover(self):
@@ -6865,6 +7112,14 @@ class PetApp:
         if time.time() < self.scared_until:
             scared_s = max(0.0, (self.scared_until - time.time()) / 0.6)
             idle_dx += int(math.sin(now * 55) * sc(6) * scared_s)
+        # v2.8.0：眼神跟着光标歪身体 + 最爱便当转一圈
+        if getattr(self, "gaze_active", False):
+            sx *= 1 + 0.045 * self.gaze_dx
+            sy *= 1 + 0.025 * self.gaze_dy
+        if now < getattr(self, "spin_until", 0.0):
+            _p = (self.spin_until - now) / 1.1
+            _turn = math.cos((1.0 - max(0.0, min(1.0, _p))) * math.pi * 2)
+            sx *= _turn if abs(_turn) > 0.14 else (0.14 if _turn >= 0 else -0.14)
 
         # —— 心情色调：红=饿慌 / 粉=开心 / 蓝=委屈 / 无=平静 ——
         if self.mood == "饿慌":
@@ -6913,8 +7168,11 @@ class PetApp:
         draw = ImageDraw.Draw(canvas)
         cx = self.win_w // 2
         sw, sh = sprite.size
-        px = cx - sw // 2 + idle_dx
-        py = self.floor_y - sh - int(self.hop)
+        gaze_dx = getattr(self, "gaze_dx", 0.0)
+        gaze_dy = getattr(self, "gaze_dy", 0.0)
+        gaze_shift = int(gaze_dx * sc(5)) if getattr(self, "gaze_active", False) else 0
+        px = cx - sw // 2 + idle_dx + walk_lean + gaze_shift
+        py = self.floor_y - sh - int(self.hop) - walk_bob
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
 
         # —— v1.5：出门在外 → 门牌替身；出门/回家路上 → 猫在平移 ——
@@ -6937,6 +7195,11 @@ class PetApp:
                          fill=(20, 16, 12, int(48 * ratio)))
 
         canvas.alpha_composite(sprite, (px, py))
+        if getattr(self, "gaze_active", False):
+            self._draw_gaze_eyes(canvas, px, py, sw, sh, gaze_dx, gaze_dy)
+        self._draw_weather_prop(canvas, cx, py, sw, sh)
+        self._draw_away_note(canvas)
+        self._draw_anniversary_card(canvas)
 
         # —— v1.5：客猫 ——
         if self.guest and not self.away:
@@ -7132,6 +7395,109 @@ class PetApp:
                             outline=(0, 0, 0, 26))
         d.text((x - bbox[0], y - bbox[1]), text, font=font,
                fill=(70, 56, 46, 232))
+        canvas.alpha_composite(layer)
+
+    def _draw_gaze_eyes(self, canvas, px, py, sw, sh, gx, gy):
+        if not sw or not sh:
+            return
+        d = ImageDraw.Draw(canvas)
+        r = max(2, int(sc(2.6)))
+        ox = int(gx * sc(3.2))
+        oy = int(gy * sc(2.2))
+        for ex, ey in ((0.31, 0.40), (0.71, 0.385)):
+            x = px + int(sw * ex) + ox
+            y = py + int(sh * ey) + oy
+            d.ellipse([x - r, y - r, x + r, y + r],
+                      fill=(255, 244, 210, 215))
+
+    def _draw_weather_prop(self, canvas, cx, cat_top, sw, sh):
+        prop = getattr(self, "weather_prop", "")
+        if prop not in ("umbrella", "hat"):
+            return
+        d = ImageDraw.Draw(canvas)
+        top = cat_top - sc(6)
+        if prop == "umbrella":
+            r = max(16, int(sw * 0.36))
+            ucx, ucy = cx, top - sc(14)
+            d.pieslice([ucx - r, ucy - r, ucx + r, ucy + r],
+                       180, 360, fill=(255, 118, 128, 235),
+                       outline=(168, 66, 78, 255), width=max(1, sc(1)))
+            d.line([(ucx, ucy - r), (ucx, ucy + sc(8))],
+                   fill=(130, 88, 64, 235), width=max(1, sc(2)))
+            d.arc([ucx - sc(5), ucy + sc(5), ucx + sc(5), ucy + sc(13)],
+                  0, 180, fill=(130, 88, 64, 235), width=max(1, sc(2)))
+        else:
+            w = max(24, int(sw * 0.52))
+            h = max(14, int(sc(18)))
+            x0, y0 = cx - w // 2, top - h + sc(4)
+            d.pieslice([x0, y0, x0 + w, y0 + h * 2], 180, 360,
+                       fill=(120, 178, 226, 240),
+                       outline=(74, 126, 172, 255), width=max(1, sc(1)))
+            d.rounded_rectangle([x0 - sc(2), y0 + h - sc(4),
+                                 x0 + w + sc(2), y0 + h + sc(3)],
+                                radius=max(2, sc(3)),
+                                fill=(238, 246, 255, 245),
+                                outline=(74, 126, 172, 220))
+            pr = max(3, sc(5))
+            d.ellipse([cx - pr, y0 - pr * 2 + sc(2),
+                       cx + pr, y0 + sc(2)], fill=(250, 252, 255, 250))
+
+    def _draw_away_note(self, canvas):
+        if time.time() >= getattr(self, "away_note_until", 0.0):
+            return
+        text = getattr(self, "away_note_text", "") or ""
+        if not text:
+            return
+        font = self._fit_font(text, sc(11), self.win_w - sc(28))
+        if not font:
+            return
+        bbox = font.getbbox(text)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        pad = sc(8)
+        nw, nh = min(self.win_w - sc(12), tw + pad * 2), th + pad * 2 + sc(14)
+        x0 = max(sc(4), self.win_w - nw - sc(4))
+        y0 = max(sc(4), self.floor_y - nh - sc(6))
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        d.rounded_rectangle([x0, y0, x0 + nw, y0 + nh], radius=sc(4),
+                            fill=(255, 248, 206, 242),
+                            outline=(214, 190, 120, 230), width=max(1, sc(1)))
+        d.polygon([(x0 + nw - sc(14), y0), (x0 + nw, y0),
+                   (x0 + nw, y0 + sc(14))], fill=(240, 226, 168, 240))
+        d.text((x0 + pad, y0 + pad), "小纸条", fill=(160, 122, 62, 235),
+               font=_load_font(sc(9)))
+        d.text((x0 + pad, y0 + pad + sc(13)), text,
+               fill=(92, 68, 38, 250), font=font)
+        canvas.alpha_composite(layer)
+
+    def _draw_anniversary_card(self, canvas):
+        if time.time() >= getattr(self, "anniversary_card_until", 0.0):
+            return
+        title, body, skin = getattr(self, "anniversary_card", ("", "", ""))
+        if not title or not body:
+            return
+        lines = body.split("\n")
+        f_title = _load_font(sc(12))
+        f_body = _load_font(sc(10))
+        if not f_title or not f_body:
+            return
+        tw = max([f_title.getbbox(title)[2]] +
+                 [f_body.getbbox(x)[2] for x in lines])
+        pad = sc(10)
+        nw = min(self.win_w - sc(8), tw + pad * 2)
+        nh = sc(28) + len(lines) * sc(15) + pad
+        x0 = max(sc(4), (self.win_w - nw) // 2)
+        y0 = max(sc(4), self.floor_y - nh - sc(10))
+        layer = Image.new("RGBA", (self.win_w, self.win_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        d.rounded_rectangle([x0, y0, x0 + nw, y0 + nh], radius=sc(8),
+                            fill=(255, 250, 240, 248),
+                            outline=(226, 162, 110, 245), width=max(1, sc(2)))
+        d.text((x0 + pad, y0 + sc(6)), "✉ " + title,
+               fill=(176, 92, 52, 255), font=f_title)
+        for i, line in enumerate(lines):
+            d.text((x0 + pad, y0 + sc(24) + i * sc(15)), line,
+                   fill=(96, 72, 52, 255), font=f_body)
         canvas.alpha_composite(layer)
 
     def _draw_hint(self, canvas, cx, cat_top):
@@ -7608,6 +7974,29 @@ def _selftest():
             return json.dumps({"ok": 2}).encode("utf-8")   # 头标 gzip 实为明文
     assert _read_http_json(_MismatchResp()) == {"ok": 2}, "压缩头错配应兜底明文"
     print("  v2.7.8 checks: 压缩体错配 / 解压报错人话 OK")
+
+    # —— v2.8.0：Grok 灵感六件套 ——
+    assert pet_extra.v280_checks()
+    app = PetApp(quiet=True)
+    app.satiety = 50.0
+    app.pantry["糯米团"] = 2
+    assert app.feed_bento("糯米团")
+    assert app.pantry["糯米团"] == 1 and app.spin_until > time.time()
+    app.set_weather_prop("umbrella")
+    assert app.weather_prop == "umbrella"
+    app.set_weather_prop("hat")
+    assert app.weather_prop == "hat"
+    app.set_weather_prop("")
+    app.set_gaze(0.4, -0.2, True)
+    assert app.gaze_active and app.gaze_dx > 0
+    app.last_morning_date = ""
+    app.morning_dream_pending = True
+    app._check_morning_dream()
+    assert app.last_morning_date == datetime.date.today().isoformat()
+    assert app.last_dream_summary
+    app.anniversary_card = pet_extra.anniversary_card(7)
+    app.anniversary_card_until = time.time() + 5.0
+    print("  v2.8.0 checks: 梦话/纪念日/小纸条/眼神/便当/天气道具 OK")
 
     print("全部自检通过。")
 
