@@ -2215,11 +2215,12 @@ class PetApp:
         # v2.8.4 灵感 3：175 款皮肤获得理由（事件点亮，不限制自由换肤）
         _got0 = self.state.get("skin_origins_got")
         if _got0 is None:
-            _init_got = {self.skin}
+            _init_skin = str(self.state.get("skin", "原味") or "原味")
+            _init_got = {_init_skin}
             try:
                 for _e in pet_extra.codex_entries(
                         [_n for _n, _ in SKIN_OPTIONS], self.stats, self.days_together(),
-                        self.skin):
+                        _init_skin):
                     if _e["unlocked"]:
                         _init_got.add(_e["name"])
             except Exception:
