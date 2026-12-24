@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.8.2"
 
 # =============================================================
 #  通用小工具
@@ -2664,6 +2664,20 @@ def persona_bubble_tint(rgb, strength=4.0, floor=0.35):
         max(floor, 1.0 - (255 - g) / 255.0 * strength),
         max(floor, 1.0 - (255 - b) / 255.0 * strength),
     )
+
+
+def persona_vivid_tint(rgb, floor=0.12, span=1.85):
+    """v2.8.2：把淡色气泡 RGB 转成鲜亮的猫染色倍率（面具缩略图 / 伙伴面具色）。
+
+    旧版 persona_bubble_tint 会把「小叠」(232,218,255) 压成 (0.64,0.42,1.0)，
+    在浅色原图上显得发灰褪色；这里按比例拉满饱和度与明度，保留色相。
+    """
+    base = persona_bubble_tint(rgb)
+    mn, mx = min(base), max(base)
+    if mx - mn < 0.04:
+        return (1.0, 1.0, 1.0)
+    return tuple(floor + span * (v - mn) / (mx - mn) for v in base)
+
 
 
 def persona_bubble_tint_for_mode(mode="chat", searching=False,
@@ -6348,4 +6362,8 @@ def v280_checks():
     assert weather_prop("晴", 0) == ""
     assert weather_prop("", 95) == "umbrella"
     assert weather_prop("", 85) == "hat"
+    _vt = persona_vivid_tint(PERSONA_BUBBLE_RGB["overlap"])
+    assert max(_vt) >= 1.9 and min(_vt) <= 0.15, "小叠面具色应鲜亮不发灰"
+    assert _vt[2] > _vt[0] > _vt[1], "小叠应保留紫色相"
+    assert persona_vivid_tint((255, 255, 255)) == (1.0, 1.0, 1.0)
     return True
