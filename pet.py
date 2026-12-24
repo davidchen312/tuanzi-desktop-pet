@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.5"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.6"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -2543,7 +2543,8 @@ class PetApp:
             with open(self._companion_policy_file(), "w", encoding="utf-8") as f:
                 json.dump({"auto_walk": bool(self.auto_walk),
                            "life_mode": self.life_mode,
-                           "partners_max": pet_extra.MAX_PARTNERS},
+                           "partners_max": pet_extra.MAX_PARTNERS,
+                           "persona_tint_level": CFG.get("persona_tint_level", "vivid")},
                           f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -4139,6 +4140,10 @@ class PetApp:
         elif CMD_TINT_LEVEL_BASE <= cmd < CMD_TINT_LEVEL_BASE + 3:
             _lv = pet_extra.PERSONA_TINT_LEVEL_ORDER[cmd - CMD_TINT_LEVEL_BASE]
             CFG["persona_tint_level"] = _lv
+            # v2.8.6：立刻清掉旧档位的染色缓存，防止切换后画面停在旧颜色
+            self._tint_cache.clear()
+            self._sprite_cache.clear()
+            self._write_companion_policy()
             self._save_state()
             self._hint("面具本色已调为「%s」" % (
                 pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv]))
