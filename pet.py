@@ -7187,7 +7187,7 @@ class PetApp:
         gaze_dy = getattr(self, "gaze_dy", 0.0)
         gaze_shift = int(gaze_dx * sc(5)) if getattr(self, "gaze_active", False) else 0
         px = cx - sw // 2 + idle_dx + gaze_shift
-        py = self.floor_y - sh - int(self.hop) - walk_bob
+        py = self.floor_y - sh - int(self.hop)
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
 
         # —— v1.5：出门在外 → 门牌替身；出门/回家路上 → 猫在平移 ——
