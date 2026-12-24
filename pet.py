@@ -2142,6 +2142,7 @@ class PetApp:
 
         self.state = self._load_state()
         self.first_run = not os.path.exists(STATE_FILE)
+        self.name = str(self.state.get("name", "团子") or "团子")
         self.muted = bool(self.state.get("muted", False)) or quiet
         self.topmost = bool(self.state.get("topmost", CFG["always_on_top"]))
         # v2.7.12：系统模式（儿童/青年/心理疾病/老年）与自动散步开关
