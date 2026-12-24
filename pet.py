@@ -2106,6 +2106,21 @@ class LayeredSurface:
 #  桌宠
 # =============================================================
 class PetApp:
+    @staticmethod
+    def _safe_bool(value, default: bool = False) -> bool:
+        """v2.8.0：补齐 Mac 对齐的布尔解析（v1.17.0 起被引用却漏定义）。"""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("1", "true", "yes", "on"):
+                return True
+            if text in ("0", "false", "no", "off", ""):
+                return False
+        return bool(default)
+
     def __init__(self, quiet: bool = False):
         self.hwnd = None
         self.surface = None
