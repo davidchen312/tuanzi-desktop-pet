@@ -2936,7 +2936,6 @@ class PetApp:
             self.pantry[name] = max(0, int(self.pantry.get(name, 0)) - 1)
         if getattr(self, "asleep", False):
             self.wake()
-        self.stop_walk()
         self.stats["feeds"] += 1
         before = self.satiety
         self.satiety = min(100.0, self.satiety + int(info["gain"]))
@@ -7136,8 +7135,8 @@ class PetApp:
             idle_dx += int(math.sin(now * 55) * sc(6) * scared_s)
         # v2.8.0：眼神跟着光标歪身体 + 最爱便当转一圈
         if getattr(self, "gaze_active", False):
-            sx *= 1 + 0.045 * self.gaze_dx
-            sy *= 1 + 0.025 * self.gaze_dy
+            sx *= 1 + 0.075 * self.gaze_dx
+            sy *= 1 + 0.040 * self.gaze_dy
         if now < getattr(self, "spin_until", 0.0):
             _p = (self.spin_until - now) / 1.1
             _turn = math.cos((1.0 - max(0.0, min(1.0, _p))) * math.pi * 2)
@@ -7192,7 +7191,7 @@ class PetApp:
         sw, sh = sprite.size
         gaze_dx = getattr(self, "gaze_dx", 0.0)
         gaze_dy = getattr(self, "gaze_dy", 0.0)
-        gaze_shift = int(gaze_dx * sc(5)) if getattr(self, "gaze_active", False) else 0
+        gaze_shift = int(gaze_dx * sc(8)) if getattr(self, "gaze_active", False) else 0
         px = cx - sw // 2 + idle_dx + gaze_shift
         py = self.floor_y - sh - int(self.hop)
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
@@ -7217,8 +7216,6 @@ class PetApp:
                          fill=(20, 16, 12, int(48 * ratio)))
 
         canvas.alpha_composite(sprite, (px, py))
-        if getattr(self, "gaze_active", False):
-            self._draw_gaze_eyes(canvas, px, py, sw, sh, gaze_dx, gaze_dy)
         self._draw_weather_prop(canvas, cx, py, sw, sh)
         self._draw_away_note(canvas)
         self._draw_anniversary_card(canvas)
