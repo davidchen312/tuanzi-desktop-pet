@@ -2204,6 +2204,7 @@ class PetApp:
         self.cursor_overhead_since = 0.0
         self.swat_until = 0.0
         self.spin_until = 0.0
+        self.snacks = max(0, min(999, int(self.state.get("snacks", 3))))
         self.pantry = {}
         _saved_pantry = self.state.get("pantry")
         if isinstance(_saved_pantry, dict):
@@ -2604,6 +2605,7 @@ class PetApp:
                     "last_away_note": self.last_away_note,
                     "pantry": {k: int(v) for k, v in self.pantry.items()},
                     "favorite_food": self.favorite_food,
+                    "snacks": int(self.snacks),
                     "weather_prop": self.weather_prop,
                     "weather_prop_date": self.weather_prop_date,
                     "weather_prop_enabled": bool(self.weather_prop_enabled),
@@ -2895,6 +2897,11 @@ class PetApp:
         if days == self._last_anniv_day:
             return
         self._last_anniv_day = days
+        # 新的一天给便当盒补货（Windows 端无签到，按天补）
+        self.snacks = min(999, int(self.snacks) + 2)
+        for _k in pet_extra.BENTO_ORDER[1:]:
+            self.pantry[_k] = min(99, int(self.pantry.get(_k, 0)) + 1)
+        self._save_state()
         for d in (7, 30, 100, 365):
             key = "anniv_%d" % d
             if days >= d and key not in self.milestones:
