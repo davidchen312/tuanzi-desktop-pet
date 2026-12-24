@@ -7186,7 +7186,7 @@ class PetApp:
         gaze_dx = getattr(self, "gaze_dx", 0.0)
         gaze_dy = getattr(self, "gaze_dy", 0.0)
         gaze_shift = int(gaze_dx * sc(5)) if getattr(self, "gaze_active", False) else 0
-        px = cx - sw // 2 + idle_dx + walk_lean + gaze_shift
+        px = cx - sw // 2 + idle_dx + gaze_shift
         py = self.floor_y - sh - int(self.hop) - walk_bob
         ratio = 1 - min(0.55, self.hop / max(1.0, self.jump_h * 1.7))
 
