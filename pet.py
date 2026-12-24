@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.3"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.4"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -118,6 +118,7 @@ CFG = {
     "ai_failover": True,
     "ai_failover_local": True,
     "persona_skin_enabled": True,  # v1.19.1：切面具时猫染成气泡同色系
+    "persona_tint_level": "vivid",  # v2.8.4 灵感 4：面具本色浓淡
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -515,6 +516,11 @@ CMD_AUTO_WALK = 635                       # v2.7.12：自动散步（伙伴跟�
 CMD_PARTNER_XUE, CMD_PARTNER_JU, CMD_PARTNER_ZI = 304, 305, 306
 CMD_BENTO_BASE = 640                  # v2.8.0：便当菜单（640~643，见 BENTO_ORDER）
 CMD_AWAY_NOTE = 645                   # v2.8.0：重读桌边小纸条
+CMD_JOURNAL = 646                     # v2.8.4 灵感 1：今日团子手账
+CMD_POSTCARD = 647                    # v2.8.4 灵感 1：月底明信片
+CMD_MOOD_WEATHER = 648                # v2.8.4 灵感 5：团子今天的状态
+CMD_DEV_TAG = 650                     # v2.8.4：极隐蔽开发者模式入口（连点 build）
+CMD_TINT_LEVEL_BASE = 651             # v2.8.4 灵感 4：面具本色浓淡三档
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -1064,7 +1070,8 @@ def ow_avatar_images(residents):
         return []
     for res in residents or []:
         rgb = res.get("rgb", (240, 240, 240))
-        tint = pet_extra.persona_bubble_tint(rgb)
+        tint = pet_extra.persona_vivid_tint(
+            rgb, level=CFG.get("persona_tint_level", "vivid"))
         try:
             rlut = [min(255, int(v * tint[0])) for v in range(256)]
             glut = [min(255, int(v * tint[1])) for v in range(256)]
@@ -2140,6 +2147,10 @@ class PetApp:
         # v2.7.12：系统模式（儿童/青年/心理疾病/老年）与自动散步开关
         self.life_mode = pet_extra.normalize_life_mode(
             self.state.get("life_mode", "youth"))
+        # v2.8.4：极隐蔽的开发者模式（连点菜单底部 build 开启）
+        self.dev_mode = bool(self.state.get("dev_mode", False))
+        pet_extra.set_dev_mode(self.dev_mode)
+        self._dev_taps = [0, 0.0]
         self.auto_walk = bool(self.state.get("auto_walk", True))
         self.satiety = float(self.state.get("satiety", CFG["start_satiety"]))
 
@@ -2197,6 +2208,30 @@ class PetApp:
         self.away_note_until = 0.0
         self.away_note_pending = False
         self.last_away_note = str(self.state.get("last_away_note", "") or "")
+        # v2.8.4 灵感 1：当日天气文案缓存（手账离线可读）
+        self.journal_weather = str(self.state.get("journal_weather", "") or "")
+        self.journal_weather_date = str(
+            self.state.get("journal_weather_date", "") or "")
+        # v2.8.4 灵感 3：175 款皮肤获得理由（事件点亮，不限制自由换肤）
+        _got0 = self.state.get("skin_origins_got")
+        if _got0 is None:
+            _init_got = {self.skin}
+            try:
+                for _e in pet_extra.codex_entries(
+                        [_n for _n, _ in SKIN_OPTIONS], self.stats, self.days_together(),
+                        self.skin):
+                    if _e["unlocked"]:
+                        _init_got.add(_e["name"])
+            except Exception:
+                pass
+            self.skin_origins_got = _init_got
+        else:
+            self.skin_origins_got = set(_got0 or [])
+        self.skin_origin_events = set(
+            self.state.get("skin_origin_events") or [])
+        # v2.8.4 灵感 4：面具本色浓淡三档（同步到渲染层 CFG）
+        CFG["persona_tint_level"] = pet_extra.normalize_persona_tint_level(
+            self.state.get("persona_tint_level", "vivid"))
         self.last_user_activity = time.time()
         self._last_cursor_pos = None
         self.gaze_dx = 0.0
@@ -2596,6 +2631,7 @@ class PetApp:
                                        in self.proactive_used.items()},
                     # v2.7.12：系统模式 / 自动散步（伙伴读同一份策略文件）
                     "life_mode": self.life_mode,
+                    "dev_mode": bool(getattr(self, "dev_mode", False)),
                     "auto_walk": bool(self.auto_walk),
                     # v2.8.0：梦话 / 小纸条 / 便当 / 天气道具 / 纪念日
                     "dream_text": self.dream_text,
@@ -2604,6 +2640,13 @@ class PetApp:
                     "last_morning_date": self.last_morning_date,
                     "last_dream_summary": self.last_dream_summary,
                     "last_away_note": self.last_away_note,
+                    "journal_weather": self.journal_weather,
+                    "journal_weather_date": self.journal_weather_date,
+                    "skin_origins_got": sorted(getattr(
+                        self, "skin_origins_got", ())),
+                    "skin_origin_events": sorted(getattr(
+                        self, "skin_origin_events", ())),
+                    "persona_tint_level": CFG.get("persona_tint_level", "vivid"),
                     "pantry": {k: int(v) for k, v in self.pantry.items()},
                     "favorite_food": self.favorite_food,
                     "snacks": int(self.snacks),
@@ -2875,6 +2918,10 @@ class PetApp:
             pass
         return 1
 
+    def days_together(self) -> int:
+        """旧Win端多处调用 days_together()，补上与 Mac 一致的公开入口。"""
+        return self._days_together()
+
     # —— v2.8.0：Grok 灵感六件套 ——
     def wake(self):
         """v2.8.0：从夜间小憩中醒来，第一次点它会讲昨晚的梦。"""
@@ -2938,6 +2985,7 @@ class PetApp:
         if getattr(self, "asleep", False):
             self.wake()
         self.stats["feeds"] += 1
+        self.note_skin_origin("bento:%s" % name)
         before = self.satiety
         self.satiety = min(100.0, self.satiety + int(info["gain"]))
         gained = int(round(self.satiety - before))
@@ -2982,12 +3030,97 @@ class PetApp:
         else:
             self.cursor_overhead_since = 0.0
 
-    def set_weather_prop(self, prop):
+    def set_weather_prop(self, prop, desc=""):
         today_s = datetime.date.today().isoformat()
         self.weather_prop_date = today_s
         self.weather_prop = prop if (self.weather_prop_enabled and prop
                                      in ("umbrella", "hat")) else ""
+        if desc:
+            self.journal_weather = str(desc).strip()[:60]
+            self.journal_weather_date = today_s
+            self.note_skin_origin(pet_extra.weather_origin_event(desc))
         self._save_state()
+
+    def note_skin_origin(self, event_key):
+        """v2.8.4 灵感 3：记录生活事件，点亮对应皮肤来历并提示一句。"""
+        if not event_key:
+            return []
+        _tbl = getattr(self, "_skin_origin_tbl", None)
+        if _tbl is None:
+            _tbl = pet_extra.skin_origin_table(
+                [_n for _n, _ in SKIN_OPTIONS])
+            self._skin_origin_tbl = _tbl
+        self.skin_origin_events.add(event_key)
+        _new = pet_extra.skin_origins_newly_lit(
+            _tbl, self.skin_origins_got, [event_key],
+            dev=pet_extra.dev_mode_enabled())
+        for _n in _new:
+            self.skin_origins_got.add(_n)
+        if _new:
+            self._save_state()
+            self._hint("解锁了「%s」的来历：%s"
+                       % (_new[0], _tbl[_new[0]]["reason"]))
+        return _new
+
+    def light_all_skin_origins(self):
+        """开发者模式：一次点亮全部 175 款来历。"""
+        self.skin_origins_got.update(_n for _n, _ in SKIN_OPTIONS)
+        self._save_state()
+
+    def mood_weather(self):
+        """v2.8.4 灵感 5：外部天气 × 团子心情 → 它自己的状态、语气与动作。"""
+        _today = datetime.date.today().isoformat()
+        _w = self.journal_weather if self.journal_weather_date == _today else ""
+        _hr = datetime.datetime.fromtimestamp(time.time()).hour
+        return pet_extra.pet_mood_weather(
+            _w, self.mood, self.asleep or _hr >= 22 or _hr < 7)
+
+    # ---------------- v2.8.4 灵感 1：团子手账 ----------------
+    def journal_dir(self):
+        _d = os.path.join(DATA_DIR, pet_extra.JOURNAL_DIR_NAME)
+        os.makedirs(_d, exist_ok=True)
+        return _d
+
+    def journal_today(self, partners=None, events=None):
+        """生成并落盘今天的一页手账，返回 page dict。"""
+        _today = datetime.date.today().isoformat()
+        _dream = self.last_dream_summary or self.dream_text
+        _weather = (self.journal_weather
+                    if self.journal_weather_date == _today else "")
+        _page = pet_extra.journal_daily_page(
+            _today, name=self.name, dream=_dream, weather=_weather,
+            weather_city=getattr(self, "weather_city", ""),
+            bento=self.bento_counts(), away_note=self.last_away_note,
+            events=events, partners=partners,
+            days_together=self.days_together(), mood=self.mood)
+        try:
+            with open(os.path.join(self.journal_dir(), _today + ".json"),
+                      "w", encoding="utf-8") as f:
+                json.dump(_page, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        return _page
+
+    def journal_pages(self, month=None):
+        """读取某月（默认本月）已存的手账页。"""
+        _m = str(month or datetime.date.today().strftime("%Y-%m"))[:7]
+        _out = []
+        try:
+            for _fn in sorted(os.listdir(self.journal_dir())):
+                if not _fn.endswith(".json") or not _fn.startswith(_m):
+                    continue
+                with open(os.path.join(self.journal_dir(), _fn),
+                          encoding="utf-8") as f:
+                    _out.append(json.load(f))
+        except Exception:
+            pass
+        return _out
+
+    def journal_postcard(self, month=None):
+        """月底明信片：把当月已记的手账汇总成一页。"""
+        _m = str(month or datetime.date.today().strftime("%Y-%m"))[:7]
+        return pet_extra.journal_month_card(
+            self.journal_pages(_m), _m, name=self.name)
 
     def _update_v280(self, dt, now):
         today_s = datetime.date.today().isoformat()
@@ -2998,6 +3131,7 @@ class PetApp:
         # 夜间梦话
         if getattr(self, "asleep", False) and now >= self.next_dream_at:
             self.dream_text = pet_extra.dream_line()
+            self.note_skin_origin("dream")
             self.mood_bubble_text = "💤 " + self.dream_text
             self.mood_bubble_until = now + 6.5
             self.mood_bubble_at = now + 999.0
@@ -3015,6 +3149,30 @@ class PetApp:
             self.weather_prop_date = today_s
             self._save_state()
         self._check_anniversary()
+        # v2.8.4 灵感 2：面具伙伴之间偶尔互相搭话（主团子转述到气泡）
+        if now >= getattr(self, "next_chatter_at", 0):
+            self.next_chatter_at = now + random.uniform(240.0, 420.0)
+            try:
+                _peers = self._game_companions()
+                _name_to_mode = {pet_extra.partner_mask_name(m): m
+                                 for m in pet_extra.MODE_SKIN_UI_ORDER}
+                _modes = [_name_to_mode[p.get("name")]
+                          for p in _peers
+                          if p.get("name") in _name_to_mode]
+                _lines = pet_extra.partner_chatter_line(_modes)
+                if _lines:
+                    self._hint("「%s」" % " ／ ".join(
+                        e["line"] for e in _lines))
+            except Exception:
+                pass
+        # v2.8.4 灵感 5：团子自己的心情天气（低频气泡 + 轻微动作）
+        if now >= getattr(self, "next_mood_weather_at", 0):
+            self.next_mood_weather_at = now + random.uniform(210.0, 360.0)
+            if self.journal_weather_date == today_s:
+                _mw = self.mood_weather()
+                self._hint(_mw["line"])
+                if _mw["action"] == "spin" and not self.asleep:
+                    self.spin_until = now + 1.1
 
     # —— 表情包导出 ——
     def _export_sticker(self):
@@ -3082,6 +3240,23 @@ class PetApp:
             self._reveal(path)
         else:
             self._hint("月报保存失败")
+
+    def _message(self, text, title="团子"):
+        """Windows 原生消息框（月报 / 手账等文本弹窗共用）。"""
+        _user32.MessageBoxW(self.hwnd, str(text)[:3000], title, 0)
+
+    def _show_journal(self):
+        """v2.8.4 灵感 1：今日团子手账。"""
+        _page = self.journal_today()
+        _user32.MessageBoxW(self.hwnd, _page["text"][:3000],
+                            "今日团子手账", 0)
+        self._hint("今天的手账记好啦～")
+
+    def _show_postcard(self):
+        """v2.8.4 灵感 1：月底明信片。"""
+        _card = self.journal_postcard()
+        _user32.MessageBoxW(self.hwnd, _card["text"][:3000],
+                            "月底明信片", 0)
 
     def _show_month_report(self):
         """用消息框显示月报文本。"""
@@ -3660,6 +3835,17 @@ class PetApp:
                     pet_extra.life_mode_label(_lm))
             _user32.AppendMenuW(m, MF_POPUP, _sub_life, "系统模式 · %s" % (
                 pet_extra.life_mode_label(self.life_mode)))
+            # v2.8.4 灵感 4：面具本色浓淡三档
+            _sub_tint = _user32.CreatePopupMenu()
+            _cur_lv = CFG.get("persona_tint_level", "vivid")
+            for _ti, _lv in enumerate(pet_extra.PERSONA_TINT_LEVEL_ORDER):
+                _user32.AppendMenuW(
+                    _sub_tint,
+                    MF_STRING | (MF_CHECKED if _lv == _cur_lv else 0),
+                    CMD_TINT_LEVEL_BASE + _ti,
+                    pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv])
+            _user32.AppendMenuW(m, MF_POPUP, _sub_tint, "面具本色浓淡 · %s" % (
+                pet_extra.PERSONA_TINT_LEVEL_LABELS.get(_cur_lv, "鲜亮")))
             item("自动散步：%s" % ("开" if self.auto_walk else "关"),
                  CMD_AUTO_WALK,
                  MF_STRING | (MF_CHECKED if self.auto_walk else 0))
@@ -3796,6 +3982,10 @@ class PetApp:
                               MF_STRING | (MF_CHECKED if self.proactive_enabled else 0))
             item(_lbl, CMD_PROACTIVE, _fl)
             item("月度陪伴报告…", CMD_MONTH)
+            # v2.8.4 灵感 1：团子手账 / 月底明信片
+            item("今日团子手账…", CMD_JOURNAL)
+            item("月底明信片…", CMD_POSTCARD)
+            item("团子今天的状态…", CMD_MOOD_WEATHER)
             # v2.1：工坊分享码导入（在 Mac/工坊生成，这里粘贴后导入）
             _lbl, _fl = _lock("workshop", "导入工坊分享码（剪贴板）")
             item(_lbl, CMD_WORKSHOP_IMPORT, _fl)
@@ -3822,6 +4012,14 @@ class PetApp:
             item("重置饱食度", CMD_RESET)
             item("关于团子", CMD_ABOUT)
             item("退出", CMD_QUIT)
+            # v2.8.4：极隐蔽的开发者模式入口——最底部一行灰字 build，
+            # 短时间连点 5 次解锁全部功能与隐藏皮肤；开启后可点 DEV 关闭。
+            if pet_extra.dev_mode_enabled():
+                item("DEV · 全部解锁（点此关闭）", CMD_DEV_TAG,
+                     MF_STRING | MF_GRAYED)
+            else:
+                item("v%s build" % APP_VERSION, CMD_DEV_TAG,
+                     MF_STRING | MF_GRAYED)
 
         pt = _POINT()
         _user32.GetCursorPos(ctypes.byref(pt))
@@ -3935,6 +4133,12 @@ class PetApp:
             self.set_life_mode(pet_extra.LIFE_MODE_ORDER[cmd - CMD_LIFE_MODE_BASE])
         elif cmd == CMD_AUTO_WALK:
             self.set_auto_walk(not self.auto_walk)
+        elif CMD_TINT_LEVEL_BASE <= cmd < CMD_TINT_LEVEL_BASE + 3:
+            _lv = pet_extra.PERSONA_TINT_LEVEL_ORDER[cmd - CMD_TINT_LEVEL_BASE]
+            CFG["persona_tint_level"] = _lv
+            self._save_state()
+            self._hint("面具本色已调为「%s」" % (
+                pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv]))
         elif CMD_MASK_PARTNER_BASE <= cmd < CMD_MASK_PARTNER_BASE + len(pet_extra.MODE_SKIN_UI_ORDER):
             # v1.20.1：人格面具伙伴——用面具名加入 bond，主团子按该面具口吻回话
             _idx = cmd - CMD_MASK_PARTNER_BASE
@@ -3953,6 +4157,12 @@ class PetApp:
             self._toggle_proactive()
         elif cmd == CMD_MONTH:
             self._show_month_report()
+        elif cmd == CMD_JOURNAL:
+            self._show_journal()
+        elif cmd == CMD_POSTCARD:
+            self._show_postcard()
+        elif cmd == CMD_MOOD_WEATHER:
+            self._hint(self.mood_weather()["text"])
         elif cmd == CMD_MONTH_CARD:
             self._export_month_card()
         elif cmd == CMD_IMPORT_SKIN:
@@ -4001,6 +4211,7 @@ class PetApp:
             idx = cmd - CMD_SKIN
             # 走 _set_skin：会同步清缓存、复位自制皮肤标记
             self._set_skin(SKIN_OPTIONS[idx][0])
+            self.skin_origins_got.add(self.skin)
             if not self.muted:
                 play_beep("reply")
         elif CMD_VISIT <= cmd < CMD_VISIT + 12:
@@ -4114,6 +4325,29 @@ class PetApp:
             self._show_about()
         elif cmd == CMD_QUIT:
             _user32.DestroyWindow(self.hwnd)
+        elif cmd == CMD_DEV_TAG:
+            now = time.time()
+            if pet_extra.dev_mode_enabled():
+                self.dev_mode = False
+                self.state["dev_mode"] = False
+                pet_extra.set_dev_mode(False)
+                self._dev_taps = [0, 0.0]
+                self.enforce_life_mode()
+                self._save_state()
+                self._hint("开发者模式已关闭")
+            elif now - self._dev_taps[1] > 10.0:
+                self._dev_taps = [1, now]
+            else:
+                self._dev_taps[0] += 1
+                self._dev_taps[1] = now
+                if self._dev_taps[0] >= pet_extra.DEV_TAP_COUNT:
+                    self._dev_taps = [0, 0.0]
+                    self.dev_mode = True
+                    self.state["dev_mode"] = True
+                    pet_extra.set_dev_mode(True)
+                    self.light_all_skin_origins()
+                    self._save_state()
+                    self._hint("开发者模式已开启：全部功能解锁喵～")
 
     def _show_about(self):
         try:
@@ -4513,6 +4747,7 @@ class PetApp:
         """摸一摸：眯眼、冒爱心、打呼噜，心情秒变开心。"""
         self.pet_until = time.time() + CFG["pet_duration"]
         self.stats["pets"] += 1
+        self.note_skin_origin("pet")
         self.last_interact = time.time()
         if not self.muted:
             play_beep("purr")
@@ -5361,7 +5596,7 @@ class PetApp:
         if not self.chat_hwnd:
             return
         entries = pet_extra.codex_entries(
-            list(SKINS.keys()), self.stats, self.days_together(), self.skin)
+            [_n for _n, _ in SKIN_OPTIONS], self.stats, self.days_together(), self.skin)
         prog = pet_extra.codex_progress(entries)
         self._chat_log("—— 皮肤图鉴 · 已点亮 %d/%d ——"
                        % (prog["unlocked"], prog["total"]))
@@ -5377,15 +5612,23 @@ class PetApp:
             self._chat_log("下一档「%s」还差 %d 款"
                            % (_nxt["title"], _nxt["remain"]))
         for e in entries:
+            # v2.8.4 灵感 3：每款皮肤显示获得理由与点亮状态
+            _orig = pet_extra.skin_origin(e["name"])
+            _got = (pet_extra.dev_mode_enabled()
+                    or e["name"] in self.skin_origins_got)
+            _suffix = "　[来历·%s] %s" % (
+                "已点亮" if _got else "未点亮", _orig["reason"])
             if e["is_current"]:
-                self._chat_log("[在用] %s %s %s" %
-                               (e["name"], e["stars"], e["label"]))
+                self._chat_log("[在用] %s %s %s%s" %
+                               (e["name"], e["stars"], e["label"], _suffix))
             elif not e["unlocked"]:
-                self._chat_log("[锁] %s %s %s —— %s" %
-                               (e["name"], e["stars"], e["label"], e["cond"]))
+                self._chat_log("[锁] %s %s %s —— %s%s" %
+                               (e["name"], e["stars"], e["label"], e["cond"],
+                                _suffix))
             else:
-                self._chat_log("%s %s %s —— %s" %
-                               (e["name"], e["stars"], e["label"], e["lore"]))
+                self._chat_log("%s %s %s —— %s%s" %
+                               (e["name"], e["stars"], e["label"], e["lore"],
+                                _suffix))
         self._chat_log("（隐藏 %d/%d · 图鉴只做收集展示，随时都能换肤）"
                        % (prog["hidden_got"], prog["hidden"]))
 
@@ -5619,7 +5862,8 @@ class PetApp:
                     getattr(self, "weather_city",
                             pet_extra.WEATHER_DEFAULT_CITY),
                     on_weather=lambda w: self.set_weather_prop(
-                        pet_extra.weather_prop(w.get("desc"), w.get("code"))))
+                        pet_extra.weather_prop(w.get("desc"), w.get("code")),
+                        w.get("desc", "")))
                 if _wctx:
                     messages.append({"role": "system", "content": _wctx})
             # v1.12.0：回声 —— 把相关的旧对话作为一条 system 注入。
@@ -7027,10 +7271,11 @@ class PetApp:
         """按 RGB 倍率给猫上色；1.0 表示不变。支持红(饿)/粉(开心)/蓝(委屈)。
         v1.19.1：面具联动时叠加该模式气泡的同色系倍率（不改皮肤/图鉴）。"""
         if CFG.get("persona_skin_enabled", True):
-            _bt = pet_extra.persona_bubble_tint_for_mode(
+            _bt = pet_extra.persona_vivid_tint_for_mode(
                 getattr(self, "ai_mode", "chat"),
                 getattr(self, "search_mode", False),
-                self._overlap_active())
+                self._overlap_active(),
+                level=CFG.get("persona_tint_level", "vivid"))
             if _bt:
                 rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
         if rm == 1.0 and gm == 1.0 and bm == 1.0:
@@ -7054,10 +7299,11 @@ class PetApp:
         # 尺寸没变，也不会再命中旧模式颜色的缓存图（猫色闪跳根因）。
         sm = (1.0, 1.0, 1.0)
         if CFG.get("persona_skin_enabled", True):
-            _bt = pet_extra.persona_bubble_tint_for_mode(
+            _bt = pet_extra.persona_vivid_tint_for_mode(
                 getattr(self, "ai_mode", "chat"),
                 getattr(self, "search_mode", False),
-                self._overlap_active())
+                self._overlap_active(),
+                level=CFG.get("persona_tint_level", "vivid"))
             if _bt:
                 sm = _bt
         key = (round(tint[0] * sm[0], 3), round(tint[1] * sm[1], 3),
@@ -7897,6 +8143,8 @@ def _selftest():
     # v2.7.12：系统模式 / 更多伙伴 / 散步联动
     assert CMD_LIFE_MODE_BASE == 630 and CMD_AUTO_WALK == 635
     assert pet_extra.life_mode_checks()
+    assert pet_extra.dev_mode_checks()
+    assert CMD_DEV_TAG == 650
     assert pet_extra.MAX_PARTNERS == 16
     assert set(("xiaoxue", "xiaoju", "xiaozi")).issubset(set(PetApp.PARTNERS))
     assert hasattr(PetApp, "_write_companion_policy")
@@ -8017,6 +8265,38 @@ def _selftest():
     app.anniversary_card = pet_extra.anniversary_card(7)
     app.anniversary_card_until = time.time() + 5.0
     print("  v2.8.0 checks: 梦话/纪念日/小纸条/眼神/便当/天气道具 OK")
+
+    # —— v2.8.4 灵感 1：团子手账 ——
+    assert pet_extra.journal_checks()
+    _jp = app.journal_today(partners=["小叠"])
+    assert _jp["date"] == datetime.date.today().isoformat()
+    _jc = app.journal_postcard()
+    assert _jc["days"] >= 1 and "明信片" in _jc["text"]
+    print("  v2.8.4 checks: 团子手账 / 月底明信片 OK")
+    assert pet_extra.partner_chatter_checks()
+    _chatter = pet_extra.partner_chatter_line(["search", "overlap"])
+    assert len(_chatter) == 2
+    print("  v2.8.4 checks: 面具伙伴互相搭话 OK")
+    assert pet_extra.skin_origins_checks()
+    app.note_skin_origin("bento:小鱼干")
+    assert "橘猫" in app.skin_origins_got
+    print("  v2.8.4 checks: 175 款皮肤获得理由 OK")
+    assert pet_extra.persona_tint_checks()
+    assert CMD_TINT_LEVEL_BASE == 651
+    CFG["persona_tint_level"] = "soft"
+    assert pet_extra.persona_vivid_tint_for_mode(
+        "overlap", level=CFG["persona_tint_level"])[2] > 1.0
+    CFG["persona_tint_level"] = "vivid"
+    print("  v2.8.4 checks: 面具本色浓淡三档 OK")
+    assert pet_extra.pet_mood_weather_checks()
+    app.journal_weather = "晴"
+    app.journal_weather_date = datetime.date.today().isoformat()
+    app.mood = "开心"
+    assert app.mood_weather()["action"] == "spin"
+    app.journal_weather = "小雨"
+    app.mood = "委屈"
+    assert app.mood_weather()["action"] == "cuddle"
+    print("  v2.8.4 checks: 团子心情天气 OK")
 
     print("全部自检通过。")
 
