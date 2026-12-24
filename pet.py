@@ -2143,6 +2143,7 @@ class PetApp:
         self.state = self._load_state()
         self.first_run = not os.path.exists(STATE_FILE)
         self.name = str(self.state.get("name", "团子") or "团子")
+        self.asleep = False
         self.muted = bool(self.state.get("muted", False)) or quiet
         self.topmost = bool(self.state.get("topmost", CFG["always_on_top"]))
         # v2.7.12：系统模式（儿童/青年/心理疾病/老年）与自动散步开关
@@ -3075,7 +3076,7 @@ class PetApp:
         _w = self.journal_weather if self.journal_weather_date == _today else ""
         _hr = datetime.datetime.fromtimestamp(time.time()).hour
         return pet_extra.pet_mood_weather(
-            _w, self.mood, self.asleep or _hr >= 22 or _hr < 7)
+            _w, self.mood, bool(getattr(self, "asleep", False)) or _hr >= 22 or _hr < 7)
 
     # ---------------- v2.8.4 灵感 1：团子手账 ----------------
     def journal_dir(self):
@@ -3173,7 +3174,7 @@ class PetApp:
             if self.journal_weather_date == today_s:
                 _mw = self.mood_weather()
                 self._hint(_mw["line"])
-                if _mw["action"] == "spin" and not self.asleep:
+                if _mw["action"] == "spin" and not getattr(self, "asleep", False):
                     self.spin_until = now + 1.1
 
     # —— 表情包导出 ——
