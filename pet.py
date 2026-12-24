@@ -71,6 +71,7 @@ import sys
 import threading
 import time
 import ctypes
+import datetime
 from ctypes import wintypes
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
