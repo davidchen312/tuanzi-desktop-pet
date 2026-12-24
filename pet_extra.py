@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.4"
+APP_VERSION = "2.8.5"
 
 # =============================================================
 #  通用小工具
