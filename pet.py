@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.6"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.7"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -442,10 +442,24 @@ ES_AUTOVSCROLL = 0x0040
 ES_AUTOHSCROLL = 0x0080
 ES_READONLY = 0x0800
 BS_PUSHBUTTON = 0x00000000
+BS_AUTOCHECKBOX = 0x00000003
+BST_CHECKED = 0x0001
+BM_GETCHECK = 0x00F0
+BM_SETCHECK = 0x00F1
+SW_HIDE = 0
 SW_SHOWNORMAL = 1
 BN_CLICKED = 0
 COLOR_WINDOW = 5
 WHITE_BRUSH = 0
+LBS_NOTIFY = 0x0001
+LB_ADDSTRING = 0x0180
+LB_DELETESTRING = 0x0182
+LB_RESETCONTENT = 0x0184
+LB_SETCURSEL = 0x0186
+LB_GETCURSEL = 0x0188
+LB_GETTEXT = 0x0189
+LB_GETCOUNT = 0x018B
+LBN_SELCHANGE = 1
 
 # 菜单命令
 CMD_FEED, CMD_PLAY, CMD_SOUND, CMD_TOP, CMD_RESET, CMD_QUIT, CMD_ABOUT, CMD_PET, CMD_STATS = 1, 2, 3, 4, 5, 6, 7, 8, 9
@@ -503,6 +517,7 @@ CMD_PERSONA = 512                   # v1.17.0：人格面具开关
 CMD_MODE_SKIN = 520                 # v1.19.2：人格面具皮肤（520~536，17款，见 MODE_SKIN_UI_ORDER）
 CMD_OTHERWORLD = 540                # v1.20.0：里世界（人格大厅）
 CMD_MASK_PARTNER_BASE = 560         # v1.20.1：人格面具伙伴（560~576，17款，见 MODE_SKIN_UI_ORDER）
+CMD_WORKSHOP = 579                  # v2.8.7：创作工坊（人格卡/调色皮肤/小剧场）
 CMD_WORKSHOP_IMPORT = 580           # v2.1：工坊分享码导入（剪贴板）
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
@@ -1092,6 +1107,119 @@ def work_area():
     except Exception:
         pass
     return 0, 0, 1280, 720
+
+
+# ------------------------------------------------------------ v2.8.7：Windows 创作工坊纯逻辑
+# 三类表单的校验/落盘/分享码全走 pet_extra，Mac 与 Win 完全同源，且可在无 Win32 环境下自检。
+def workshop_persona_fields_from_form(fields):
+    return pet_extra.persona_validate({
+        "name": fields.get("name", ""),
+        "title": fields.get("title", ""),
+        "style": fields.get("style", ""),
+        "catch": fields.get("catch", ""),
+        "rgb": fields.get("rgb", ""),
+    })
+
+
+def workshop_save_persona(data_dir, fields):
+    """保存人格卡到里世界；返回 (ok, 提示, cards)。"""
+    card = workshop_persona_fields_from_form(fields)
+    cards = pet_extra.load_custom_personas(data_dir)
+    names = [c["name"] for c in cards]
+    if card["name"] in names:
+        cards[names.index(card["name"])] = card
+    else:
+        if len(cards) >= 16:
+            return False, "人格卡最多 16 张，先删一张", cards
+        cards.append(card)
+    if not pet_extra.save_custom_personas(data_dir, cards):
+        return False, "保存失败，磁盘不可写", cards
+    pet_extra.register_custom_personas(cards)
+    return True, "「%s」已保存到里世界" % card["name"], cards
+
+
+def workshop_tint_preset_from_form(fields):
+    """表单倍率 10~200 -> 0.10~2.00。"""
+    def _m(v, label):
+        try:
+            n = int(str(v).strip())
+        except Exception:
+            raise ValueError("%s 倍率须为整数" % label)
+        if not (10 <= n <= 200):
+            raise ValueError("%s 倍率须在 10~200" % label)
+        return round(n / 100.0, 2)
+    return pet_extra.skin_tint_preset(
+        fields.get("name", "我的新毛色"),
+        _m(fields.get("r", 100), "R"),
+        _m(fields.get("g", 100), "G"),
+        _m(fields.get("b", 100), "B"))
+
+
+def workshop_save_tint(data_dir, fields, base_img=None):
+    """保存调色皮肤；base_img=None 时只校验预设。"""
+    pre = workshop_tint_preset_from_form(fields)
+    if base_img is None:
+        return True, "调色预设已校验", pre
+    ok, name = pet_extra.custom_skin_save_tinted(
+        data_dir, pre["name"], (pre["r"], pre["g"], pre["b"]), base_img)
+    return bool(ok), (name if ok else "保存失败：%s" % name), pre
+
+
+def workshop_skit_from_form(fields):
+    """把小剧场表单转成共享层剧情包（幕行支持 人格|台词 / 人格：台词）。"""
+    cast = [x.strip() for x in re.split(r"[,，\s]+",
+                                        str(fields.get("cast", ""))) if x.strip()]
+    acts = []
+    for line in str(fields.get("acts", "")).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        for sep in ("|", "：", ":"):
+            if sep in line:
+                who, text = line.split(sep, 1)
+                break
+        else:
+            raise ValueError("每幕需写成「人格|台词」")
+        who, text = who.strip(), text.strip()
+        if who and text:
+            acts.append({"speaker": who, "text": text})
+    return pet_extra.skit_validate({
+        "title": fields.get("title", ""),
+        "cast": cast,
+        "topic": fields.get("topic", ""),
+        "acts": acts,
+        "random": bool(fields.get("random", False)),
+    })
+
+
+def workshop_save_skit(data_dir, fields):
+    """保存小剧场；返回 (ok, 提示, skits)。"""
+    sk = workshop_skit_from_form(fields)
+    skits = pet_extra.load_skit_list(data_dir)
+    titles = [s["title"] for s in skits]
+    if sk["title"] in titles:
+        skits[titles.index(sk["title"])] = sk
+    else:
+        if len(skits) >= 16:
+            return False, "小剧场最多 16 个，先删一个", skits
+        skits.append(sk)
+    if not pet_extra.save_skit_list(data_dir, skits):
+        return False, "保存失败，磁盘不可写", skits
+    return True, "小剧场「%s」已保存" % sk["title"], skits
+
+
+def workshop_code(kind, fields):
+    """按页生成分享码：persona / tint / skit。"""
+    if kind == "persona":
+        return pet_extra.persona_export_code(
+            workshop_persona_fields_from_form(fields))
+    if kind == "tint":
+        return pet_extra.skin_share_code(
+            workshop_tint_preset_from_form(fields))
+    if kind == "skit":
+        return pet_extra.skit_share_code(
+            workshop_skit_from_form(fields))
+    raise ValueError("未知工坊类型")
 
 
 def play_beep(kind: str = "alarm"):
@@ -2428,6 +2556,11 @@ class PetApp:
         self._gallery_proc = _WNDPROC(self._gallery_wndproc)
         self._ow_proc = _WNDPROC(self._ow_wndproc)
         self._game_proc = _WNDPROC(self._game_wndproc)
+        # v2.8.7：创作工坊窗口
+        self.workshop_hwnd = None
+        self._ws_tab = 0
+        self._ws_ctls = {}
+        self._ws_proc = _WNDPROC(self._workshop_wndproc)
         self.game_hwnd = None
         self.game_surface = None
         self.nm = pet_net.NetManager(
@@ -2775,12 +2908,11 @@ class PetApp:
         except Exception:
             return ""
 
-    def _import_workshop_code(self):
-        """粘贴工坊分享码：TZ2:P: 人格卡 / TZ2:S: 调色皮肤。"""
-        code = self._read_clipboard_text().strip()
+    def _apply_workshop_code(self, code):
+        """应用工坊分享码：TZ2:P: 人格卡 / TZ2:S: 调色皮肤 / TZ2:K: 小剧场。"""
+        code = str(code or "").strip()
         if not code:
-            self._hint("剪贴板是空的，先复制分享码")
-            return
+            return "剪贴板是空的，先复制分享码"
         try:
             if code.startswith("TZ2:P:"):
                 card = pet_extra.persona_import_code(code)
@@ -2791,7 +2923,8 @@ class PetApp:
                 else:
                     cards.append(card)
                 pet_extra.save_custom_personas(DATA_DIR, cards)
-                self._hint("人格卡「%s」已入库（里世界第17位）" % card["name"][:12])
+                pet_extra.register_custom_personas(cards)
+                msg = "人格卡「%s」已入库（可聊天/进里世界）" % card["name"][:12]
             elif code.startswith("TZ2:S:"):
                 pre = pet_extra.skin_import_code(code)
                 ok, name = pet_extra.custom_skin_save_tinted(
@@ -2799,18 +2932,71 @@ class PetApp:
                     load_cat_image())
                 if ok:
                     self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
-                    self._hint("调色皮肤「%s」已入库" % name[:12])
+                    msg = "调色皮肤「%s」已入库" % name[:12]
                 else:
-                    self._hint("皮肤保存失败：%s" % name[:14])
+                    msg = "皮肤保存失败：%s" % name[:14]
             elif code.startswith("TZ2:K:"):
                 sk = pet_extra.skit_import_code(code)
-                self._hint("剧情包「%s」已收到（第3期可上演）" % sk["title"][:12])
+                skits = pet_extra.load_skit_list(DATA_DIR)
+                titles = [x["title"] for x in skits]
+                if sk["title"] in titles:
+                    skits[titles.index(sk["title"])] = sk
+                else:
+                    skits.append(sk)
+                pet_extra.save_skit_list(DATA_DIR, skits)
+                msg = "小剧场「%s」已入库" % sk["title"][:12]
             else:
-                self._hint("不认识的分享码（应 TZ2:P:/S:/K: 开头）")
+                msg = "不认识的分享码（应 TZ2:P:/S:/K: 开头）"
         except ValueError as e:
-            self._hint("导入失败：%s" % str(e)[:16])
+            msg = "导入失败：%s" % str(e)[:24]
         except Exception:
-            self._hint("导入失败：分享码或环境异常")
+            msg = "导入失败：分享码或环境异常"
+        try:
+            if hasattr(self, "_ws_refresh_lists"):
+                self._ws_refresh_lists()
+        except Exception:
+            pass
+        return msg
+
+    def _import_workshop_code(self):
+        self._hint(self._apply_workshop_code(self._read_clipboard_text()))
+
+    def _write_clipboard_text(self, text):
+        """写 Win32 剪贴板 Unicode 文本；成功返回 True。"""
+        try:
+            CF_UNICODETEXT = 13
+            GMEM_MOVEABLE = 0x0002
+            _k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+            _k32.GlobalAlloc.restype = ctypes.c_void_p
+            _k32.GlobalFree.argtypes = [ctypes.c_void_p]
+            _user32.EmptyClipboard.argtypes = []
+            _user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+            _user32.SetClipboardData.restype = ctypes.c_void_p
+            data = str(text).encode("utf-16-le") + b"\x00\x00"
+            h = _k32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not h:
+                return False
+            ptr = _k32.GlobalLock(h)
+            if not ptr:
+                _k32.GlobalFree(h)
+                return False
+            try:
+                ctypes.memmove(ptr, data, len(data))
+            finally:
+                _k32.GlobalUnlock(h)
+            if not _user32.OpenClipboard(None):
+                _k32.GlobalFree(h)
+                return False
+            try:
+                _user32.EmptyClipboard()
+                if not _user32.SetClipboardData(CF_UNICODETEXT, h):
+                    _k32.GlobalFree(h)
+                    return False
+                return True
+            finally:
+                _user32.CloseClipboard()
+        except Exception:
+            return False
 
     def _on_skin_drop(self, path: str):
         """处理拖进来的图片。"""
@@ -3990,7 +4176,9 @@ class PetApp:
             item("今日团子手账…", CMD_JOURNAL)
             item("月底明信片…", CMD_POSTCARD)
             item("团子今天的状态…", CMD_MOOD_WEATHER)
-            # v2.1：工坊分享码导入（在 Mac/工坊生成，这里粘贴后导入）
+            # v2.8.7：本机创作工坊（人格卡 / 调色皮肤 / 小剧场）
+            _lbl, _fl = _lock("workshop", "创作工坊…")
+            item(_lbl, CMD_WORKSHOP, _fl)
             _lbl, _fl = _lock("workshop", "导入工坊分享码（剪贴板）")
             item(_lbl, CMD_WORKSHOP_IMPORT, _fl)
             # —— v1.11.0：检查更新 ——
@@ -4175,6 +4363,8 @@ class PetApp:
             self._export_month_card()
         elif cmd == CMD_IMPORT_SKIN:
             self._import_skin()
+        elif cmd == CMD_WORKSHOP:
+            self._open_workshop()
         elif cmd == CMD_WORKSHOP_IMPORT:
             if pet_extra.life_mode_allows(self.life_mode, "workshop"):
                 self._import_workshop_code()
@@ -6129,6 +6319,456 @@ class PetApp:
         self.nm.return_home()
         if self.away:
             self.away["phase"] = "back"
+
+    # ---------------- v2.8.7：创作工坊（人格卡 / 调色皮肤 / 小剧场） ----------------
+    def _open_workshop(self):
+        """Win 端创作工坊：本机创建/编辑/删除三类创作并生成分享码，与 Mac 同源。"""
+        if not pet_extra.life_mode_allows(self.life_mode, "workshop"):
+            self._hint(pet_extra.life_mode_notice(self.life_mode, "工坊"))
+            return
+        if self.workshop_hwnd and _user32.IsWindow(self.workshop_hwnd):
+            _user32.SetForegroundWindow(self.workshop_hwnd)
+            return
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetWorkshopWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._ws_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(workshop) 失败")
+        w, h = sc(600), sc(540)
+        wa = work_area()
+        x = max(wa[0] + sc(6), (wa[0] + wa[2]) // 2 - w // 2)
+        y = max(wa[1] + sc(6), (wa[1] + wa[3]) // 2 - h // 2)
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
+        ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        self.workshop_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "团子工坊 · 造你自己的面具与毛色", style,
+            x, y, w, h, None, None, hinst, None)
+        if not self.workshop_hwnd:
+            raise OSError("CreateWindowExW(workshop) 失败")
+        self._ws_ctls = {}
+        self._ws_tab = 0
+
+        def ctl(cname, text, cstyle, cid, tab=-1):
+            hw = _user32.CreateWindowExW(
+                0, cname, text, WS_CHILD | WS_VISIBLE | cstyle,
+                0, 0, 10, 10, self.workshop_hwnd,
+                ctypes.c_void_p(cid), hinst, None)
+            self._ws_ctls[cid] = hw
+            if tab >= 0:
+                self._ws_ctls.setdefault("_tab_%d" % tab, []).append(cid)
+            return hw
+
+        S = WS_CHILD | WS_VISIBLE
+        E = WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL
+        EM = WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+        B = BS_PUSHBUTTON | WS_TABSTOP
+        L = LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+        # 顶栏页签
+        for cid, label in ((100, "【人格卡】"), (101, "调色皮肤"), (102, "小剧场")):
+            ctl("BUTTON", label, B, cid, -1)
+        # 页 0：人格卡
+        ctl("STATIC", "名字（最多 12 字）：", S, 2000, 0)
+        ctl("EDIT", "小侦探", E, 1010, 0)
+        ctl("STATIC", "称号：", S, 2001, 0)
+        ctl("EDIT", "爱查案的小猫", E, 1011, 0)
+        ctl("STATIC", "口吻：", S, 2002, 0)
+        ctl("EDIT", "冷静提问，抽丝剥茧。", E, 1012, 0)
+        ctl("STATIC", "口头禅：", S, 2003, 0)
+        ctl("EDIT", "线索呢？", E, 1013, 0)
+        ctl("STATIC", "颜色 r,g,b（0~255）：", S, 2004, 0)
+        ctl("EDIT", "210,225,240", E, 1014, 0)
+        for cid, label in ((110, "保存到里世界"), (111, "复制分享码"),
+                           (112, "导入剪贴板"), (113, "删除选中"),
+                           (114, "送朋友")):
+            ctl("BUTTON", label, B, cid, 0)
+        ctl("STATIC", "我的人格卡（选中可载入/删除，可聊天/进里世界）：", S, 2005, 0)
+        ctl("LISTBOX", "", L, 1040, 0)
+        # 页 1：调色皮肤
+        ctl("STATIC", "皮肤名字：", S, 2010, 1)
+        ctl("EDIT", "我的新毛色", E, 1020, 1)
+        ctl("STATIC", "红 R 倍率（100 = 原色，10~200）：", S, 2011, 1)
+        ctl("EDIT", "100", E, 1021, 1)
+        ctl("STATIC", "绿 G 倍率：", S, 2012, 1)
+        ctl("EDIT", "100", E, 1022, 1)
+        ctl("STATIC", "蓝 B 倍率：", S, 2013, 1)
+        ctl("EDIT", "100", E, 1023, 1)
+        for cid, label in ((120, "保存为皮肤"), (121, "复制分享码"),
+                           (122, "导入剪贴板"), (124, "送朋友")):
+            ctl("BUTTON", label, B, cid, 1)
+        ctl("STATIC", "保存后的皮肤会自动进图鉴、可换肤、可召唤伙伴。", S, 2014, 1)
+        # 页 2：小剧场
+        ctl("STATIC", "标题：", S, 2020, 2)
+        ctl("EDIT", "我的小剧场", E, 1030, 2)
+        ctl("STATIC", "参与人格（逗号分隔，如 rant,search）：", S, 2021, 2)
+        ctl("EDIT", "rant,search", E, 1031, 2)
+        ctl("STATIC", "主题：", S, 2022, 2)
+        ctl("EDIT", "谁的瓜子更香", E, 1032, 2)
+        ctl("STATIC", "每一幕（每行「人格|台词」）：", S, 2023, 2)
+        ctl("EDIT", "rant|我先说！\r\nsearch|查过了，是我。", EM, 1033, 2)
+        ctl("BUTTON", "随机打乱幕序", BS_AUTOCHECKBOX | WS_TABSTOP, 1034, 2)
+        for cid, label in ((130, "保存脚本"), (131, "复制分享码"),
+                           (132, "导入剪贴板"), (133, "立即上演"),
+                           (134, "删除选中"), (135, "送朋友")):
+            ctl("BUTTON", label, B, cid, 2)
+        ctl("STATIC", "已保存的小剧场（里世界也会随机上演）：", S, 2024, 2)
+        ctl("LISTBOX", "", L, 1041, 2)
+        # 底部关闭
+        ctl("BUTTON", "关闭", B, 199, -1)
+        self._ws_apply_tab(0)
+        self._ws_refresh_lists()
+        r2 = _RECT()
+        _user32.GetClientRect(self.workshop_hwnd, ctypes.byref(r2))
+        self._ws_layout(r2.right - r2.left, r2.bottom - r2.top)
+        self._force_foreground(self.workshop_hwnd)
+
+    def _ws_edit(self, cid):
+        hw = self._ws_ctls.get(cid)
+        if not hw or not _user32.IsWindow(hw):
+            return ""
+        n = _user32.GetWindowTextLengthW(hw)
+        buf = ctypes.create_unicode_buffer(max(n + 2, 2))
+        _user32.GetWindowTextW(hw, buf, n + 2)
+        return buf.value.strip()
+
+    def _ws_set(self, cid, text):
+        hw = self._ws_ctls.get(cid)
+        if hw and _user32.IsWindow(hw):
+            _user32.SetWindowTextW(hw, str(text))
+
+    def _ws_list_clear(self, cid):
+        hw = self._ws_ctls.get(cid)
+        if hw and _user32.IsWindow(hw):
+            _user32.SendMessageW(hw, LB_RESETCONTENT, 0, 0)
+
+    def _ws_list_add(self, cid, text):
+        hw = self._ws_ctls.get(cid)
+        if hw and _user32.IsWindow(hw):
+            _user32.SendMessageW(hw, LB_ADDSTRING, 0, str(text))
+
+    def _ws_list_sel(self, cid):
+        hw = self._ws_ctls.get(cid)
+        if not hw or not _user32.IsWindow(hw):
+            return -1
+        return int(_user32.SendMessageW(hw, LB_GETCURSEL, 0, 0))
+
+    def _ws_apply_tab(self, tab):
+        """切换工坊页签，只显示当前页的控件。"""
+        self._ws_tab = int(tab)
+        for i, label in enumerate(("【人格卡】", "调色皮肤", "小剧场")):
+            hw = self._ws_ctls.get(100 + i)
+            if hw and _user32.IsWindow(hw):
+                _user32.SetWindowTextW(hw, ("【%s】" % label.strip("【】"))
+                                       if i == self._ws_tab else label)
+        for t in (0, 1, 2):
+            show = SW_SHOWNORMAL if t == self._ws_tab else SW_HIDE
+            for cid in self._ws_ctls.get("_tab_%d" % t, ()):
+                hw = self._ws_ctls.get(cid)
+                if hw and _user32.IsWindow(hw):
+                    _user32.ShowWindow(hw, show)
+        r = _RECT()
+        if self.workshop_hwnd and _user32.IsWindow(self.workshop_hwnd):
+            _user32.GetClientRect(self.workshop_hwnd, ctypes.byref(r))
+            self._ws_layout(r.right - r.left, r.bottom - r.top)
+
+    def _ws_layout(self, w, h):
+        """按固定逻辑坐标摆放当前页控件。"""
+        pad, lw, eh = sc(14), sc(140), sc(26)
+        bw = sc(108)          # 5 个按钮一行也放得下
+        # 顶栏
+        tab_bw = sc(116)
+        for i in range(3):
+            hw = self._ws_ctls.get(100 + i)
+            if hw and _user32.IsWindow(hw):
+                _user32.MoveWindow(hw, pad + i * (tab_bw + sc(8)), sc(10),
+                                   tab_bw, sc(28), True)
+        close = self._ws_ctls.get(199)
+        if close and _user32.IsWindow(close):
+            _user32.MoveWindow(close, w - pad - sc(76), sc(10),
+                               sc(76), sc(28), True)
+        tab = self._ws_tab
+        if tab == 0:
+            y = sc(50)
+            for cid in (2000, 1010, 2001, 1011, 2002, 1012,
+                        2003, 1013, 2004, 1014):
+                hw = self._ws_ctls.get(cid)
+                if not hw or not _user32.IsWindow(hw):
+                    continue
+                if cid >= 2000:
+                    _user32.MoveWindow(hw, pad, y + sc(4), lw, sc(20), True)
+                else:
+                    _user32.MoveWindow(hw, pad + lw + sc(8), y,
+                                       w - pad * 2 - lw - sc(8), eh, True)
+                    y += eh + sc(8)
+            by = y + sc(4)
+            for i, cid in enumerate((110, 111, 112, 113, 114)):
+                hw = self._ws_ctls.get(cid)
+                if hw and _user32.IsWindow(hw):
+                    _user32.MoveWindow(hw, pad + i * (bw + sc(4)), by,
+                                       bw, sc(28), True)
+            ly = by + sc(38)
+            st = self._ws_ctls.get(2005)
+            if st and _user32.IsWindow(st):
+                _user32.MoveWindow(st, pad, ly, w - pad * 2, sc(18), True)
+            lb = self._ws_ctls.get(1040)
+            if lb and _user32.IsWindow(lb):
+                _user32.MoveWindow(lb, pad, ly + sc(22),
+                                   w - pad * 2, max(sc(60), h - ly - sc(34)), True)
+        elif tab == 1:
+            y = sc(56)
+            for cid in (2010, 1020, 2011, 1021, 2012, 1022, 2013, 1023):
+                hw = self._ws_ctls.get(cid)
+                if not hw or not _user32.IsWindow(hw):
+                    continue
+                if cid >= 2000:
+                    _user32.MoveWindow(hw, pad, y + sc(4), w - pad * 2 - sc(30), sc(20), True)
+                else:
+                    _user32.MoveWindow(hw, pad, y, sc(160), eh, True)
+                    y += eh + sc(16)
+            by = y + sc(10)
+            for i, cid in enumerate((120, 121, 122, 124)):
+                hw = self._ws_ctls.get(cid)
+                if hw and _user32.IsWindow(hw):
+                    _user32.MoveWindow(hw, pad + i * (bw + sc(4)), by,
+                                       bw, sc(28), True)
+            st = self._ws_ctls.get(2014)
+            if st and _user32.IsWindow(st):
+                _user32.MoveWindow(st, pad, by + sc(40), w - pad * 2, sc(20), True)
+        else:
+            y = sc(50)
+            for cid in (2020, 1030, 2021, 1031, 2022, 1032, 2023):
+                hw = self._ws_ctls.get(cid)
+                if not hw or not _user32.IsWindow(hw):
+                    continue
+                if cid >= 2000:
+                    _user32.MoveWindow(hw, pad, y + sc(2), w - pad * 2, sc(18), True)
+                else:
+                    _user32.MoveWindow(hw, pad, y + sc(20), w - pad * 2, eh, True)
+                    y += eh + sc(26)
+            cb = self._ws_ctls.get(1034)
+            if cb and _user32.IsWindow(cb):
+                _user32.MoveWindow(cb, pad, y, sc(150), sc(24), True)
+            by = y + sc(30)
+            for i, cid in enumerate((130, 131, 132, 133, 134, 135)):
+                hw = self._ws_ctls.get(cid)
+                if hw and _user32.IsWindow(hw):
+                    _user32.MoveWindow(hw, pad + (i % 3) * (bw + sc(4)),
+                                       by + (i // 3) * (sc(30) + sc(4)),
+                                       bw, sc(28), True)
+            ly = by + sc(72)
+            st = self._ws_ctls.get(2024)
+            if st and _user32.IsWindow(st):
+                _user32.MoveWindow(st, pad, ly, w - pad * 2, sc(18), True)
+            lb = self._ws_ctls.get(1041)
+            if lb and _user32.IsWindow(lb):
+                _user32.MoveWindow(lb, pad, ly + sc(22),
+                                   w - pad * 2, max(sc(50), h - ly - sc(34)), True)
+
+    def _ws_refresh_lists(self):
+        """刷新人格卡与小剧场列表（分享码导入后也会调用）。"""
+        try:
+            self._ws_list_clear(1040)
+            for c in pet_extra.load_custom_personas(DATA_DIR):
+                self._ws_list_add(1040, "%s · %s" % (c["name"], c.get("title", "")))
+            self._ws_list_clear(1041)
+            for s in pet_extra.load_skit_list(DATA_DIR):
+                self._ws_list_add(1041, "%s · %s" % (s["title"], s.get("topic", "")))
+        except Exception:
+            pass
+
+    def _ws_load_selected(self, cid):
+        idx = self._ws_list_sel(cid)
+        if idx < 0:
+            return
+        try:
+            if cid == 1040:
+                cards = pet_extra.load_custom_personas(DATA_DIR)
+                if idx < len(cards):
+                    c = cards[idx]
+                    self._ws_set(1010, c["name"])
+                    self._ws_set(1011, c["title"])
+                    self._ws_set(1012, c["style"])
+                    self._ws_set(1013, c["catch"])
+                    self._ws_set(1014, "%d,%d,%d" % tuple(c["rgb"]))
+            elif cid == 1041:
+                skits = pet_extra.load_skit_list(DATA_DIR)
+                if idx < len(skits):
+                    s = skits[idx]
+                    self._ws_set(1030, s["title"])
+                    self._ws_set(1031, ",".join(s["cast"]))
+                    self._ws_set(1032, s["topic"])
+                    self._ws_set(1033, "\r\n".join(
+                        "%s|%s" % (a["speaker"], a["text"]) for a in s["acts"]))
+                    cb = self._ws_ctls.get(1034)
+                    if cb and _user32.IsWindow(cb):
+                        _user32.SendMessageW(cb, BM_SETCHECK,
+                                             BST_CHECKED if s["random"] else 0, 0)
+        except Exception:
+            pass
+
+    def _ws_form(self, kind):
+        if kind == "persona":
+            return {"name": self._ws_edit(1010), "title": self._ws_edit(1011),
+                    "style": self._ws_edit(1012), "catch": self._ws_edit(1013),
+                    "rgb": self._ws_edit(1014)}
+        if kind == "tint":
+            return {"name": self._ws_edit(1020), "r": self._ws_edit(1021),
+                    "g": self._ws_edit(1022), "b": self._ws_edit(1023)}
+        cb = self._ws_ctls.get(1034)
+        rnd = bool(cb and _user32.IsWindow(cb)
+                   and _user32.SendMessageW(cb, BM_GETCHECK, 0, 0) == BST_CHECKED)
+        return {"title": self._ws_edit(1030), "cast": self._ws_edit(1031),
+                "topic": self._ws_edit(1032), "acts": self._ws_edit(1033),
+                "random": rnd}
+
+    def _ws_do(self, cid):
+        """工坊按钮分发。"""
+        try:
+            if 100 <= cid <= 102:
+                self._ws_apply_tab(cid - 100)
+                return
+            if cid == 199:
+                _user32.DestroyWindow(self.workshop_hwnd)
+                return
+            if cid == 110:
+                ok, msg, _ = workshop_save_persona(DATA_DIR, self._ws_form("persona"))
+                self._hint(msg)
+                if ok:
+                    self._ws_refresh_lists()
+            elif cid in (111, 121, 131):
+                kind = {111: "persona", 121: "tint", 131: "skit"}[cid]
+                try:
+                    code = workshop_code(kind, self._ws_form(kind))
+                except ValueError as e:
+                    self._hint("生成分享码失败：%s" % str(e)[:24])
+                    return
+                self._ws_copy_code(code)
+            elif cid in (112, 122, 132):
+                self._hint(self._apply_workshop_code(self._read_clipboard_text()))
+            elif cid in (114, 124, 135):
+                kind = {114: "persona", 124: "tint", 135: "skit"}[cid]
+                try:
+                    code = workshop_code(kind, self._ws_form(kind))
+                except ValueError as e:
+                    self._hint("生成分享码失败：%s" % str(e)[:24])
+                    return
+                self._ws_share_to_room(code)
+            elif cid == 113:
+                idx = self._ws_list_sel(1040)
+                cards = pet_extra.load_custom_personas(DATA_DIR)
+                if 0 <= idx < len(cards):
+                    gone = cards.pop(idx)["name"]
+                    pet_extra.save_custom_personas(DATA_DIR, cards)
+                    pet_extra.register_custom_personas(cards)
+                    self._ws_refresh_lists()
+                    self._hint("人格卡「%s」已删除" % gone)
+                else:
+                    self._hint("先选中一张人格卡")
+            elif cid == 120:
+                ok, msg, _ = workshop_save_tint(
+                    DATA_DIR, self._ws_form("tint"), load_cat_image())
+                if ok:
+                    self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                self._hint(msg)
+            elif cid == 130:
+                ok, msg, _ = workshop_save_skit(DATA_DIR, self._ws_form("skit"))
+                self._hint(msg)
+                if ok:
+                    self._ws_refresh_lists()
+            elif cid == 133:
+                try:
+                    idx = self._ws_list_sel(1041)
+                    skits = pet_extra.load_skit_list(DATA_DIR)
+                    if 0 <= idx < len(skits):
+                        sk = skits[idx]
+                    else:
+                        sk = workshop_skit_from_form(self._ws_form("skit"))
+                except ValueError as e:
+                    self._hint("小剧场有误：%s" % str(e)[:24])
+                    return
+                self._open_otherworld()
+                try:
+                    plan = pet_extra.skit_run_plan(sk)
+                    by = {r.get("mode"): r for r in self.ow_residents}
+                    self.ow_skit_queue = [
+                        (by.get(m, {}).get("name", m), t,
+                         by.get(m, {}).get("rgb", (230, 230, 230)))
+                        for m, t in plan]
+                except Exception:
+                    pass
+                self._hint("小剧场「%s」开演啦～" % sk["title"])
+            elif cid == 134:
+                idx = self._ws_list_sel(1041)
+                skits = pet_extra.load_skit_list(DATA_DIR)
+                if 0 <= idx < len(skits):
+                    gone = skits.pop(idx)["title"]
+                    pet_extra.save_skit_list(DATA_DIR, skits)
+                    self._ws_refresh_lists()
+                    self._hint("小剧场「%s」已删除" % gone)
+                else:
+                    self._hint("先选中一个小剧场")
+        except ValueError as e:
+            self._hint("工坊内容有误：%s" % str(e)[:24])
+        except Exception as e:
+            self._hint("工坊出错了：%s" % str(e)[:20])
+
+    def _ws_copy_code(self, code):
+        if self._write_clipboard_text(code):
+            self._hint("分享码已复制，可粘贴给朋友或留着自己导入")
+        else:
+            self._hint("复制失败，请检查剪贴板权限")
+
+    def _ws_share_to_room(self, code):
+        try:
+            nm = getattr(self, "nm", None)
+            ok = bool(nm and nm.send_game(
+                {"t": "v2_share", "code": code, "from": self.name}))
+            self._hint("已送给暗号房间的朋友～" if ok
+                       else "不在暗号房间里，分享码已放到剪贴板")
+            if not ok:
+                self._ws_copy_code(code)
+        except Exception:
+            self._hint("送朋友失败，改用复制分享码")
+            self._ws_copy_code(code)
+
+    def _workshop_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self.workshop_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            if msg == WM_COMMAND:
+                cid = wp & 0xFFFF
+                ev = wp >> 16
+                if ev == BN_CLICKED:
+                    self._ws_do(cid)
+                    return 0
+                if ev == LBN_SELCHANGE and cid in (1040, 1041):
+                    self._ws_load_selected(cid)
+                    return 0
+            elif msg == WM_SIZE:
+                self._ws_layout(int(ctypes.c_short(lp & 0xFFFF).value),
+                                int(ctypes.c_short((lp >> 16) & 0xFFFF).value))
+                return 0
+            elif msg in (WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC):
+                return _gdi32.GetStockObject(WHITE_BRUSH)
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            elif msg == WM_DESTROY:
+                if self.workshop_hwnd == hwnd:
+                    self.workshop_hwnd = None
+                    self._ws_ctls = {}
+                return 0
+        except Exception:
+            if DEBUG:
+                import traceback
+                traceback.print_exc()
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     # ---------------- v1.6：串门暗号输入窗 ----------------
     def _open_room_dialog(self):
@@ -8169,6 +8809,39 @@ def _selftest():
     print("  v2.0 checks: 数据层（关系网/自治/场景/人格卡/分享码/剧情包）OK")
     assert pet_extra.v2_storage_check(), "v2.1 工坊存储自检失败"
     print("  v2.1 checks: 工坊存储（人格卡/调色皮肤）OK")
+    # ---- v2.8.7：Windows 本机创作工坊（人格卡 / 调色皮肤 / 小剧场） ----
+    assert CMD_WORKSHOP == 579
+    assert hasattr(PetApp, "_open_workshop") and hasattr(PetApp, "_workshop_wndproc")
+    assert hasattr(PetApp, "_write_clipboard_text") and hasattr(PetApp, "_apply_workshop_code")
+    import tempfile as _tf
+    import shutil as _sh
+    _wd = _tf.mkdtemp(prefix="tuanzi_win_workshop_")
+    try:
+        _pf = {"name": "小侦探", "title": "爱查案", "style": "冷静提问",
+               "catch": "线索呢？", "rgb": "210,225,240"}
+        _ok, _msg, _cards = workshop_save_persona(_wd, _pf)
+        assert _ok and len(_cards) == 1
+        _pcode = workshop_code("persona", _pf)
+        assert _pcode.startswith("TZ2:P:")
+        assert pet_extra.persona_import_code(_pcode)["name"] == "小侦探"
+        _tff = {"name": "薄荷绿", "r": "82", "g": "116", "b": "102"}
+        _ok, _msg, _pre = workshop_save_tint(_wd, _tff)
+        assert _ok and _pre["r"] == 0.82
+        _scode = workshop_code("tint", _tff)
+        assert pet_extra.skin_import_code(_scode)["name"] == "薄荷绿"
+        _img = Image.new("RGBA", (24, 24), (200, 180, 160, 255))
+        _ok2, _nm2, _ = workshop_save_tint(_wd, _tff, _img)
+        assert _ok2 and _nm2 in pet_extra.list_custom_skins(_wd)
+        _skf = {"title": "嘴替与资料员", "cast": "rant, search",
+                "topic": "谁的瓜子更香",
+                "acts": "rant|我先说！\nsearch|查过了，是我。", "random": False}
+        _ok, _msg, _sks = workshop_save_skit(_wd, _skf)
+        assert _ok and len(_sks) == 1 and len(_sks[0]["acts"]) == 2
+        _kcode = workshop_code("skit", _skf)
+        assert pet_extra.skit_import_code(_kcode)["title"] == "嘴替与资料员"
+    finally:
+        _sh.rmtree(_wd, ignore_errors=True)
+    print("  v2.8.7 checks: Win 创作工坊（三类表单/保存/分享码）OK")
     _cc = [{"name": "小侦探", "title": "爱查案", "style": "冷静提问",
             "catch": "线索呢？", "rgb": "210,225,240"}]
     _cms = pet_extra.register_custom_personas(_cc)
