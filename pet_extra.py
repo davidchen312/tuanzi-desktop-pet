@@ -8334,7 +8334,12 @@ def material_bubble_border(material):
 
 
 def material_gloss_image(img, material, strength=1.0):
-    """给高光材质叠一层柔和高光（低光泽材质原样返回）。"""
+    """给高光材质叠一层顶缘柔光（低光泽材质原样返回）。
+
+    v2.8.12：原来在脸部偏上叠的白色椭圆，在深色/黑色皮肤上会显成
+    一团明显的灰白圆斑（用户说的「脸上的白点」）。改为只沿头顶/
+    耳朵上缘铺一条很淡的渐变光泽，不落在脸部中央。
+    """
     m = SKIN_MATERIALS.get(material) or SKIN_MATERIALS["velvet"]
     gloss = float(m["gloss"]) * float(strength)
     if gloss <= 0.01:
@@ -8348,11 +8353,14 @@ def material_gloss_image(img, material, strength=1.0):
         x0, y0, x1, y1 = box
         w, h = max(1, x1 - x0), max(1, y1 - y0)
         hl = Image.new("RGBA", out.size, (0, 0, 0, 0))
-        ImageDraw.Draw(hl).ellipse(
-            (x0 + int(w * 0.24), y0 + int(h * 0.12),
-             x0 + int(w * 0.62), y0 + int(h * 0.44)),
-            fill=(255, 255, 255, int(90 * gloss)))
-        hl = hl.filter(ImageFilter.GaussianBlur(max(1, int(w * 0.045))))
+        d = ImageDraw.Draw(hl)
+        for i in range(12):
+            t = i / 12.0
+            yy = y0 + int(h * (0.01 + 0.14 * t))
+            d.line([(x0, yy), (x1, yy)],
+                   fill=(255, 255, 255, int(30 * gloss * (1 - t))),
+                   width=max(1, int(h * 0.025)))
+        hl = hl.filter(ImageFilter.GaussianBlur(max(2, int(h * 0.018))))
         from PIL import ImageChops
         hl.putalpha(ImageChops.multiply(hl.split()[3], alpha))
         return Image.alpha_composite(out, hl)
@@ -8806,34 +8814,19 @@ def v2811_checks():
     return True
 
 
-# ---------- v2.8.12：原图脸上白点彻底去除（防回归） ----------
-EYE_CATCHLIGHT_BOXES = ((71, 81, 77, 86), (124, 79, 130, 85))
-FOREHEAD_GLINT_BOXES = ((86, 62, 91, 73, 132.0, 135),
-                        (107, 62, 112, 71, 124.0, 130))
-
-
-def eye_dot_checks(base_dir=None):
-    """校验 assets/cat.png 的脸上不再有显眼白点。
-
-    原照片两眼内各有一小块天然高光、额头两道虎斑偏白，放大到桌面尺寸后
-    会显成"白点"；v2.8.12 在源图上柔化覆盖，并移除眼部高光绘制死代码。
-    """
+# ---------- v2.8.12：材质高光不得在脸上形成白点（防回归） ----------
+def face_gloss_checks():
+    """黑底上叠各高光材质，脸部中央不得出现明显亮斑。"""
     from PIL import Image
-    import os
-    root = base_dir or os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(root, "assets", "cat.png")
-    assert os.path.isfile(path), path
-    im = Image.open(path).convert("RGB")
-    assert im.size == (200, 200), im.size
-    px = im.load()
-    for x0, y0, x1, y1 in EYE_CATCHLIGHT_BOXES:
-        vals = [sum(px[x, y]) // 3
-                for y in range(y0, y1) for x in range(x0, x1)]
-        assert sum(vals) / len(vals) <= 48.0, (x0, y0, "eye catchlight returned")
-        assert max(vals) <= 70, (x0, y0, "bright pixel in eye")
-    for x0, y0, x1, y1, cap_mean, cap_max in FOREHEAD_GLINT_BOXES:
-        vals = [sum(px[x, y]) // 3
-                for y in range(y0, y1) for x in range(x0, x1)]
-        assert sum(vals) / len(vals) <= cap_mean, (x0, y0, "forehead glint returned")
-        assert max(vals) <= cap_max, (x0, y0, "bright pixel on forehead")
+    base = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    ImageDraw.Draw(base).ellipse((38, 27, 168, 175), fill=(0, 0, 0, 255))
+    p = base.load()
+    for key in ("porcelain", "jelly", "glass", "metal"):
+        out = material_gloss_image(base, key)
+        q = out.load()
+        diffs = [sum(q[x, y][:3]) - sum(p[x, y][:3])
+                 for y in range(60, 130) for x in range(60, 140)]
+        assert max(diffs) <= 12, (key, "face glare returned")
+        assert sum(diffs) / len(diffs) <= 3.0, (key, "face too bright")
+    assert material_gloss_image(base, "velvet") is base
     return True

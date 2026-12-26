@@ -120,6 +120,7 @@ CFG = {
     "persona_skin_enabled": True,  # v1.19.1：切面具时猫染成气泡同色系
     "persona_tint_level": "vivid",  # v2.8.4 灵感 4：面具本色浓淡
     "weather_skin_enabled": False,  # v2.8.11：气象皮肤（随天气/昼夜变色）
+    "custom_skin_material": "",     # v2.8.12：材质手感（空 = 自动按皮肤）
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -547,6 +548,7 @@ CMD_POSTCARD = 647                    # v2.8.4 灵感 1：月底明信片
 CMD_MOOD_WEATHER = 648                # v2.8.4 灵感 5：团子今天的状态
 CMD_DEV_TAG = 650                     # v2.8.4：极隐蔽开发者模式入口（连点 build）
 CMD_TINT_LEVEL_BASE = 651             # v2.8.4 灵感 4：面具本色浓淡三档
+CMD_MATERIAL_BASE = 656               # v2.8.12：材质手感（656=自动，657~661 五款）
 
 # v1.7.6：皮肤 = 一组强色调倍率（和心情色调同一渲染机制，但浓很多）
 SKIN_OPTIONS = [
@@ -2386,6 +2388,9 @@ class PetApp:
         # v2.8.4 灵感 4：面具本色浓淡三档（同步到渲染层 CFG）
         CFG["persona_tint_level"] = pet_extra.normalize_persona_tint_level(
             self.state.get("persona_tint_level", "vivid"))
+        _cm = str(self.state.get("custom_skin_material", "") or "").strip().lower()
+        CFG["custom_skin_material"] = (
+            _cm if _cm in pet_extra.SKIN_MATERIALS else "")
         self.last_user_activity = time.time()
         self._last_cursor_pos = None
         self.gaze_dx = 0.0
@@ -2705,7 +2710,8 @@ class PetApp:
                 json.dump({"auto_walk": bool(self.auto_walk),
                            "life_mode": self.life_mode,
                            "partners_max": pet_extra.MAX_PARTNERS,
-                           "persona_tint_level": CFG.get("persona_tint_level", "vivid")},
+                           "persona_tint_level": CFG.get("persona_tint_level", "vivid"),
+                           "custom_skin_material": CFG.get("custom_skin_material", "")},
                           f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -2842,6 +2848,7 @@ class PetApp:
                     "skin_origin_events": sorted(getattr(
                         self, "skin_origin_events", ())),
                     "persona_tint_level": CFG.get("persona_tint_level", "vivid"),
+                    "custom_skin_material": CFG.get("custom_skin_material", ""),
                     "weather_skin_enabled": bool(
                         CFG.get("weather_skin_enabled", False)),
                     "partner_duties": dict(getattr(
@@ -4206,6 +4213,22 @@ class PetApp:
                     pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv])
             _user32.AppendMenuW(m, MF_POPUP, _sub_tint, "面具本色浓淡 · %s" % (
                 pet_extra.PERSONA_TINT_LEVEL_LABELS.get(_cur_lv, "鲜亮")))
+            # v2.8.12：材质手感（自动 / 绒 / 瓷 / 果冻 / 玻璃 / 金属）
+            _sub_mat = _user32.CreatePopupMenu()
+            _cur_mat = CFG.get("custom_skin_material", "")
+            _mat_labels = ["自动（按皮肤）"] + [
+                pet_extra.SKIN_MATERIALS[k]["label"]
+                for k in pet_extra.SKIN_MATERIAL_ORDER]
+            _mat_keys = [""] + list(pet_extra.SKIN_MATERIAL_ORDER)
+            for _mi, (_mlab, _mkey) in enumerate(zip(_mat_labels, _mat_keys)):
+                _user32.AppendMenuW(
+                    _sub_mat,
+                    MF_STRING | (MF_CHECKED if _mkey == _cur_mat else 0),
+                    CMD_MATERIAL_BASE + _mi, _mlab)
+            _mname = ("自动" if not _cur_mat else
+                      pet_extra.SKIN_MATERIALS.get(_cur_mat, {}).get("label", "自动"))
+            _user32.AppendMenuW(m, MF_POPUP, _sub_mat,
+                                "材质手感 · %s" % _mname)
             item("自动散步：%s" % ("开" if self.auto_walk else "关"),
                  CMD_AUTO_WALK,
                  MF_STRING | (MF_CHECKED if self.auto_walk else 0))
@@ -4521,6 +4544,17 @@ class PetApp:
             self._save_state()
             self._hint("面具本色已调为「%s」" % (
                 pet_extra.PERSONA_TINT_LEVEL_LABELS[_lv]))
+        elif CMD_MATERIAL_BASE <= cmd < CMD_MATERIAL_BASE + 1 + len(pet_extra.SKIN_MATERIAL_ORDER):
+            _mi = cmd - CMD_MATERIAL_BASE
+            _keys = [""] + list(pet_extra.SKIN_MATERIAL_ORDER)
+            _mat = _keys[_mi]
+            CFG["custom_skin_material"] = _mat
+            self._tint_cache.clear()
+            self._sprite_cache.clear()
+            self._save_state()
+            _label = ("自动" if not _mat else
+                      pet_extra.SKIN_MATERIALS[_mat]["label"])
+            self._hint("材质手感已调为「%s」" % _label)
         elif CMD_MASK_PARTNER_BASE <= cmd < CMD_MASK_PARTNER_BASE + len(pet_extra.MODE_SKIN_UI_ORDER):
             # v1.20.1：人格面具伙伴——用面具名加入 bond，主团子按该面具口吻回话
             _idx = cmd - CMD_MASK_PARTNER_BASE
@@ -9624,9 +9658,9 @@ def _selftest():
     assert hasattr(PetApp, "_show_partner_photo")
     assert hasattr(PetApp, "_wardrobe_random_pick")
     print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
-    assert pet_extra.eye_dot_checks(os.path.dirname(os.path.abspath(__file__)))
+    assert pet_extra.face_gloss_checks()
     assert not hasattr(PetApp, "_draw_gaze_eyes")
-    print("  v2.8.12 checks: 脸上白点已清除 OK")
+    print("  v2.8.12 checks: 材质高光无脸部白点 OK")
 
     print("全部自检通过。")
 
