@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.10"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.11"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -119,6 +119,7 @@ CFG = {
     "ai_failover_local": True,
     "persona_skin_enabled": True,  # v1.19.1：切面具时猫染成气泡同色系
     "persona_tint_level": "vivid",  # v2.8.4 灵感 4：面具本色浓淡
+    "weather_skin_enabled": False,  # v2.8.11：气象皮肤（随天气/昼夜变色）
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -523,6 +524,12 @@ CMD_ARCHIVE_EXPORT = 581            # v2.8.8：跨设备存档导出
 CMD_ARCHIVE_IMPORT = 582            # v2.8.8：跨设备存档导入
 CMD_DIAG_EXPORT = 583               # v2.8.10：一键导出诊断信息
 CMD_FEATURE_CATALOG = 584           # v2.8.10：功能总览
+CMD_WEATHER_SKIN = 585              # v2.8.11：气象皮肤开关
+CMD_WARDROBE_RANDOM = 586           # v2.8.11：衣橱随机搭配
+CMD_RELATION_GRAPH = 587            # v2.8.11：伙伴关系图
+CMD_DUTY_ROSTER = 588               # v2.8.11：桌边值班表
+CMD_PARTNER_TRIP = 589              # v2.8.11：派伙伴出差
+CMD_PARTNER_PHOTO = 590             # v2.8.11：伙伴合影
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
 CMD_STORY = 611                      # v2.6：我们的故事
@@ -2346,6 +2353,18 @@ class PetApp:
         self.journal_weather = str(self.state.get("journal_weather", "") or "")
         self.journal_weather_date = str(
             self.state.get("journal_weather_date", "") or "")
+        # v2.8.11：桌边值班表、伙伴出差、气象皮肤设置
+        CFG["weather_skin_enabled"] = bool(
+            self.state.get("weather_skin_enabled", False))
+        self.partner_duties = dict(self.state.get("partner_duties") or {})
+        try:
+            with open(os.path.join(DATA_DIR, "partner_trips.json"),
+                      encoding="utf-8") as _f:
+                self.partner_trips = json.load(_f)
+            if not isinstance(self.partner_trips, dict):
+                self.partner_trips = {}
+        except Exception:
+            self.partner_trips = {}
         # v2.8.4 灵感 3：175 款皮肤获得理由（事件点亮，不限制自由换肤）
         _got0 = self.state.get("skin_origins_got")
         if _got0 is None:
@@ -2744,6 +2763,36 @@ class PetApp:
         self._save_state()
         self._hint("自动散步：" + ("开" if self.auto_walk else "关（伙伴也一起停下）"))
 
+    def save_partner_trips(self):
+        """v2.8.11：出差记录落盘并纳入存档包。"""
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(os.path.join(DATA_DIR, "partner_trips.json"),
+                      "w", encoding="utf-8") as _f:
+                json.dump(getattr(self, "partner_trips", {}) or {},
+                          _f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+
+    def weather_skin_plan(self):
+        """v2.8.11：当前气象皮肤 (rm,gm,bm,名称)。"""
+        if not CFG.get("weather_skin_enabled", False):
+            return (1.0, 1.0, 1.0, "")
+        _today = datetime.date.today().isoformat()
+        _w = (self.journal_weather
+              if self.journal_weather_date == _today else "")
+        _hr = datetime.datetime.fromtimestamp(time.time()).hour
+        _night = bool(getattr(self, "asleep", False)) or _hr >= 22 or _hr < 7
+        return pet_extra.weather_skin_mult(_w, _night)
+
+    def _apply_material_gloss(self, img):
+        try:
+            _mat = pet_extra.skin_material(
+                self.skin, getattr(self, "custom_skin_material", ""))
+            return pet_extra.material_gloss_image(img, _mat)
+        except Exception:
+            return img
+
     def _save_state(self):
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
@@ -2793,6 +2842,10 @@ class PetApp:
                     "skin_origin_events": sorted(getattr(
                         self, "skin_origin_events", ())),
                     "persona_tint_level": CFG.get("persona_tint_level", "vivid"),
+                    "weather_skin_enabled": bool(
+                        CFG.get("weather_skin_enabled", False)),
+                    "partner_duties": dict(getattr(
+                        self, "partner_duties", {}) or {}),
                     "pantry": {k: int(v) for k, v in self.pantry.items()},
                     "favorite_food": self.favorite_food,
                     "snacks": int(self.snacks),
@@ -2801,6 +2854,7 @@ class PetApp:
                     "weather_prop_enabled": bool(self.weather_prop_enabled),
                     "milestones": sorted(self.milestones),
                 }, f, ensure_ascii=False, indent=2)
+            self.save_partner_trips()
         except Exception:
             pass
 
@@ -2944,6 +2998,15 @@ class PetApp:
                     msg = "调色皮肤「%s」已入库" % name[:12]
                 else:
                     msg = "皮肤保存失败：%s" % name[:14]
+            elif code.startswith("TZ2:Z:"):
+                pre = pet_extra.skin_zone_import_code(code)
+                ok, name = pet_extra.custom_skin_save_zoned(
+                    DATA_DIR, pre["name"], pre, load_cat_image())
+                if ok:
+                    self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                    msg = "分区皮肤「%s」已入库" % name[:12]
+                else:
+                    msg = "皮肤保存失败：%s" % name[:14]
             elif code.startswith("TZ2:K:"):
                 sk = pet_extra.skit_import_code(code)
                 skits = pet_extra.load_skit_list(DATA_DIR)
@@ -2955,7 +3018,7 @@ class PetApp:
                 pet_extra.save_skit_list(DATA_DIR, skits)
                 msg = "小剧场「%s」已入库" % sk["title"][:12]
             else:
-                msg = "不认识的分享码（应 TZ2:P:/S:/K: 开头）"
+                msg = "不认识的分享码（应 TZ2:P:/S:/Z:/K: 开头）"
         except ValueError as e:
             msg = "导入失败：%s" % str(e)[:24]
         except Exception:
@@ -3420,6 +3483,14 @@ class PetApp:
             self.weather_prop_date = today_s
             self._save_state()
         self._check_anniversary()
+        # v2.8.11：伙伴出差归来 + 桌边值班台词
+        if getattr(self, "partner_trips", None):
+            _left, _arrived = pet_extra.partner_trip_finish(
+                self.partner_trips, bonds=self.ow_bonds if hasattr(self, "ow_bonds") else None)
+            self.partner_trips = _left
+            self.save_partner_trips()
+            for _ev in _arrived:
+                self._hint(_ev["text"])
         # v2.8.4 灵感 2：面具伙伴之间偶尔互相搭话（主团子转述到气泡）
         if now >= getattr(self, "next_chatter_at", 0):
             self.next_chatter_at = now + random.uniform(240.0, 420.0)
@@ -3430,12 +3501,20 @@ class PetApp:
                 _modes = [_name_to_mode[p.get("name")]
                           for p in _peers
                           if p.get("name") in _name_to_mode]
+                _w_today = (self.journal_weather
+                            if self.journal_weather_date == today_s else "")
+                _due = pet_extra.partner_duty_due(
+                    getattr(self, "partner_duties", {}) or {},
+                    weather=_w_today, mood=self.mood)
+                if _due and random.random() < 0.55:
+                    _d = random.choice(_due)
+                    self._hint(pet_extra.partner_address_line(
+                        _d["mode"], self.bond, _d["line"]))
                 _lines = pet_extra.partner_chatter_line(_modes)
                 if _lines:
                     # v2.8.10：第一句换成该人格对当前天气 × 主人心情的专属反应
                     if _modes:
-                        _w = (self.journal_weather
-                              if self.journal_weather_date == today_s else "")
+                        _w = _w_today
                         _sel = random.choice(_modes)
                         _react = pet_extra.partner_weather_mood_reaction(
                             _sel, _w, self.mood,
@@ -4275,6 +4354,16 @@ class PetApp:
             # v2.8.8：跨设备存档导出 / 导入（也可把 .tzsave 直接拖到团子身上）
             item("导出存档（跨设备迁移）…", CMD_ARCHIVE_EXPORT)
             item("导入存档（自动备份合并）…", CMD_ARCHIVE_IMPORT)
+            # v2.8.11：气象皮肤 / 衣橱随机搭配 / 伙伴新玩法
+            item("气象皮肤：%s" % ("开" if CFG.get("weather_skin_enabled")
+                                  else "关"), CMD_WEATHER_SKIN,
+                 MF_STRING | (MF_CHECKED if CFG.get("weather_skin_enabled")
+                              else 0))
+            item("衣橱随机搭配…", CMD_WARDROBE_RANDOM)
+            item("伙伴关系图…", CMD_RELATION_GRAPH)
+            item("桌边值班表…", CMD_DUTY_ROSTER)
+            item("派伙伴出差…", CMD_PARTNER_TRIP)
+            item("伙伴合影…", CMD_PARTNER_PHOTO)
             # v2.8.10：功能总览 / 一键诊断信息
             item("功能总览…", CMD_FEATURE_CATALOG)
             item("导出诊断信息…", CMD_DIAG_EXPORT)
@@ -4475,6 +4564,18 @@ class PetApp:
             self._open_feature_catalog()
         elif cmd == CMD_DIAG_EXPORT:
             self._export_diagnostics()
+        elif cmd == CMD_WEATHER_SKIN:
+            self._toggle_weather_skin()
+        elif cmd == CMD_WARDROBE_RANDOM:
+            self._wardrobe_random_pick()
+        elif cmd == CMD_RELATION_GRAPH:
+            self._show_relation_graph()
+        elif cmd == CMD_DUTY_ROSTER:
+            self._show_duty_roster()
+        elif cmd == CMD_PARTNER_TRIP:
+            self._send_partner_trip()
+        elif cmd == CMD_PARTNER_PHOTO:
+            self._show_partner_photo()
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -5052,6 +5153,11 @@ class PetApp:
         self.stats["pets"] += 1
         self.note_skin_origin("pet")
         self.last_interact = time.time()
+        # v2.8.11：材质手感——按毛色材质给出专属抚摸反馈
+        if random.random() < 0.4:
+            _mat = pet_extra.skin_material(
+                self.skin, getattr(self, "custom_skin_material", ""))
+            self._hint(pet_extra.material_touch_line(_mat))
         if not self.muted:
             play_beep("purr")
 
@@ -5914,13 +6020,20 @@ class PetApp:
         if _nxt:
             self._chat_log("下一档「%s」还差 %d 款"
                            % (_nxt["title"], _nxt["remain"]))
+        # v2.8.11：里程碑实体化权益与材质手感
+        _perks = pet_extra.milestone_perks(prog["unlocked"])
+        self._chat_log("权益：" + "　".join(
+            ("✓" if p["reached"] else "○") + p["label"] for p in _perks)
+            + "　·　相框：" + pet_extra.milestone_frame_style(
+                prog["unlocked"])["name"])
         for e in entries:
             # v2.8.4 灵感 3：每款皮肤显示获得理由与点亮状态
             _orig = pet_extra.skin_origin(e["name"])
             _got = (pet_extra.dev_mode_enabled()
                     or e["name"] in self.skin_origins_got)
-            _suffix = "　[来历·%s] %s" % (
-                "已点亮" if _got else "未点亮", _orig["reason"])
+            _suffix = "　[来历·%s] %s　[材质·%s]" % (
+                "已点亮" if _got else "未点亮", _orig["reason"],
+                e["material_label"])
             if e["is_current"]:
                 self._chat_log("[在用] %s %s %s%s" %
                                (e["name"], e["stars"], e["label"], _suffix))
@@ -6476,7 +6589,8 @@ class PetApp:
         B = BS_PUSHBUTTON | WS_TABSTOP
         L = LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP
         # 顶栏页签
-        for cid, label in ((100, "【人格卡】"), (101, "调色皮肤"), (102, "小剧场")):
+        for cid, label in ((100, "【人格卡】"), (101, "调色皮肤"),
+                           (102, "小剧场"), (103, "分区染色")):
             ctl("BUTTON", label, B, cid, -1)
         # 页 0：人格卡
         ctl("STATIC", "名字（最多 12 字）：", S, 2000, 0)
@@ -6524,6 +6638,20 @@ class PetApp:
             ctl("BUTTON", label, B, cid, 2)
         ctl("STATIC", "已保存的小剧场（里世界也会随机上演）：", S, 2024, 2)
         ctl("LISTBOX", "", L, 1041, 2)
+        # 页 3：分区染色（v2.8.11）
+        ctl("STATIC", "皮肤名字：", S, 2030, 3)
+        ctl("EDIT", "我的三花", E, 1050, 3)
+        ctl("STATIC", "模板名（三花拼色/雪顶渐层/围巾撞色/面具反差）：", S, 2031, 3)
+        ctl("EDIT", "三花拼色", E, 1051, 3)
+        for i, zk in enumerate(pet_extra.SKIN_ZONES):
+            ctl("STATIC", "%s（R,G,B 倍率 10~200）：" % pet_extra.SKIN_ZONE_LABELS[zk],
+                S, 2032 + i, 3)
+            ctl("EDIT", "100,100,100", E, 1052 + i, 3)
+        for cid, label in ((140, "保存分区皮肤"), (141, "套用模板"),
+                           (142, "导出分享码"), (143, "导入剪贴板")):
+            ctl("BUTTON", label, B, cid, 3)
+        ctl("STATIC", "五区独立上色；保存后自动进图鉴，可导出 TZ2:Z: 分享码。",
+            S, 2037, 3)
         # 底部关闭
         ctl("BUTTON", "关闭", B, 199, -1)
         self._ws_apply_tab(0)
@@ -6566,12 +6694,13 @@ class PetApp:
     def _ws_apply_tab(self, tab):
         """切换工坊页签，只显示当前页的控件。"""
         self._ws_tab = int(tab)
-        for i, label in enumerate(("【人格卡】", "调色皮肤", "小剧场")):
+        for i, label in enumerate(("【人格卡】", "调色皮肤", "小剧场",
+                                   "分区染色")):
             hw = self._ws_ctls.get(100 + i)
             if hw and _user32.IsWindow(hw):
                 _user32.SetWindowTextW(hw, ("【%s】" % label.strip("【】"))
                                        if i == self._ws_tab else label)
-        for t in (0, 1, 2):
+        for t in (0, 1, 2, 3):
             show = SW_SHOWNORMAL if t == self._ws_tab else SW_HIDE
             for cid in self._ws_ctls.get("_tab_%d" % t, ()):
                 hw = self._ws_ctls.get(cid)
@@ -6587,8 +6716,8 @@ class PetApp:
         pad, lw, eh = sc(14), sc(140), sc(26)
         bw = sc(108)          # 5 个按钮一行也放得下
         # 顶栏
-        tab_bw = sc(116)
-        for i in range(3):
+        tab_bw = sc(112)
+        for i in range(4):
             hw = self._ws_ctls.get(100 + i)
             if hw and _user32.IsWindow(hw):
                 _user32.MoveWindow(hw, pad + i * (tab_bw + sc(8)), sc(10),
@@ -6645,6 +6774,38 @@ class PetApp:
             st = self._ws_ctls.get(2014)
             if st and _user32.IsWindow(st):
                 _user32.MoveWindow(st, pad, by + sc(40), w - pad * 2, sc(20), True)
+        elif tab == 3:
+            y = sc(50)
+            for cid in (2030, 1050, 2031, 1051):
+                hw = self._ws_ctls.get(cid)
+                if not hw or not _user32.IsWindow(hw):
+                    continue
+                if cid >= 2000:
+                    _user32.MoveWindow(hw, pad, y + sc(2), sc(150), sc(18), True)
+                else:
+                    _user32.MoveWindow(hw, pad + sc(156), y,
+                                       w - pad * 2 - sc(156), eh, True)
+                    y += eh + sc(8)
+            for i in range(len(pet_extra.SKIN_ZONES)):
+                for cid, tx in ((2032 + i, pad),
+                                (1052 + i, pad + sc(156))):
+                    hw = self._ws_ctls.get(cid)
+                    if hw and _user32.IsWindow(hw):
+                        _user32.MoveWindow(hw, tx, y + sc(2),
+                                           sc(150) if cid >= 2000
+                                           else w - pad * 2 - sc(156),
+                                           sc(18) if cid >= 2000 else eh, True)
+                y += eh + sc(8)
+            by = y + sc(6)
+            for i, cid in enumerate((140, 141, 142, 143)):
+                hw = self._ws_ctls.get(cid)
+                if hw and _user32.IsWindow(hw):
+                    _user32.MoveWindow(hw, pad + i * (bw + sc(4)), by,
+                                       bw, sc(28), True)
+            st = self._ws_ctls.get(2037)
+            if st and _user32.IsWindow(st):
+                _user32.MoveWindow(st, pad, by + sc(38),
+                                   w - pad * 2, sc(20), True)
         else:
             y = sc(50)
             for cid in (2020, 1030, 2021, 1031, 2022, 1032, 2023):
@@ -6717,6 +6878,19 @@ class PetApp:
         except Exception:
             pass
 
+    def _ws_zone_form(self):
+        """v2.8.11：从分区染色页读出 5 区倍率预设。"""
+        zones = {}
+        for i, zk in enumerate(pet_extra.SKIN_ZONES):
+            parts = []
+            for x in self._ws_edit(1052 + i).split(","):
+                try:
+                    parts.append(int(float(x.strip())) / 100.0)
+                except Exception:
+                    pass
+            zones[zk] = tuple((parts + [1.0, 1.0, 1.0])[:3])
+        return pet_extra.skin_zone_preset(self._ws_edit(1050), zones)
+
     def _ws_form(self, kind):
         if kind == "persona":
             return {"name": self._ws_edit(1010), "title": self._ws_edit(1011),
@@ -6735,7 +6909,7 @@ class PetApp:
     def _ws_do(self, cid):
         """工坊按钮分发。"""
         try:
-            if 100 <= cid <= 102:
+            if 100 <= cid <= 103:
                 self._ws_apply_tab(cid - 100)
                 return
             if cid == 199:
@@ -6781,6 +6955,37 @@ class PetApp:
                 if ok:
                     self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
                 self._hint(msg)
+            elif cid == 140:
+                pre = self._ws_zone_form()
+                ok, nm = pet_extra.custom_skin_save_zoned(
+                    DATA_DIR, pre["name"], pre, load_cat_image())
+                if ok:
+                    self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                self._hint("分区皮肤「%s」已保存" % nm if ok else nm)
+            elif cid == 141:
+                tpl = self._ws_edit(1051).strip()
+                hit = next((zm for name, zm in pet_extra.SKIN_ZONE_TEMPLATES
+                            if name == tpl or name in tpl or tpl in name), None)
+                if hit is None:
+                    self._hint("模板名可用：%s" % "、".join(
+                        x[0] for x in pet_extra.SKIN_ZONE_TEMPLATES))
+                else:
+                    for i, zk in enumerate(pet_extra.SKIN_ZONES):
+                        rgb = hit.get(zk, (1.0, 1.0, 1.0))
+                        self._ws_set(1052 + i, "%d,%d,%d" % tuple(
+                            int(round(v * 100)) for v in rgb))
+                    self._hint("已套用模板「%s」" % tpl)
+            elif cid == 142:
+                self._ws_copy_code(
+                    pet_extra.skin_zone_share_code(self._ws_zone_form()))
+            elif cid == 143:
+                pre = pet_extra.skin_zone_import_code(
+                    self._read_clipboard_text())
+                self._ws_set(1050, pre["name"])
+                for i, zk in enumerate(pet_extra.SKIN_ZONES):
+                    self._ws_set(1052 + i, "%d,%d,%d" % tuple(
+                        int(round(v * 100)) for v in pre["z"][zk]))
+                self._hint("已导入分区配色「%s」" % pre["name"])
             elif cid == 130:
                 ok, msg, _ = workshop_save_skit(DATA_DIR, self._ws_form("skit"))
                 self._hint(msg)
@@ -6876,6 +7081,132 @@ class PetApp:
         return _user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     # ---------------- v1.6：串门暗号输入窗 ----------------
+    # ---------------- v2.8.11：皮肤四项 + 伙伴四项 ----------------
+    def _ow_bonds(self):
+        try:
+            with open(os.path.join(DATA_DIR, pet_extra.OW_BOND_FILE),
+                      encoding="utf-8") as _f:
+                _d = json.load(_f)
+            if isinstance(_d, dict):
+                _base = pet_extra.ow_initial_bonds()
+                _base.update({str(k): v for k, v in _d.items()
+                              if isinstance(v, (int, float))})
+                return _base
+        except Exception:
+            pass
+        return pet_extra.ow_initial_bonds()
+
+    def _active_partner_modes(self):
+        _map = {pet_extra.partner_mask_name(m): m
+                for m in pet_extra.MODE_SKIN_UI_ORDER}
+        return list(dict.fromkeys(
+            _map[p.get("name")] for p in self._game_companions()
+            if p.get("name") in _map))
+
+    def _toggle_weather_skin(self):
+        CFG["weather_skin_enabled"] = not CFG.get("weather_skin_enabled", False)
+        self._tint_cache.clear()
+        self._sprite_cache.clear()
+        _on = CFG["weather_skin_enabled"]
+        self._hint("气象皮肤已%s · %s" % (
+            "开启" if _on else "关闭",
+            self.weather_skin_plan()[3] if _on else "恢复原色"))
+        self._save_state()
+
+    def _wardrobe_random_pick(self):
+        _entries = pet_extra.codex_entries(
+            [_n for _n, _ in SKIN_OPTIONS], self.stats,
+            self.days_together(), self.skin)
+        _prog = pet_extra.codex_progress(_entries)
+        _perks = pet_extra.milestone_perks(_prog["unlocked"])
+        if not _perks[2]["reached"]:
+            self._hint("收集满 50 款皮肤解锁「衣橱随机搭配」，当前 %d/50"
+                       % _prog["unlocked"])
+            return
+        _lit = [e["name"] for e in _entries if e["unlocked"]]
+        _picks = pet_extra.wardrobe_random_pick(
+            _lit, _prog["unlocked"], count=3 if _perks[3]["reached"] else 1)
+        if _picks:
+            self.apply_skin(_picks[0])
+            self._hint("衣橱随机搭配：「%s」%s" % (
+                _picks[0], ("（备选：%s）" % "、".join(_picks[1:]))
+                if len(_picks) > 1 else ""))
+
+    def _show_relation_graph(self):
+        _g = pet_extra.relation_graph(
+            self._active_partner_modes(), self._ow_bonds())
+        self._open_chat(welcome=False)
+        if self.chat_hwnd:
+            for _line in pet_extra.relation_graph_text(_g).splitlines():
+                self._chat_log(_line)
+        try:
+            _img = pet_extra.draw_relation_graph(_g, width=560,
+                                                 cat_name=self.name)
+            out = os.path.join(DATA_DIR, "exports")
+            os.makedirs(out, exist_ok=True)
+            path = os.path.join(out, "伙伴关系图.png")
+            _img.save(path)
+            os.startfile(out)
+            self._hint("关系图已导出：伙伴关系图.png")
+        except Exception:
+            self._hint("伙伴关系图已发到聊天窗")
+        return True
+
+    def _show_duty_roster(self):
+        _modes = self._active_partner_modes()
+        if not _modes:
+            self._hint("先召唤几只面具伙伴，再给它们排值班表吧～")
+            return
+        _duties = dict(getattr(self, "partner_duties", {}) or {})
+        for _m in _modes:
+            if _m not in _duties:
+                _duties[_m] = pet_extra.partner_duty_assign([_m]).get(_m)
+        self.partner_duties = _duties
+        self._save_state()
+        self._open_chat(welcome=False)
+        if self.chat_hwnd:
+            for _line in pet_extra.partner_duty_roster(
+                    {m: _duties.get(m) for m in _modes}).splitlines():
+                self._chat_log(_line)
+        self._hint("桌边值班表已生成（再点一次重新排班）")
+        return True
+
+    def _send_partner_trip(self):
+        _modes = self._active_partner_modes()
+        if not _modes:
+            self._hint("还没有面具伙伴可以派出门哦～")
+            return
+        _mode = random.choice(_modes)
+        _trips = dict(getattr(self, "partner_trips", {}) or {})
+        _trips[_mode] = pet_extra.partner_trip_start(_mode)
+        self.partner_trips = _trips
+        self.save_partner_trips()
+        self._hint("%s出门去「%s」啦，会带回小礼物～" % (
+            _trips[_mode]["name"], _trips[_mode]["dest"]))
+
+    def _show_partner_photo(self):
+        _modes = self._active_partner_modes()
+        _img = pet_extra.draw_partner_group_photo(
+            _modes, cat_img=load_cat_image(), bonds=self._ow_bonds(),
+            width=680, days_together=self.days_together())
+        try:
+            out = os.path.join(DATA_DIR, "exports")
+            os.makedirs(out, exist_ok=True)
+            path = os.path.join(out, "伙伴合影.png")
+            _img.save(path)
+            os.startfile(out)
+            self._hint("伙伴合影已导出：伙伴合影.png")
+        except Exception:
+            pass
+        self._open_chat(welcome=False)
+        if self.chat_hwnd:
+            self._chat_log(pet_extra.partner_photo_caption(
+                _modes, days_together=self.days_together()))
+            for _m in _modes[:6]:
+                self._chat_log(pet_extra.partner_address_line(
+                    _m, self.bond, "今天也在呀～"))
+        return True
+
     def _export_diagnostics(self):
         """v2.8.10：一键导出脱敏诊断信息（版本/模式/数量/完整性/最近异常）。"""
         import datetime as _dt
@@ -7004,6 +7335,14 @@ class PetApp:
             "存档导出 / 导入": ("_export_archive", ()),
             "导出诊断信息": ("_export_diagnostics", ()),
             "功能总览": ("_open_feature_catalog", ()),
+            "气象皮肤": ("_toggle_weather_skin", ()),
+            "分区染色": ("_open_workshop", ()),
+            "材质手感": ("_show_codex", ()),
+            "衣橱随机搭配": ("_wardrobe_random_pick", ()),
+            "伙伴关系图": ("_show_relation_graph", ()),
+            "桌边值班表": ("_show_duty_roster", ()),
+            "派伙伴出差": ("_send_partner_trip", ()),
+            "伙伴合影": ("_show_partner_photo", ()),
         }
         if self._fc_hwnd and _user32.IsWindow(self._fc_hwnd):
             _user32.DestroyWindow(self._fc_hwnd)
@@ -8212,8 +8551,10 @@ class PetApp:
                 level=CFG.get("persona_tint_level", "vivid"))
             if _bt:
                 rm, gm, bm = rm * _bt[0], gm * _bt[1], bm * _bt[2]
+        wr, wg, wb, _ = self.weather_skin_plan()
+        rm, gm, bm = rm * wr, gm * wg, bm * wb
         if rm == 1.0 and gm == 1.0 and bm == 1.0:
-            return self.base
+            return self._apply_material_gloss(self.base)
         key = (round(rm, 3), round(gm, 3), round(bm, 3))
         if key in self._tint_cache:
             return self._tint_cache[key]
@@ -8222,6 +8563,7 @@ class PetApp:
         blut = [min(255, int(v * bm)) for v in range(256)]
         r, g, b, a = self.base.split()
         out = Image.merge("RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+        out = self._apply_material_gloss(out)
         if len(self._tint_cache) > 96:
             self._tint_cache.clear()
         self._tint_cache[key] = out
@@ -8240,8 +8582,10 @@ class PetApp:
                 level=CFG.get("persona_tint_level", "vivid"))
             if _bt:
                 sm = _bt
-        key = (round(tint[0] * sm[0], 3), round(tint[1] * sm[1], 3),
-               round(tint[2] * sm[2], 3), round(sx, 2), round(sy, 2))
+        wr, wg, wb, _ = self.weather_skin_plan()
+        key = (round(tint[0] * sm[0] * wr, 3),
+               round(tint[1] * sm[1] * wg, 3),
+               round(tint[2] * sm[2] * wb, 3), round(sx, 2), round(sy, 2))
         img = self._sprite_cache.get(key)
         if img is None:
             b = self._tinted(tint[0], tint[1], tint[2])
@@ -9281,6 +9625,18 @@ def _selftest():
     app.mood = "委屈"
     assert app.mood_weather()["action"] == "cuddle"
     print("  v2.8.4 checks: 团子心情天气 OK")
+    assert pet_extra.v2811_checks()
+    CFG["weather_skin_enabled"] = True
+    assert app.weather_skin_plan()[0] != 1.0
+    CFG["weather_skin_enabled"] = False
+    assert app.weather_skin_plan()[:3] == (1.0, 1.0, 1.0)
+    assert CMD_WEATHER_SKIN == 585 and CMD_PARTNER_PHOTO == 590
+    assert hasattr(PetApp, "_show_relation_graph")
+    assert hasattr(PetApp, "_show_duty_roster")
+    assert hasattr(PetApp, "_send_partner_trip")
+    assert hasattr(PetApp, "_show_partner_photo")
+    assert hasattr(PetApp, "_wardrobe_random_pick")
+    print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
 
     print("全部自检通过。")
 

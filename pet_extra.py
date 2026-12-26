@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.10"
+APP_VERSION = "2.8.11"
 
 # =============================================================
 #  通用小工具
@@ -2669,12 +2669,16 @@ def codex_entries(skin_names, stats=None, days=1, current=None):
     for name in (skin_names or []):
         r = skin_rarity(name)
         ok, cond = skin_unlocked(name, stats, days)
+        _mat = skin_material(name)
         out.append({
             "name": name,
             "tier": r["tier"],
             "label": r["label"],
             "stars": r["stars"],
             "color": r["color"],
+            "material": _mat,
+            "material_label": SKIN_MATERIALS[_mat]["label"],
+            "border": material_bubble_border(_mat),
             "lore": skin_lore(name),
             "unlocked": bool(ok),
             "cond": cond,
@@ -7260,6 +7264,7 @@ SAVE_EXPORT_FILES = (
     "state.json", "journal.json", "study.json", "social.json",
     "memory.json", "diary.json", "friends.json", "otherworld_bonds.json",
     "custom_personas.json", "skits.json", "companion_policy.json",
+    "partner_trips.json", "skin_studio.json",
 )
 SAVE_EXPORT_DIRS = ("custom_skins", "partners", "journal", "gifts")
 SAVE_PRIVATE_FILES = ("ai.json",)  # 含 API Key，默认不导出
@@ -8042,6 +8047,14 @@ FEATURE_CATALOG = (
     ("系统与数据", "存档导出 / 导入", "导出 .tzsave 带到另一台电脑继续养"),
     ("系统与数据", "导出诊断信息", "打包版本、模式、数量、完整性与最近异常"),
     ("系统与数据", "功能总览", "这一页，搜索并直达所有功能入口"),
+    ("皮肤与人格", "气象皮肤", "按窗外天气与昼夜自动微调毛色，可开关"),
+    ("皮肤与人格", "分区染色", "身体/耳朵/尾巴/配饰/面具分别调色并导出分享码"),
+    ("皮肤与人格", "材质手感", "绒/瓷/果冻/玻璃/金属，抚摸台词与光泽各不同"),
+    ("皮肤与人格", "衣橱随机搭配", "收集里程碑解锁，随机抽取已点亮皮肤"),
+    ("里世界与伙伴", "伙伴关系图", "把人格之间的投缘与拌嘴画成一张关系网"),
+    ("里世界与伙伴", "桌边值班表", "按人设给伙伴派报时、天气、喝水等小职责"),
+    ("里世界与伙伴", "派伙伴出差", "伙伴出门串门，带回纪念品并涨关系值"),
+    ("里世界与伙伴", "伙伴合影", "把在场伙伴排成合影，附专属称呼"),
 )
 
 
@@ -8061,4 +8074,733 @@ def feature_catalog_checks():
     assert len(feature_catalog_filter("存档")) >= 1
     assert len(feature_catalog_filter("不存在的关键词xyz")) == 0
     assert feature_catalog_filter() == list(FEATURE_CATALOG)
+    return True
+
+
+# =====================================================================
+#  v2.8.11：皮肤四项（气象 / 分区染色 / 材质手感 / 里程碑实体化）
+#           + 伙伴四项（关系网 / 值班职责 / 出差旅行 / 合影与称呼）
+#  纯逻辑层：不碰平台 API，两端共用。
+# =====================================================================
+
+# ---------- 皮肤 1：气象皮肤（外部天气 × 时段 → 毛色倍率） ----------
+WEATHER_SKIN_RULES = {
+    "晴":     (1.06, 1.02, 0.94, "晴昼暖阳"),
+    "多云":   (1.01, 1.01, 1.00, "多云柔光"),
+    "阴":     (0.96, 0.98, 1.02, "阴天薄雾"),
+    "雾":     (1.02, 1.02, 1.04, "雾里朦胧"),
+    "小雨":   (0.92, 0.99, 1.09, "雨天微蓝"),
+    "中雨":   (0.90, 0.98, 1.10, "雨中静色"),
+    "大雨":   (0.88, 0.97, 1.12, "骤雨深蓝"),
+    "阵雨":   (0.93, 0.99, 1.08, "阵雨清凉"),
+    "雷阵雨": (0.89, 0.92, 1.10, "雷鸣电光"),
+    "小雪":   (1.05, 1.07, 1.12, "初雪泛白"),
+    "中雪":   (1.06, 1.08, 1.14, "雪日银装"),
+    "大雪":   (1.08, 1.10, 1.16, "大雪素白"),
+    "大风":   (0.98, 1.00, 1.06, "风起清冷"),
+}
+
+
+def weather_skin_mult(weather_desc, night=False):
+    """天气描述 + 是否夜晚 → (rm, gm, bm, 气象皮肤名)；室内无天气时不改变毛色。"""
+    key = str(weather_desc or "").strip()
+    rule = WEATHER_SKIN_RULES.get(key)
+    if rule is None:
+        for k, v in WEATHER_SKIN_RULES.items():
+            if k in key:
+                rule = v
+                break
+    if rule is None:
+        if night:
+            return (0.86, 0.89, 1.03, "夜色静蓝")
+        return (1.0, 1.0, 1.0, "室内恒温")
+    rm, gm, bm, label = rule
+    if night:
+        rm, gm, bm = rm * 0.88, gm * 0.90, bm * 1.03
+        label = "夜·" + label
+    return (round(rm, 3), round(gm, 3), round(bm, 3), label)
+
+
+def weather_skin_checks():
+    assert weather_skin_mult("")[:3] == (1.0, 1.0, 1.0)
+    assert weather_skin_mult("小雨")[2] > 1.0
+    assert weather_skin_mult("大雪")[0] > 1.0
+    _n = weather_skin_mult("晴", True)
+    assert "夜" in _n[3] and _n[0] < weather_skin_mult("晴")[0]
+    assert len(WEATHER_SKIN_RULES) >= 10
+    return True
+
+
+# ---------- 皮肤 2：分区染色（身体 / 耳朵 / 尾巴 / 配饰 / 面具） ----------
+SKIN_ZONES = ("body", "ears", "tail", "accessory", "mask")
+SKIN_ZONE_LABELS = {
+    "body": "身体", "ears": "耳朵", "tail": "尾巴",
+    "accessory": "配饰", "mask": "面具",
+}
+_V2_ZONE_PREFIX = "TZ2:Z:"
+
+
+def _zone_clamp(v):
+    try:
+        return round(max(0.1, min(2.0, float(v))), 3)
+    except Exception:
+        return 1.0
+
+
+def skin_zone_preset(name, zones=None):
+    """构造分区染色预设：zones = {zone: (r,g,b)}，缺省 1.0。"""
+    z = {}
+    for key in SKIN_ZONES:
+        rgb = (zones or {}).get(key, (1.0, 1.0, 1.0))
+        if not isinstance(rgb, (list, tuple)) or len(rgb) < 3:
+            rgb = (1.0, 1.0, 1.0)
+        z[key] = [_zone_clamp(rgb[0]), _zone_clamp(rgb[1]), _zone_clamp(rgb[2])]
+    return {"name": str(name or "分区新皮").strip()[:16] or "分区新皮", "z": z}
+
+
+def skin_zone_mult(pre, zone="body"):
+    p = pre if isinstance(pre, dict) else {}
+    z = p.get("z") if isinstance(p.get("z"), dict) else {}
+    rgb = z.get(zone, (1.0, 1.0, 1.0))
+    if not isinstance(rgb, (list, tuple)) or len(rgb) < 3:
+        rgb = (1.0, 1.0, 1.0)
+    return tuple(_zone_clamp(v) for v in rgb[:3])
+
+
+def skin_zone_share_code(pre):
+    import json as _j
+    p = pre if isinstance(pre, dict) and isinstance(pre.get("z"), dict) else None
+    if p is None:
+        raise ValueError("分区预设非法")
+    clean = skin_zone_preset(p.get("name"), p["z"])
+    raw = _j.dumps(clean, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _V2_ZONE_PREFIX + _v2_b64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def skin_zone_import_code(code):
+    import json as _j
+    s = str(code or "").strip()
+    if not s.startswith(_V2_ZONE_PREFIX):
+        raise ValueError("不是分区染色分享码")
+    try:
+        obj = _j.loads(_v2_b64.urlsafe_b64decode(
+            s[len(_V2_ZONE_PREFIX):].encode("ascii")).decode("utf-8"))
+    except Exception:
+        raise ValueError("分享码损坏")
+    if not isinstance(obj, dict) or not isinstance(obj.get("z"), dict):
+        raise ValueError("分享码内容非法")
+    return skin_zone_preset(obj.get("name"), obj["z"])
+
+
+SKIN_ZONE_TEMPLATES = (
+    ("三花拼色", {"ears": (1.45, 0.72, 0.55), "tail": (1.35, 0.80, 0.60),
+                  "accessory": (0.72, 0.76, 0.85)}),
+    ("雪顶渐层", {"ears": (1.25, 1.28, 1.32), "tail": (1.18, 1.20, 1.26),
+                  "body": (0.94, 0.98, 1.06)}),
+    ("围巾撞色", {"accessory": (1.55, 0.62, 0.68), "mask": (1.06, 1.04, 0.98)}),
+    ("面具反差", {"mask": (0.68, 0.86, 1.38), "ears": (1.24, 1.08, 0.76)}),
+)
+
+
+def skin_zone_masks(img):
+    """按猫图 alpha 包围盒生成 5 个分区蒙版（L 模式，透明区恒为 0）。"""
+    alpha = img.convert("RGBA").split()[3]
+    box = alpha.getbbox()
+    if not box:
+        blank = Image.new("L", img.size, 0)
+        return {k: blank.copy() for k in SKIN_ZONES}
+    x0, y0, x1, y1 = box
+    w = max(1, x1 - x0)
+    h = max(1, y1 - y0)
+    full = Image.new("L", img.size, 0)
+    ImageDraw.Draw(full).rectangle(box, fill=255)
+    masks = {"body": full}
+    ears = Image.new("L", img.size, 0)
+    ImageDraw.Draw(ears).rectangle(
+        (x0, y0, x1, y0 + int(h * 0.30)), fill=255)
+    masks["ears"] = ears
+    tail = Image.new("L", img.size, 0)
+    ImageDraw.Draw(tail).rectangle(
+        (x0 + int(w * 0.68), y0 + int(h * 0.32), x1, y1), fill=255)
+    masks["tail"] = tail
+    acc = Image.new("L", img.size, 0)
+    ImageDraw.Draw(acc).rectangle(
+        (x0 + int(w * 0.22), y0 + int(h * 0.76),
+         x0 + int(w * 0.78), y1), fill=255)
+    masks["accessory"] = acc
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).ellipse(
+        (x0 + int(w * 0.30), y0 + int(h * 0.24),
+         x0 + int(w * 0.70), y0 + int(h * 0.56)), fill=255)
+    masks["mask"] = mask
+    for k, m in masks.items():
+        # 与 alpha 求交，保证透明像素不被染色
+        from PIL import ImageChops
+        masks[k] = ImageChops.multiply(m, alpha)
+    return masks
+
+
+def custom_skin_save_zoned(data_dir, name, zone_pre, base_img=None):
+    """按分区倍率染底图并存为自制皮肤 PNG，返回 (ok, 名字或错误)。"""
+    try:
+        if base_img is None:
+            return (False, "缺底图，请从平台层传入猫图")
+        src = base_img.convert("RGBA")
+        r, g, b, a = src.split()
+        masks = skin_zone_masks(src)
+        cur = src
+        for zone in SKIN_ZONES:
+            rm, gm, bm = skin_zone_mult(zone_pre, zone)
+            if rm == 1.0 and gm == 1.0 and bm == 1.0:
+                continue
+            rlut = [min(255, int(v * rm)) for v in range(256)]
+            glut = [min(255, int(v * gm)) for v in range(256)]
+            blut = [min(255, int(v * bm)) for v in range(256)]
+            dyed = Image.merge("RGBA", (r.point(rlut), g.point(glut), b.point(blut), a))
+            cur = Image.composite(dyed, cur, masks[zone])
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            cur.save(tmp, "PNG")
+            ok, final = import_custom_skin(tmp, data_dir, name)
+            return (ok, final)
+        finally:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+    except Exception as e:
+        return (False, "分区染色保存失败：%s" % e)
+
+
+def skin_zone_checks():
+    pre = skin_zone_preset("三花", {"ears": (1.4, 0.7, 0.6)})
+    assert skin_zone_mult(pre, "ears") == (1.4, 0.7, 0.6)
+    assert skin_zone_mult(pre, "body") == (1.0, 1.0, 1.0)
+    code = skin_zone_share_code(pre)
+    assert code.startswith(_V2_ZONE_PREFIX)
+    back = skin_zone_import_code(code)
+    assert back["name"] == "三花" and back["z"]["ears"] == [1.4, 0.7, 0.6]
+    assert len(SKIN_ZONE_TEMPLATES) >= 4 and len(SKIN_ZONES) == 5
+    return True
+
+
+# ---------- 皮肤 3：材质手感（绒 / 瓷 / 果冻 / 玻璃 / 金属） ----------
+SKIN_MATERIALS = {
+    "velvet": {
+        "label": "绒", "gloss": 0.0, "border": "#C9A06A",
+        "touch": ("摸起来软软的，像把云朵揉成一团～",
+                  "绒毛蹭到手心，暖暖的。", "呼噜声都变得毛茸茸了。")},
+    "porcelain": {
+        "label": "瓷", "gloss": 0.35, "border": "#7AA9D6",
+        "touch": ("叮～光滑得像刚出窑的小瓷猫。",
+                  "轻轻一摸，凉丝丝的釉面。", "别太用力呀，会磕出小缺角的。")},
+    "jelly": {
+        "label": "果冻", "gloss": 0.45, "border": "#E487A8",
+        "touch": ("咣啾～弹了一下，软乎乎回弹！",
+                  "手指陷进去又慢慢弹回来啦。", "甜甜的，晃起来还会抖三抖～")},
+    "glass": {
+        "label": "玻璃", "gloss": 0.65, "border": "#8CC6D9",
+        "touch": ("透亮透亮的，光从耳朵尖漏过去了。",
+                  "叮铃～清脆得像碰了小玻璃杯。", "阳光下有一小片亮晶晶的反光。")},
+    "metal": {
+        "label": "金属", "gloss": 0.55, "border": "#B7A56A",
+        "touch": ("凉凉的，摸上去有一点沉甸甸。",
+                  "当～像敲了下小小铃铛。", "反光顺着尾巴滑了一圈。")},
+}
+SKIN_MATERIAL_ORDER = ("velvet", "porcelain", "jelly", "glass", "metal")
+
+
+def skin_material(name, custom_tag=""):
+    """按皮肤名稳定选材质；自制皮肤可用 custom_tag 显式指定。"""
+    tag = str(custom_tag or "").strip().lower()
+    if tag in SKIN_MATERIALS:
+        return tag
+    for k, v in SKIN_MATERIALS.items():
+        if v["label"] in str(custom_tag or ""):
+            return k
+    return _stable_pick(str(name or "团子"), list(SKIN_MATERIAL_ORDER))
+
+
+def material_touch_line(material, rng=None):
+    import random as _rnd
+    m = SKIN_MATERIALS.get(material) or SKIN_MATERIALS["velvet"]
+    return (rng or _rnd).choice(m["touch"])
+
+
+def material_bubble_border(material):
+    return (SKIN_MATERIALS.get(material) or SKIN_MATERIALS["velvet"])["border"]
+
+
+def material_gloss_image(img, material, strength=1.0):
+    """给高光材质叠一层柔和高光（低光泽材质原样返回）。"""
+    m = SKIN_MATERIALS.get(material) or SKIN_MATERIALS["velvet"]
+    gloss = float(m["gloss"]) * float(strength)
+    if gloss <= 0.01:
+        return img
+    try:
+        out = img.convert("RGBA")
+        alpha = out.split()[3]
+        box = alpha.getbbox()
+        if not box:
+            return out
+        x0, y0, x1, y1 = box
+        w, h = max(1, x1 - x0), max(1, y1 - y0)
+        hl = Image.new("RGBA", out.size, (0, 0, 0, 0))
+        ImageDraw.Draw(hl).ellipse(
+            (x0 + int(w * 0.24), y0 + int(h * 0.12),
+             x0 + int(w * 0.62), y0 + int(h * 0.44)),
+            fill=(255, 255, 255, int(90 * gloss)))
+        hl = hl.filter(ImageFilter.GaussianBlur(max(1, int(w * 0.045))))
+        from PIL import ImageChops
+        hl.putalpha(ImageChops.multiply(hl.split()[3], alpha))
+        return Image.alpha_composite(out, hl)
+    except Exception:
+        return img
+
+
+def skin_material_checks():
+    assert len(SKIN_MATERIALS) == 5
+    assert skin_material("随便", "果冻") == "jelly"
+    assert skin_material("随便", "metal") == "metal"
+    assert skin_material("原色") == skin_material("原色")
+    assert material_bubble_border("glass").startswith("#")
+    assert material_touch_line("jelly") in SKIN_MATERIALS["jelly"]["touch"]
+    im = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((10, 10, 70, 70), fill=(180, 120, 80, 255))
+    assert material_gloss_image(im, "velvet") is im
+    assert material_gloss_image(im, "glass") is not im
+    return True
+
+
+# ---------- 皮肤 4：收集里程碑实体化（相框 / 随机搭配） ----------
+MILESTONE_PERKS = (
+    {"at": 10, "key": "crest", "label": "初识徽章",
+     "desc": "图鉴页眉挂上初识徽章"},
+    {"at": 25, "key": "frame", "label": "收藏家相框",
+     "desc": "图鉴卡片换上双线相框"},
+    {"at": 50, "key": "random", "label": "衣橱随机搭配",
+     "desc": "可一键随机抽一套已点亮皮肤"},
+    {"at": 100, "key": "triple", "label": "衣橱三选一",
+     "desc": "随机搭配一次抽三套挑一套"},
+    {"at": 128, "key": "gold", "label": "全图鉴金框",
+     "desc": "图鉴卡片镀金描边与专属印章"},
+)
+
+
+def milestone_perks(unlocked=0):
+    u = int(unlocked or 0)
+    return [dict(p, reached=u >= int(p["at"])) for p in MILESTONE_PERKS]
+
+
+def milestone_frame_style(unlocked=0):
+    u = int(unlocked or 0)
+    if u >= 128:
+        return {"name": "全图鉴金框", "border": "#D4A227", "width": 3,
+                "badge": "✦ 全图鉴"}
+    if u >= 25:
+        return {"name": "收藏家相框", "border": "#9A7B4F", "width": 2,
+                "badge": "★ 收藏家"}
+    if u >= 10:
+        return {"name": "初识徽章", "border": "#C9A06A", "width": 1,
+                "badge": "· 初识"}
+    return {"name": "素框", "border": "#D8C9AF", "width": 1, "badge": ""}
+
+
+def wardrobe_random_pick(skin_names, unlocked=0, rng=None, count=1):
+    """从已点亮皮肤里随机抽 count 套；未达 50 款里程碑只允许 1 套。"""
+    import random as _rnd
+    names = [str(n) for n in (skin_names or []) if str(n or "").strip()]
+    if not names:
+        return []
+    if int(unlocked or 0) < 50:
+        count = 1
+    else:
+        count = max(1, min(3, int(count or 1)))
+    r = rng or _rnd
+    if count >= len(names):
+        return list(names)
+    return r.sample(names, count)
+
+
+def milestone_perks_checks():
+    p10 = milestone_perks(10)
+    assert p10[0]["reached"] and not p10[1]["reached"]
+    assert milestone_frame_style(128)["border"] == "#D4A227"
+    assert len(wardrobe_random_pick(["a", "b", "c"], 10, count=3)) == 1
+    assert len(wardrobe_random_pick(["a", "b", "c"], 100, count=3)) == 3
+    assert len(MILESTONE_PERKS) == 5
+    return True
+
+
+# ---------- 伙伴 9：关系网可视化 ----------
+def relation_graph(modes, bonds=None):
+    """把人格关系网整理成可绘制的节点与连线（纯数据）。"""
+    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
+    seen = set()
+    ms = [m for m in ms if not (m in seen or seen.add(m))]
+    nodes = [{"mode": m, "name": partner_mask_name(m), "degree": 0}
+             for m in ms]
+    idx = {m: i for i, m in enumerate(ms)}
+    edges = []
+    for i, a in enumerate(ms):
+        for b in ms[i + 1:]:
+            v = ow_bond_get(bonds, a, b)
+            if v == 0:
+                continue
+            edges.append({"a": a, "b": b, "value": v,
+                          "label": ow_affinity_pair(bonds, a, b),
+                          "ai": idx[a], "bi": idx[b]})
+            nodes[idx[a]]["degree"] += 1
+            nodes[idx[b]]["degree"] += 1
+    edges.sort(key=lambda e: -abs(e["value"]))
+    return {"nodes": nodes, "edges": edges}
+
+
+def relation_graph_text(graph):
+    g = graph or {}
+    lines = ["「伙伴关系网」· %d 位在场，%d 条关系" %
+             (len(g.get("nodes") or []), len(g.get("edges") or []))]
+    for e in (g.get("edges") or [])[:16]:
+        na = next((n["name"] for n in g["nodes"] if n["mode"] == e["a"]), e["a"])
+        nb = next((n["name"] for n in g["nodes"] if n["mode"] == e["b"]), e["b"])
+        lines.append("· %s ↔ %s：%s（%s）" %
+                     (na, nb, e["label"], "+" if e["value"] > 0 else "") + str(e["value"]))
+    if not g.get("edges"):
+        lines.append("大家还只是点头之交，多让它们一起聊聊天吧～")
+    return "\n".join(lines)
+
+
+def draw_relation_graph(graph, width=520, cat_name="团子"):
+    """PIL 绘制圆形关系图：暖色=投缘，冷色=拌嘴，节点大小按关系数。"""
+    g = graph or {}
+    nodes = g.get("nodes") or []
+    w = max(320, int(width))
+    h = int(w * 0.82)
+    img = Image.new("RGB", (w, h), "#FFFBF3")
+    d = ImageDraw.Draw(img)
+    d.text((14, 10), "%s的伙伴关系网 · %d 位在场" % (cat_name, len(nodes)),
+           fill="#5A4632")
+    if not nodes:
+        return img
+    cx, cy = w / 2.0, h / 2.0 + 14
+    rx, ry = w * 0.37, h * 0.34
+    pos = {}
+    n = len(nodes)
+    for i, node in enumerate(nodes):
+        ang = -math.pi / 2 + 2 * math.pi * i / n
+        pos[node["mode"]] = (cx + rx * math.cos(ang), cy + ry * math.sin(ang))
+    for e in (g.get("edges") or []):
+        p1, p2 = pos.get(e["a"]), pos.get(e["b"])
+        if not p1 or not p2:
+            continue
+        v = int(e["value"])
+        col = "#D08A2B" if v > 0 else "#5E86B8"
+        d.line((p1[0], p1[1], p2[0], p2[1]), fill=col,
+               width=max(1, min(4, 1 + abs(v) // 25)))
+        mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
+        d.text((mx - 12, my - 6), e["label"], fill=col)
+    for node in nodes:
+        x, y = pos[node["mode"]]
+        r = 16 + min(8, node["degree"] * 2)
+        d.ellipse((x - r, y - r, x + r, y + r),
+                  fill="#F5E4C8", outline="#9A7B4F", width=2)
+        d.text((x - 14, y - 5), node["name"][:4], fill="#4A3725")
+    return img
+
+
+def relation_graph_checks():
+    g = relation_graph(MODE_SKIN_UI_ORDER, ow_initial_bonds())
+    assert len(g["nodes"]) == len(MODE_SKIN_UI_ORDER)
+    assert any(e["value"] < 0 for e in g["edges"])
+    txt = relation_graph_text(g)
+    assert "关系网" in txt and "拌嘴" in txt
+    img = draw_relation_graph({"nodes": g["nodes"][:3], "edges": g["edges"][:1]})
+    assert img.width >= 320 and img.height > 100
+    return True
+
+
+# ---------- 伙伴 10：桌边小职责（值班表） ----------
+PARTNER_DUTIES = {
+    "time": {
+        "label": "报时", "modes": ("power", "study", "code"),
+        "lines": ("现在是 %d 点啦，别忘了伸个懒腰～",
+                  "整点播报：%d 点，记得喝水哦。")},
+    "weather": {
+        "label": "天气播报", "modes": ("weather", "nostalgia", "social"),
+        "lines": ("外面%s，出门记得看一眼天空～",
+                  "今天外面%s，我把窗边的风替你记下了。")},
+    "water": {
+        "label": "提醒喝水", "modes": ("kitchen", "counsel", "sleep"),
+        "lines": ("杯子空了哦，喝一口再忙嘛～",
+                  "水要温水，别又忘记啦。")},
+    "night": {
+        "label": "守夜", "modes": ("sleep", "power", "nostalgia"),
+        "lines": ("夜深了，我替你守着桌角，放心睡～",
+                  "灯我调暗了一点，晚安。")},
+    "bento": {
+        "label": "便当管理", "modes": ("kitchen", "social", "study"),
+        "lines": ("便当盒我收好啦，下一顿还给你留着～",
+                  "小鱼干库存我数过了，够吃好几顿！")},
+    "mood": {
+        "label": "心情看护", "modes": ("counsel", "rant", "writing"),
+        "lines": ("今天辛苦了，把不开心都交给我吧～",
+                  "要不要先歇三分钟，我陪你发会儿呆。")},
+}
+
+
+def partner_duty_assign(modes, rng=None):
+    """按人设给在场伙伴各派一项职责，尽量不重复。"""
+    import random as _rnd
+    r = rng or _rnd
+    valid = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
+    used = set()
+    out = {}
+    for m in valid:
+        fit = [k for k, v in PARTNER_DUTIES.items()
+               if m in v["modes"] and k not in used]
+        if not fit:
+            fit = [k for k in PARTNER_DUTIES if k not in used] or list(PARTNER_DUTIES)
+        k = r.choice(fit)
+        out[m] = k
+        used.add(k)
+    return out
+
+
+def partner_duty_roster(assigned):
+    lines = ["「桌边值班表」"]
+    for m, k in (assigned or {}).items():
+        info = PARTNER_DUTIES.get(k)
+        if info:
+            lines.append("· %s → %s" % (partner_mask_name(m), info["label"]))
+    if len(lines) == 1:
+        lines.append("还没有伙伴值班，先召唤几只吧～")
+    return "\n".join(lines)
+
+
+def partner_duty_due(assigned, hour=None, weather="", mood="", rng=None):
+    """按当前时段/天气/心情返回该说话的值班伙伴台词。"""
+    import random as _rnd
+    r = rng or _rnd
+    try:
+        hr = int(datetime.datetime.fromtimestamp(time.time()).hour
+                 if hour is None else hour)
+    except Exception:
+        hr = 12
+    due = []
+    for m, k in (assigned or {}).items():
+        info = PARTNER_DUTIES.get(k)
+        if not info:
+            continue
+        hit = False
+        if k == "time" and hr in (9, 12, 18, 21):
+            hit = True
+        elif k == "weather" and weather:
+            hit = True
+        elif k == "water" and hr in (10, 15, 20):
+            hit = True
+        elif k == "night" and (hr >= 22 or hr < 6):
+            hit = True
+        elif k == "bento" and hr in (11, 17):
+            hit = True
+        elif k == "mood" and mood in ("委屈", "饿慌", "难过"):
+            hit = True
+        if hit:
+            tpl = r.choice(info["lines"])
+            if "%s" in tpl:
+                line = tpl % (weather or "天气多变")
+            elif "%d" in tpl:
+                line = tpl % hr
+            else:
+                line = tpl
+            due.append({"mode": m, "name": partner_mask_name(m),
+                        "duty": info["label"], "line": line})
+    return due
+
+
+def partner_duty_checks():
+    a = partner_duty_assign(list(MODE_SKIN_UI_ORDER))
+    assert len(a) == len(MODE_SKIN_UI_ORDER)
+    assert "桌边值班表" in partner_duty_roster(a)
+    d = partner_duty_due({"weather": "weather"}, hour=14, weather="小雨")
+    assert len(d) == 1 and "小雨" in d[0]["line"]
+    d2 = partner_duty_due({"power": "time"}, hour=21)
+    assert len(d2) == 1 and "21" in d2[0]["line"]
+    return True
+
+
+# ---------- 伙伴 11：出差 / 串门旅行 ----------
+TRIP_DESTINATIONS = (
+    "窗台花市", "楼下面包店", "隔壁阳台", "书架第二层",
+    "街角邮筒", "雨后的小花园", "便利店的暖光柜台",
+)
+TRIP_SOUVENIRS = ("一枚亮晶晶的扣子", "花瓣书签", "小鱼干碎屑",
+                  "拍立得小照片", "一张手写小纸条", "一粒玻璃弹珠")
+
+
+def partner_trip_start(mode, now=None, rng=None, duration=180):
+    """派某只面具伙伴出门，返回 trip dict（默认 3 分钟后回来）。"""
+    import random as _rnd
+    r = rng or _rnd
+    t = float(time.time() if now is None else now)
+    return {
+        "mode": str(mode),
+        "name": partner_mask_name(mode),
+        "dest": r.choice(TRIP_DESTINATIONS),
+        "souvenir": r.choice(TRIP_SOUVENIRS),
+        "start": t,
+        "end": t + max(30, int(duration)),
+    }
+
+
+def partner_trip_status(trips, now=None):
+    """返回 (还在外面, 已到期列表)。"""
+    t = float(time.time() if now is None else now)
+    away, ready = [], []
+    for k, v in (trips or {}).items():
+        if not isinstance(v, dict):
+            continue
+        try:
+            end = float(v.get("end", 0))
+        except Exception:
+            end = 0
+        (ready if end <= t else away).append(dict(v, mode=v.get("mode", k)))
+    return away, ready
+
+
+def partner_trip_finish(trips, now=None, bonds=None, rng=None):
+    """处理到期归来，返回 (剩余 trips, 事件列表)；事件含台词、纪念品与好感变化。"""
+    import random as _rnd
+    r = rng or _rnd
+    trips = dict(trips or {})
+    away, ready = partner_trip_status(trips, now=now)
+    events = []
+    for v in ready:
+        mode = v.get("mode")
+        name = v.get("name") or partner_mask_name(mode)
+        delta = r.choice((3, 5, 8))
+        events.append({
+            "mode": mode,
+            "name": name,
+            "text": "%s从「%s」回来了，带回%s，关系 +%d～" %
+                    (name, v.get("dest", "外面"), v.get("souvenir", "小礼物"), delta),
+            "souvenir": v.get("souvenir", ""),
+            "bond_delta": delta,
+        })
+        if bonds is not None and mode in MODE_SKIN_UI_ORDER:
+            others = [m for m in MODE_SKIN_UI_ORDER if m != mode]
+            if others:
+                bonds = ow_bond_adjust(bonds, mode, r.choice(others), delta)
+        trips.pop(mode, None)
+        trips.pop(name, None)
+    return trips, events
+
+
+def partner_trip_checks():
+    t0 = 1000.0
+    a = partner_trip_start("weather", now=t0, duration=120)
+    trips = {a["mode"]: a}
+    away, ready = partner_trip_status(trips, now=t0 + 10)
+    assert len(away) == 1 and not ready
+    left, ev = partner_trip_finish(trips, now=t0 + 200, bonds=ow_initial_bonds())
+    assert not left and len(ev) == 1
+    assert "回来了" in ev[0]["text"] and ev[0]["bond_delta"] > 0
+    assert len(TRIP_DESTINATIONS) >= 5 and len(TRIP_SOUVENIRS) >= 5
+    return True
+
+
+# ---------- 伙伴 12：合影与专属称呼 ----------
+ADDRESS_BY_TIER = (
+    "喂，你", "主人", "我的搭子", "最亲的人",
+)
+
+
+def partner_form_of_address(mode, bond=0):
+    """按羁绊等级给每只面具伙伴一个专属称呼。"""
+    tier = bond_level(bond)["level"] if isinstance(bond_level(bond), dict) else 0
+    tier = max(0, min(len(ADDRESS_BY_TIER) - 1, int(tier)))
+    base = ADDRESS_BY_TIER[tier]
+    suffix = {
+        "sleep": "（晚安搭子）", "weather": "（看天的人）",
+        "kitchen": "（投喂官）", "code": "（debug 搭档）",
+        "rant": "（树洞）", "nostalgia": "（旧时光）",
+    }.get(mode, "")
+    return base + suffix
+
+
+def partner_address_line(mode, bond, text):
+    return "%s：%s" % (partner_form_of_address(mode, bond), str(text))
+
+
+def partner_photo_caption(modes, title="伙伴合影", days_together=1):
+    names = [partner_mask_name(m) for m in (modes or [])
+             if m in MODE_SKIN_UI_ORDER]
+    if not names:
+        return "「%s」· 桌边还空着，先召唤几只伙伴吧～" % title
+    return "「%s」· %s 和团子在一起的第 %d 天" % (
+        title, "、".join(names[:8]), max(1, int(days_together or 1)))
+
+
+def draw_partner_group_photo(modes, cat_img=None, bonds=None, width=720,
+                             title="伙伴合影", days_together=1):
+    """把在场伙伴与主猫排成一张合影 PNG（含称呼与标题）。"""
+    return _draw_group_photo_impl(modes, cat_img=cat_img, bonds=bonds,
+                                  width=width, title=title,
+                                  days_together=days_together)
+
+
+def _draw_group_photo_impl(modes, cat_img=None, bonds=None, width=720,
+                           title="伙伴合影", days_together=1):
+    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER][:10]
+    w = max(420, int(width))
+    h = 300
+    img = Image.new("RGB", (w, h), "#FFF8EC")
+    d = ImageDraw.Draw(img)
+    d.rectangle((10, 10, w - 10, h - 10), outline="#D0A96A", width=2)
+    d.text((22, 18), "「%s」· 相伴第 %d 天" % (title, max(1, int(days_together or 1))),
+           fill="#5A4632")
+    # 主猫居中偏右，伙伴环绕
+    if cat_img is not None:
+        try:
+            thumb = cat_img.convert("RGBA").resize((88, 88), Image.LANCZOS)
+            img.paste(thumb, (w // 2 - 44, 92), thumb)
+        except Exception:
+            pass
+    d.ellipse((w // 2 - 46, 90, w // 2 + 46, 182),
+              outline="#C9A06A", width=2)
+    n = len(ms)
+    for i, m in enumerate(ms):
+        ang = -math.pi / 2 + 2 * math.pi * i / max(1, n)
+        x = w / 2 + (w * 0.34) * math.cos(ang)
+        y = 148 + 78 * math.sin(ang)
+        name = partner_mask_name(m)
+        addr = partner_form_of_address(m, 0 if not bonds else
+                                       max(0, sum(v for k, v in bonds.items()
+                                                  if m in k.split("|"))))
+        d.ellipse((x - 26, y - 26, x + 26, y + 26),
+                  fill="#F5E4C8", outline="#9A7B4F", width=2)
+        d.text((x - 20, y - 5), name[:4], fill="#4A3725")
+        d.text((x - 34, y + 30), addr[:8], fill="#9A7B4F")
+    d.text((22, h - 34), "—— 团子与面具伙伴们留影", fill="#9A7B4F")
+    return img
+
+
+def partner_photo_checks():
+    a = partner_form_of_address("weather", 0)
+    b = partner_form_of_address("weather", 100)
+    assert a != b and "看天的人" in partner_form_of_address("weather", 10)
+    assert partner_address_line("weather", 10, "你好").startswith("主人")
+    assert "团子" in partner_photo_caption(["weather", "sleep"], days_together=5)
+    img = _draw_group_photo_impl(["weather", "sleep"], width=520, days_together=5)
+    assert img.width == 520 and img.height == 300
+    return True
+
+
+def v2811_checks():
+    assert weather_skin_checks()
+    assert skin_zone_checks() and skin_material_checks()
+    assert milestone_perks_checks()
+    assert relation_graph_checks() and partner_duty_checks()
+    assert partner_trip_checks() and partner_photo_checks()
     return True
