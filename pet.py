@@ -9626,7 +9626,7 @@ def _selftest():
     print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
     assert pet_extra.eye_dot_checks(os.path.dirname(os.path.abspath(__file__)))
     assert not hasattr(PetApp, "_draw_gaze_eyes")
-    print("  v2.8.12 checks: 眼内白点已清除 OK")
+    print("  v2.8.12 checks: 脸上白点已清除 OK")
 
     print("全部自检通过。")
 

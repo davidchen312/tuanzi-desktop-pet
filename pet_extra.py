@@ -8806,15 +8806,17 @@ def v2811_checks():
     return True
 
 
-# ---------- v2.8.12：原图眼内白点彻底去除（防回归） ----------
+# ---------- v2.8.12：原图脸上白点彻底去除（防回归） ----------
 EYE_CATCHLIGHT_BOXES = ((71, 81, 77, 86), (124, 79, 130, 85))
+FOREHEAD_GLINT_BOXES = ((86, 62, 91, 73, 132.0, 135),
+                        (107, 62, 112, 71, 124.0, 130))
 
 
 def eye_dot_checks(base_dir=None):
-    """校验 assets/cat.png 的双眼暗部不再有亮白反光点。
+    """校验 assets/cat.png 的脸上不再有显眼白点。
 
-    原照片两眼内各有一小块天然高光，放大到桌面尺寸后会显成"白点"，
-    与 previously 移除的光标跟随高光混淆；v2.8.12 起在源图修掉。
+    原照片两眼内各有一小块天然高光、额头两道虎斑偏白，放大到桌面尺寸后
+    会显成"白点"；v2.8.12 在源图上柔化覆盖，并移除眼部高光绘制死代码。
     """
     from PIL import Image
     import os
@@ -8829,4 +8831,9 @@ def eye_dot_checks(base_dir=None):
                 for y in range(y0, y1) for x in range(x0, x1)]
         assert sum(vals) / len(vals) <= 48.0, (x0, y0, "eye catchlight returned")
         assert max(vals) <= 70, (x0, y0, "bright pixel in eye")
+    for x0, y0, x1, y1, cap_mean, cap_max in FOREHEAD_GLINT_BOXES:
+        vals = [sum(px[x, y]) // 3
+                for y in range(y0, y1) for x in range(x0, x1)]
+        assert sum(vals) / len(vals) <= cap_mean, (x0, y0, "forehead glint returned")
+        assert max(vals) <= cap_max, (x0, y0, "bright pixel on forehead")
     return True
