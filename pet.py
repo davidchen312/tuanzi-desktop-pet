@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.9"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.10"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -501,7 +501,7 @@ CMD_CHECK_UPDATE = 410              # v1.11.0：检查更新
 CMD_PROACTIVE = 401                 # 主动开口开关
 CMD_MEMORY = 408                    # v1.12.0：团子的记忆（回声的材料）
 CMD_MEMORY_CLEAR = 409              # v1.12.0：清空团子的记忆
-CMD_CODEX = 410                     # v1.18.0：皮肤图鉴（稀有度/设定/解锁）
+CMD_CODEX = 412                     # v1.18.0：皮肤图鉴（原 410 与 CMD_CHECK_UPDATE 撞号，v2.8.10 修正）
 CMD_MONTH = 402                     # 月度陪伴报告
 CMD_MONTH_CARD = 403                # 导出月报卡片
 CMD_IMPORT_SKIN = 404               # 导入自制皮肤
@@ -521,6 +521,8 @@ CMD_WORKSHOP = 579                  # v2.8.7：创作工坊（人格卡/调色�
 CMD_WORKSHOP_IMPORT = 580           # v2.1：工坊分享码导入（剪贴板）
 CMD_ARCHIVE_EXPORT = 581            # v2.8.8：跨设备存档导出
 CMD_ARCHIVE_IMPORT = 582            # v2.8.8：跨设备存档导入
+CMD_DIAG_EXPORT = 583               # v2.8.10：一键导出诊断信息
+CMD_FEATURE_CATALOG = 584           # v2.8.10：功能总览
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
 CMD_STORY = 611                      # v2.6：我们的故事
@@ -2563,6 +2565,11 @@ class PetApp:
         self._ws_tab = 0
         self._ws_ctls = {}
         self._ws_proc = _WNDPROC(self._workshop_wndproc)
+        # v2.8.10：功能总览窗口
+        self._fc_hwnd = None
+        self._fc_ctls = {}
+        self._fc_names = []
+        self._fc_proc = _WNDPROC(self._feature_catalog_wndproc)
         self.game_hwnd = None
         self.game_surface = None
         self.nm = pet_net.NetManager(
@@ -3318,6 +3325,27 @@ class PetApp:
         return pet_extra.pet_mood_weather(
             _w, self.mood, bool(getattr(self, "asleep", False)) or _hr >= 22 or _hr < 7)
 
+    def _show_mood_weather(self):
+        """v2.8.10：展示团子状态，并带上一只在场面具伙伴的天气/心情专属反应。"""
+        _txt = self.mood_weather()["text"]
+        try:
+            _peers = self._game_companions()
+            _name_to_mode = {pet_extra.partner_mask_name(m): m
+                             for m in pet_extra.MODE_SKIN_UI_ORDER}
+            _modes = [_name_to_mode[p.get("name")] for p in _peers
+                      if p.get("name") in _name_to_mode]
+            if _modes:
+                _w = (self.journal_weather
+                      if self.journal_weather_date == datetime.date.today().isoformat()
+                      else "")
+                _sel = random.choice(_modes)
+                _txt += "  " + pet_extra.partner_weather_mood_reaction(
+                    _sel, _w, self.mood,
+                    bool(getattr(self, "asleep", False)))["text"]
+        except Exception:
+            pass
+        self._hint(_txt)
+
     # ---------------- v2.8.4 灵感 1：团子手账 ----------------
     def journal_dir(self):
         _d = os.path.join(DATA_DIR, pet_extra.JOURNAL_DIR_NAME)
@@ -3404,6 +3432,16 @@ class PetApp:
                           if p.get("name") in _name_to_mode]
                 _lines = pet_extra.partner_chatter_line(_modes)
                 if _lines:
+                    # v2.8.10：第一句换成该人格对当前天气 × 主人心情的专属反应
+                    if _modes:
+                        _w = (self.journal_weather
+                              if self.journal_weather_date == today_s else "")
+                        _sel = random.choice(_modes)
+                        _react = pet_extra.partner_weather_mood_reaction(
+                            _sel, _w, self.mood,
+                            bool(getattr(self, "asleep", False)))
+                        _lines[0] = {"name": _react["name"], "mode": _sel,
+                                     "line": _react["line"]}
                     self._hint("「%s」" % " ／ ".join(
                         e["line"] for e in _lines))
             except Exception:
@@ -4237,6 +4275,9 @@ class PetApp:
             # v2.8.8：跨设备存档导出 / 导入（也可把 .tzsave 直接拖到团子身上）
             item("导出存档（跨设备迁移）…", CMD_ARCHIVE_EXPORT)
             item("导入存档（自动备份合并）…", CMD_ARCHIVE_IMPORT)
+            # v2.8.10：功能总览 / 一键诊断信息
+            item("功能总览…", CMD_FEATURE_CATALOG)
+            item("导出诊断信息…", CMD_DIAG_EXPORT)
             # —— v1.11.0：检查更新 ——
             item("检查更新…", CMD_CHECK_UPDATE)
             # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
@@ -4414,7 +4455,7 @@ class PetApp:
         elif cmd == CMD_POSTCARD:
             self._show_postcard()
         elif cmd == CMD_MOOD_WEATHER:
-            self._hint(self.mood_weather()["text"])
+            self._show_mood_weather()
         elif cmd == CMD_MONTH_CARD:
             self._export_month_card()
         elif cmd == CMD_IMPORT_SKIN:
@@ -4430,6 +4471,10 @@ class PetApp:
             self._export_archive()
         elif cmd == CMD_ARCHIVE_IMPORT:
             self._import_archive()
+        elif cmd == CMD_FEATURE_CATALOG:
+            self._open_feature_catalog()
+        elif cmd == CMD_DIAG_EXPORT:
+            self._export_diagnostics()
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -6831,6 +6876,187 @@ class PetApp:
         return _user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     # ---------------- v1.6：串门暗号输入窗 ----------------
+    def _export_diagnostics(self):
+        """v2.8.10：一键导出脱敏诊断信息（版本/模式/数量/完整性/最近异常）。"""
+        import datetime as _dt
+        try:
+            _txt = pet_extra.diagnostic_text(
+                pet_extra.diagnostic_report(DATA_DIR, APP_VERSION))
+            out_dir = os.path.join(DATA_DIR, "exports")
+            os.makedirs(out_dir, exist_ok=True)
+            name = "团子诊断-%s.txt" % _dt.datetime.now().strftime("%Y%m%d-%H%M")
+            path = os.path.join(out_dir, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(_txt)
+            try:
+                self._write_clipboard_text(_txt)
+            except Exception:
+                pass
+            try:
+                os.startfile(out_dir)
+            except Exception:
+                pass
+            self._hint("诊断信息已导出：%s（内容已复制）" % name)
+        except Exception as e:
+            self._hint("导出诊断失败：%s" % str(e)[:18])
+
+    def _open_feature_catalog(self):
+        """v2.8.10：功能总览窗口，可搜索并直达已实现的功能。"""
+        if self._fc_hwnd and _user32.IsWindow(self._fc_hwnd):
+            _user32.SetForegroundWindow(self._fc_hwnd)
+            return
+        hinst = _k32.GetModuleHandleW(None)
+        cls_name = "DeskCatPetFeatureCatalogWnd"
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.lpfnWndProc = self._fc_proc
+        wc.hInstance = hinst
+        wc.hCursor = _user32.LoadCursorW(None, ctypes.c_void_p(32512))
+        wc.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
+        wc.lpszClassName = cls_name
+        if not _user32.RegisterClassExW(ctypes.byref(wc)):
+            if ctypes.get_last_error() not in (1410, 0):
+                raise OSError("RegisterClassExW(feature-catalog) 失败")
+        w, h = sc(640), sc(540)
+        wa = work_area()
+        x = max(wa[0] + sc(6), (wa[0] + wa[2]) // 2 - w // 2)
+        y = max(wa[1] + sc(6), (wa[1] + wa[3]) // 2 - h // 2)
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
+        ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        self._fc_hwnd = _user32.CreateWindowExW(
+            ex, cls_name, "团子功能总览 · 搜索并直达", style,
+            x, y, w, h, None, None, hinst, None)
+        if not self._fc_hwnd:
+            raise OSError("CreateWindowExW(feature-catalog) 失败")
+
+        def ctl(cname, text, cstyle, cid):
+            hw = _user32.CreateWindowExW(
+                0, cname, text, WS_CHILD | WS_VISIBLE | cstyle,
+                0, 0, 10, 10, self._fc_hwnd,
+                ctypes.c_void_p(cid), hinst, None)
+            self._fc_ctls[cid] = hw
+            return hw
+
+        ctl("STATIC", "搜索功能（例如：手账、工坊、存档、浓淡、开发者…）：",
+            WS_CHILD | WS_VISIBLE, 2000)
+        ctl("EDIT", "", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 2001)
+        ctl("LISTBOX", "", LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 2002)
+        ctl("BUTTON", "前往所选", BS_PUSHBUTTON | WS_TABSTOP, 2100)
+        ctl("BUTTON", "关闭", BS_PUSHBUTTON | WS_TABSTOP, 2101)
+        self._fc_refresh("")
+        r = _RECT()
+        _user32.GetClientRect(self._fc_hwnd, ctypes.byref(r))
+        self._fc_layout(r.right - r.left, r.bottom - r.top)
+        self._force_foreground(self._fc_hwnd)
+
+    def _fc_refresh(self, q=""):
+        hw = self._fc_ctls.get(2002)
+        if not hw or not _user32.IsWindow(hw):
+            return
+        _user32.SendMessageW(hw, LB_RESETCONTENT, 0, 0)
+        _rows = pet_extra.feature_catalog_filter(q)
+        self._fc_names = [e[1] for e in _rows]
+        for _g, _n, _d in _rows:
+            _user32.SendMessageW(hw, LB_ADDSTRING, 0,
+                                 "%s ｜ %s —— %s" % (_g, _n, _d))
+
+    def _fc_layout(self, w, h):
+        pad = sc(12)
+        _user32.MoveWindow(self._fc_ctls[2000], pad, pad, w - 2 * pad, sc(20), True)
+        _user32.MoveWindow(self._fc_ctls[2001], pad, pad + sc(24),
+                           w - 2 * pad, sc(26), True)
+        bw = sc(110)
+        _user32.MoveWindow(self._fc_ctls[2002], pad, pad + sc(58),
+                           w - 2 * pad, h - pad * 2 - sc(100), True)
+        _user32.MoveWindow(self._fc_ctls[2100], w - pad - bw * 2 - sc(10),
+                           h - pad - sc(30), bw, sc(28), True)
+        _user32.MoveWindow(self._fc_ctls[2101], w - pad - bw,
+                           h - pad - sc(30), bw, sc(28), True)
+
+    def _fc_launch(self):
+        hw = self._fc_ctls.get(2002)
+        if not hw:
+            return
+        idx = int(_user32.SendMessageW(hw, LB_GETCURSEL, 0, 0))
+        if idx < 0 or idx >= len(self._fc_names):
+            self._hint("先选中一个功能再点「前往所选」")
+            return
+        name = self._fc_names[idx]
+        _methods = {
+            "喂食 / 逗一逗 / 摸摸": ("feed", ()),
+            "聊天与人格模式": ("_open_chat", ()),
+            "便当菜单": ("feed_bento", ("糯米团",)),
+            "175 款皮肤图鉴": ("_show_codex", ()),
+            "自制皮肤导入": ("_import_skin", ()),
+            "里世界人格大厅": ("_open_otherworld", ()),
+            "团子今天的状态": ("_show_mood_weather", ()),
+            "小窝缩略图": ("_show_map", ()),
+            "羁绊档案": ("_show_bond_profile", ()),
+            "我们的故事": ("_show_story", ()),
+            "今日团子手账": ("_show_journal", ()),
+            "月底明信片": ("_show_postcard", ()),
+            "创作工坊": ("_open_workshop", ()),
+            "导入工坊分享码": ("_import_workshop_code", ()),
+            "导出表情包": ("_export_sticker", ()),
+            "月度陪伴报告": ("_show_month_report", ()),
+            "串门暗号房间": ("_open_room_dialog", ()),
+            "检查更新": ("_check_update", (True,)),
+            "存档导出 / 导入": ("_export_archive", ()),
+            "导出诊断信息": ("_export_diagnostics", ()),
+            "功能总览": ("_open_feature_catalog", ()),
+        }
+        if self._fc_hwnd and _user32.IsWindow(self._fc_hwnd):
+            _user32.DestroyWindow(self._fc_hwnd)
+        _hit = _methods.get(name)
+        if _hit:
+            _fn = getattr(self, _hit[0], None)
+            if _fn:
+                try:
+                    _fn(*_hit[1])
+                    return
+                except Exception:
+                    pass
+        self._hint("入口提示：右键菜单 / %s" % name)
+
+    def _feature_catalog_wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if self._fc_hwnd != hwnd:
+                return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+            if msg == WM_COMMAND:
+                cid = wp & 0xFFFF
+                ev = wp >> 16
+                if ev == BN_CLICKED:
+                    if cid == 2100:
+                        self._fc_launch()
+                    elif cid == 2101:
+                        _user32.DestroyWindow(hwnd)
+                    return 0
+                if cid == 2001 and ev == 0x0300:    # EN_CHANGE
+                    buf = ctypes.create_unicode_buffer(256)
+                    _user32.GetWindowTextW(self._fc_ctls[2001], buf, 256)
+                    self._fc_refresh(buf.value)
+                    return 0
+                if cid == 2002 and ev == 2:         # LBN_DBLCLK
+                    self._fc_launch()
+                    return 0
+            elif msg == WM_SIZE:
+                self._fc_layout(int(ctypes.c_short(lp & 0xFFFF).value),
+                                int(ctypes.c_short((lp >> 16) & 0xFFFF).value))
+                return 0
+            elif msg in (WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC):
+                return _gdi32.GetStockObject(WHITE_BRUSH)
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
+                return 0
+            elif msg == WM_DESTROY:
+                self._fc_hwnd = None
+                self._fc_ctls = {}
+                self._fc_names = []
+                return 0
+        except Exception:
+            pass
+        return _user32.DefWindowProcW(hwnd, msg, wp, lp)
+
     def _open_room_dialog(self):
         if self.room_hwnd and _user32.IsWindow(self.room_hwnd):
             _user32.SetForegroundWindow(self.room_hwnd)
@@ -9034,6 +9260,14 @@ def _selftest():
         "overlap", level=CFG["persona_tint_level"])[2] > 1.0
     CFG["persona_tint_level"] = "vivid"
     print("  v2.8.4 checks: 面具本色浓淡三档 OK")
+    assert pet_extra.partner_weather_mood_checks()
+    assert hasattr(PetApp, "_show_mood_weather")
+    print("  v2.8.10 checks: 面具伙伴天气心情差异化反应 OK")
+    assert pet_extra.diagnostic_checks() and pet_extra.feature_catalog_checks()
+    assert CMD_CODEX != CMD_CHECK_UPDATE
+    assert CMD_DIAG_EXPORT == 583 and CMD_FEATURE_CATALOG == 584
+    assert hasattr(PetApp, "_export_diagnostics") and hasattr(PetApp, "_open_feature_catalog")
+    print("  v2.8.10 checks: 一键诊断信息 + 功能总览 + 图鉴命令号修复 OK")
     assert pet_extra.pet_mood_weather_checks()
     app.journal_weather = "晴"
     app.journal_weather_date = datetime.date.today().isoformat()
@@ -9058,16 +9292,22 @@ def main():
         return
 
     logfile = os.environ.get("DESKCAT_LOGFILE")
-    if logfile:
-        def _hook(t, v, tb):
-            import traceback as _tb
+
+    def _hook(t, v, tb):
+        import traceback as _tb
+        try:
+            pet_extra.diag_log(DATA_DIR, "未捕获异常",
+                               "%s: %s" % (t.__name__, v))
+        except Exception:
+            pass
+        if logfile:
             try:
                 with open(logfile, "a", encoding="utf-8") as f:
                     f.write("\n=== uncaught %s ===\n" % time.strftime("%H:%M:%S"))
                     f.write("".join(_tb.format_exception(t, v, tb)))
             except Exception:
                 pass
-        sys.excepthook = _hook
+    sys.excepthook = _hook
 
     if "--reset" in sys.argv:
         try:

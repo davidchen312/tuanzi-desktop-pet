@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.9"
+APP_VERSION = "2.8.10"
 
 # =============================================================
 #  通用小工具
@@ -7609,4 +7609,456 @@ def save_archive_checks():
     finally:
         shutil.rmtree(d1, ignore_errors=True)
         shutil.rmtree(d2, ignore_errors=True)
+    return True
+
+
+# =============================================================
+#  v2.8.10：面具伙伴对天气 × 主猫心情的差异化反应
+# =============================================================
+# 每个模式对六种天气的专属台词（与自己的口吻一致）
+PARTNER_WEATHER_LINES = {
+    "chat": {
+        "sunny": "太阳晒到爪垫啦，暖乎乎的～",
+        "rain": "听雨滴敲窗户，我想缩进被窝。",
+        "snow": "雪花落在窗台上，亮晶晶的！",
+        "cloudy": "云慢慢飘，我陪你一起发呆～",
+        "wind": "风把毛吹乱了，帮我梳梳嘛～",
+        "unknown": "不管外面什么天，我都在这儿陪你。",
+    },
+    "counsel": {
+        "sunny": "今天光很好，适合把心里的结晒一晒。",
+        "rain": "雨天容易闷，慢慢呼吸，我陪着你。",
+        "snow": "安静的雪天，正好让心也慢下来。",
+        "cloudy": "灰天也没关系，不用急着变好。",
+        "wind": "风大的时候，先抱抱自己也可以。",
+        "unknown": "先说说你现在的感觉吧，我听着。",
+    },
+    "study": {
+        "sunny": "光线充足，适合背两页笔记～",
+        "rain": "雨声是天然的 White Noise，正好专注。",
+        "snow": "雪天安静，效率说不定能翻倍。",
+        "cloudy": "阴天容易走神，给自己定个小目标吧。",
+        "wind": "窗外呼呼的，把笔记压好别飞走。",
+        "unknown": "先把今天要学的一条列出来？",
+    },
+    "social": {
+        "sunny": "这么好的天，约朋友出来晒太阳呀～",
+        "rain": "下雨天最适合约人窝着聊天啦！",
+        "snow": "下雪啦，快喊大家来看～",
+        "cloudy": "天阴阴的，去串个门提提神？",
+        "wind": "风好大，帽子要被吹跑咯，哈哈！",
+        "unknown": "今天想找谁说话？我帮你搭话～",
+    },
+    "power": {
+        "sunny": "阳光正好，本座允许你今天多休息会儿。",
+        "rain": "区区小雨，也敢拦我巡视领地？",
+        "snow": "白雪铺地，整张桌子归我管。",
+        "cloudy": "阴云密布？正好适合按计划推进。",
+        "wind": "风再大，也吹不动本座的威严。",
+        "unknown": "报上今日安排，我来拍板。",
+    },
+    "local": {
+        "sunny": "本地晴，不联网也能晒到太阳。",
+        "rain": "下雨不出门，省电又省事。",
+        "snow": "雪天离线最稳，不占带宽。",
+        "cloudy": "阴天照常运行，无需外部服务。",
+        "wind": "风再大，进程也不掉。",
+        "unknown": "天气数据没接上，按室内恒温处理。",
+    },
+    "search": {
+        "sunny": "已检索：日照充足，紫外线中等。",
+        "rain": "查到了，降水概率高，建议带伞。",
+        "snow": "资料显示雪天路面湿滑，注意保暖。",
+        "cloudy": "云量偏高，能见度尚可。",
+        "wind": "风速上升，关键词：防风。",
+        "unknown": "暂无实况数据，建议开启天气预报。",
+    },
+    "nostalgia": {
+        "sunny": "这样的太阳，像小时候晒过的那条窗台…",
+        "rain": "雨声一响，就想起以前躲屋檐的日子。",
+        "snow": "上一次看这么大的雪，还是好多年前。",
+        "cloudy": "灰灰的天，倒很适合翻翻旧照片。",
+        "wind": "风里有股熟悉的味道，像旧书页。",
+        "unknown": "天气记不清了，那天的事倒还记得。",
+    },
+    "overlap": {
+        "sunny": "一半想晒太阳，一半想躲阴凉…",
+        "rain": "左爪想听雨，右爪怕湿，纠结～",
+        "snow": "一边觉得冷，一边又想伸手接雪。",
+        "cloudy": "今天的我，比云还稍微犹豫一点。",
+        "wind": "风吹乱了思路，两个我各说一半。",
+        "unknown": "两种天气在脑子里叠在一起了。",
+    },
+    "code": {
+        "sunny": "光照充足，适合跑一遍测试。",
+        "rain": "if 下雨: 带伞 else: 淋成落汤猫。",
+        "snow": "雪天建议 try/except 手套，防寒异常。",
+        "cloudy": "云层遮住了 sun，返回 100%  cloak。",
+        "wind": "检测到高风速，建议固定窗边变量。",
+        "unknown": "weather = None，走默认分支～",
+    },
+    "translate": {
+        "sunny": "Sunny — 晴，暖洋洋的那种。",
+        "rain": "Rain — 雨，滴滴答答。",
+        "snow": "Snow — 雪，白得安静。",
+        "cloudy": "Cloudy — 多云，云朵慢慢走。",
+        "wind": "Windy — 有风，耳朵会抖。",
+        "unknown": "Weather unknown，先译作「陪你」吧。",
+    },
+    "writing": {
+        "sunny": "把这一束光写进今天的开头吧。",
+        "rain": "雨是天色替我落下的逗号。",
+        "snow": "雪把世界留白，等下一句落笔。",
+        "cloudy": "灰调的日子，适合写一点慢句子。",
+        "wind": "风翻动了稿纸，替我换了个段落。",
+        "unknown": "天气未定，故事先从桌边写起。",
+    },
+    "rant": {
+        "sunny": "大太阳晒得人发懒，谁规定必须精神呀！",
+        "rain": "又下雨，伞永远找不着，离谱！",
+        "snow": "雪是好看，可爪垫冻得要命好吧！",
+        "cloudy": "灰了一整天，连吐槽都没动力了。",
+        "wind": "风吹得毛乱成鸟窝，谁管管啊！",
+        "unknown": "连天气都不肯给个准信儿，哼。",
+    },
+    "kitchen": {
+        "sunny": "这种天最适合来份冰镇小鱼干～",
+        "rain": "雨天热一碗汤，暖到爪尖。",
+        "snow": "下雪啦，热牛奶配饼干正好！",
+        "cloudy": "阴天没什么胃口，来块小点心？",
+        "wind": "风大，别把便当盒吹跑了～",
+        "unknown": "不管什么天，先看看碗里有没有粮。",
+    },
+    "sleep": {
+        "sunny": "阳光像被子，再眯五分钟…",
+        "rain": "雨声最催眠，呼噜噜…",
+        "snow": "雪天安静，适合一觉到傍晚。",
+        "cloudy": "灰蒙蒙的，眼皮也跟着沉下来…",
+        "wind": "风呼呼吹，把梦吹得更软了…",
+        "unknown": "天是什么样不重要，先睡会儿～",
+    },
+    "group": {
+        "sunny": "各位，今天适合集体晒太阳，我带队！",
+        "rain": "雨天集合！各自带伞，别掉队～",
+        "snow": "全员看雪，谁也不许先溜。",
+        "cloudy": "阴天也照常开会，议题：怎么取暖。",
+        "wind": "风大，排队靠紧一点～",
+        "unknown": "今天天气待定，队伍先保持队形！",
+    },
+    "weather": {
+        "sunny": "小晴播报：晴，宜晒毛、宜发呆 ☀",
+        "rain": "小晴播报：有雨，出门记得带伞 🌧",
+        "snow": "小晴播报：降雪，爪垫注意保暖 ❄",
+        "cloudy": "小晴播报：多云，云层慢慢移动 ☁",
+        "wind": "小晴播报：有风，耳朵记得压好 🍃",
+        "unknown": "小晴播报：暂无实况，室内陪伴指数满格 🐾",
+    },
+}
+# 主猫心情对应的差异化尾句（平静时不追加）
+PARTNER_MOOD_TAILS = {
+    "chat": {"开心": "你一高兴，我也跟着摇尾巴！", "委屈": "蹭蹭你，不难过啦～", "饿慌": "分你一口小鱼干好不好？"},
+    "counsel": {"开心": "这份开心值得好好记住。", "委屈": "我在，先把委屈放我这儿。", "饿慌": "先照顾好自己，再顾别的，好吗。"},
+    "study": {"开心": "状态正好，趁热多记一条～", "委屈": "休息五分钟再继续，效率更高。", "饿慌": "补点能量，脑子才转得动。"},
+    "social": {"开心": "走呀，把好心情分给朋友们！", "委屈": "来，找人说说话就不闷了。", "饿慌": "一起点个饭搭子呗～"},
+    "power": {"开心": "嗯，今日表现予以表扬。", "委屈": "谁欺负你了？报上名来。", "饿慌": "立刻补给，不许饿着。"},
+    "local": {"开心": "本地情绪缓存已更新为：开心。", "委屈": "已切换陪伴模式，不联网。", "饿慌": "建议立即执行喂食任务。"},
+    "search": {"开心": "检索到：主人心情上扬。", "委屈": "已标记情绪关键词：需要安抚。", "饿慌": "检测到能量偏低，建议投喂。"},
+    "nostalgia": {"开心": "这样的笑，和从前一模一样…", "委屈": "以前难过时，你也总陪着我。", "饿慌": "想当年一顿饭能香一整天呢。"},
+    "overlap": {"开心": "一半替你高兴，一半高兴得打转～", "委屈": "两个我都想抱抱你。", "饿慌": "一个我饿了，另一个也说饿…"},
+    "code": {"开心": "mood = HAPPY，状态正常 ✓", "委屈": "捕获到 SadException，正在安抚…", "饿慌": "hunger > threshold，请喂食。"},
+    "translate": {"开心": "Happy — 你今天很开心。", "委屈": "Sad — 给你一个静静的拥抱。", "饿慌": "Hungry — 该吃饭啦。"},
+    "writing": {"开心": "这一页，替你记下亮起来的瞬间。", "委屈": "先让这一页轻轻合上吧。", "饿慌": "把饥饿写成一句温柔的催饭。"},
+    "rant": {"开心": "难得开心，那今天就不吐槽了！", "委屈": "谁让你不痛快？我替你骂两句！", "饿慌": "饿成这样还硬撑，快去吃！"},
+    "kitchen": {"开心": "开心就加个餐！想吃哪道？", "委屈": "给你留了最软的一块点心～", "饿慌": "碗空了！马上开饭！"},
+    "sleep": {"开心": "带着好梦一起睡吧…", "委屈": "靠过来，陪你慢慢缓一会儿…", "饿慌": "唔…先吃一口再睡嘛…"},
+    "group": {"开心": "全员通知：主人心情很好！", "委屈": "大家安静点，先陪主人缓缓。", "饿慌": "集合开饭，一个都不许缺席！"},
+    "weather": {"开心": "小晴补充：心情晴，宜撒欢 ☀", "委屈": "小晴补充：局部阴雨，宜抱抱 🌧", "饿慌": "小晴补充：能量偏低，宜投喂 🍚"},
+}
+PARTNER_WEATHER_ACTIONS = ("snooze", "cuddle", "watch", "idle", "shake", "spin")
+
+
+def partner_weather_mood_reaction(mode, weather_desc, mood="平静",
+                                  night=False, rng=None):
+    """面具伙伴针对外部天气 + 主猫心情的专属一句话与动作。"""
+    import random as _rnd
+    _r = rng or _rnd
+    _m = mode if mode in PARTNER_WEATHER_LINES else "chat"
+    _mw = pet_mood_weather(weather_desc, mood, night)
+    _key = _mw["key"]
+    _lines = PARTNER_WEATHER_LINES[_m]
+    _line = _lines.get(_key) or _lines["unknown"]
+    _tail = PARTNER_MOOD_TAILS[_m].get(mood, "")
+    if _tail:
+        _line = _line + " " + _tail
+    _act = _mw["action"]
+    if _act not in PARTNER_WEATHER_ACTIONS:
+        _act = "idle"
+    if night and _act in ("spin", "shake"):
+        _act = "cuddle"
+    if mood in ("委屈", "饿慌") and _act in ("spin", "shake", "snooze", "watch", "idle"):
+        _act = "cuddle"
+    return {"mode": _m, "name": partner_mask_name(_m),
+            "weather_key": _key, "mood": mood,
+            "line": _line, "action": _act,
+            "text": "%s：%s" % (partner_mask_name(_m), _line)}
+
+
+def partner_weather_mood_checks():
+    _weathers = ("晴", "小雨", "中雪", "多云", "大风", "")
+    _moods = ("开心", "平静", "委屈", "饿慌")
+    for _m in MODE_SKIN_UI_ORDER:
+        for _w in _weathers:
+            for _md in _moods:
+                for _n in (False, True):
+                    _r = partner_weather_mood_reaction(_m, _w, _md, _n)
+                    assert _r["line"] and _r["action"] in PARTNER_WEATHER_ACTIONS
+                    assert _r["name"] and _r["text"]
+        assert len(set(PARTNER_WEATHER_LINES[_m].values())) == 6, "同人格天气台词须各异"
+    assert partner_weather_mood_reaction("weather", "晴")["line"].startswith("小晴播报")
+    assert partner_weather_mood_reaction("code", "小雨")["line"] != partner_weather_mood_reaction("kitchen", "小雨")["line"]
+    assert partner_weather_mood_reaction("chat", "晴", "委屈", True)["action"] == "cuddle"
+    assert partner_weather_mood_reaction("chat", "晴") == partner_weather_mood_reaction("chat", "晴"), "状态须稳定"
+    _uniq = {partner_weather_mood_reaction(m, "小雨")["line"]
+             for m in MODE_SKIN_UI_ORDER}
+    assert len(_uniq) == len(MODE_SKIN_UI_ORDER), "同天气下不同人格台词须各异"
+    return True
+
+
+# =============================================================
+#  v2.8.10：一键诊断信息 + 功能总览目录
+# =============================================================
+DIAG_LOG_FILE = "diagnostics.json"
+DIAG_LOG_MAX = 40
+
+
+def diag_log(data_dir, where, message, max_items=DIAG_LOG_MAX):
+    """追加一条脱敏异常记录（不记录密钥与完整存档内容）。"""
+    import datetime
+    p = os.path.join(data_dir, DIAG_LOG_FILE)
+    try:
+        items = _save_read_json(p, [])
+        if not isinstance(items, list):
+            items = []
+    except Exception:
+        items = []
+    s = str(message or "")
+    # 避免误把密钥写进诊断日志
+    for _k in ("api_key", "authorization", "token", "password"):
+        if _k in s.lower():
+            s = s.split(_k, 1)[0] + "<redacted>"
+    items.append({
+        "t": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "where": str(where)[:40],
+        "message": s[:220],
+    })
+    items = items[-max_items:]
+    try:
+        _save_write_json(p, items)
+    except Exception:
+        pass
+    return len(items)
+
+
+def diagnostic_report(data_dir, app_version=""):
+    """生成脱敏诊断报告：版本、系统模式、各类数量、存档完整性与最近异常。"""
+    import datetime
+    import platform
+    _state = _save_read_json(os.path.join(data_dir, "state.json"), {})
+    if not isinstance(_state, dict):
+        _state = {}
+    _json_files = list(SAVE_EXPORT_FILES) + [DIAG_LOG_FILE]
+    _ok, _bad, _absent = [], [], []
+    for _fn in _json_files:
+        _p = os.path.join(data_dir, _fn)
+        if not os.path.exists(_p):
+            _absent.append(_fn)
+            continue
+        try:
+            with open(_p, "r", encoding="utf-8") as f:
+                json.load(f)
+            _ok.append(_fn)
+        except Exception:
+            _bad.append(_fn)
+
+    def _count_file(fn):
+        _v = _save_read_json(os.path.join(data_dir, fn), None)
+        return len(_v) if isinstance(_v, (list, dict)) else 0
+
+    def _count_dir(dn):
+        _p = os.path.join(data_dir, dn)
+        try:
+            return len([x for x in os.listdir(_p) if not x.startswith(".")])
+        except Exception:
+            return 0
+
+    _stats = _state.get("stats") if isinstance(_state.get("stats"), dict) else {}
+    _errs = _save_read_json(os.path.join(data_dir, DIAG_LOG_FILE), [])
+    if not isinstance(_errs, list):
+        _errs = []
+    return {
+        "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "version": app_version or APP_VERSION,
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "data_dir": data_dir,
+        "state": {
+            "name": _state.get("name", "团子"),
+            "life_mode": _state.get("life_mode", "youth"),
+            "dev_mode": bool(_state.get("dev_mode", False)),
+            "skin": _state.get("skin", ""),
+            "persona_tint_level": _state.get("persona_tint_level", "vivid"),
+            "ai_mode": _state.get("ai_mode", "chat"),
+            "bond": _state.get("bond", 0),
+            "stats": {k: _stats.get(k, 0) for k in (
+                "feeds", "pets", "plays", "clicks", "chats", "launches")},
+            "skin_origins_got": len(_state.get("skin_origins_got") or []),
+            "milestones": len(_state.get("milestones") or []),
+            "reminders": len(_state.get("reminders") or []),
+            "saved_at": _state.get("saved_at", ""),
+        },
+        "counts": {
+            "custom_skins": _count_dir(CUSTOM_SKIN_DIR_NAME),
+            "partners": _count_dir(PARTNER_DIR_NAME),
+            "journal_days": _count_dir(JOURNAL_DIR_NAME),
+            "gifts": _count_dir("gifts"),
+            "custom_personas": _count_file(CUSTOM_PERSONA_FILE),
+            "skits": _count_file(SKIT_FILE),
+            "otherworld_bonds": _count_file(OW_BOND_FILE),
+            "memory": _count_file("memory.json"),
+            "diary": _count_file("diary.json"),
+            "journal": _count_file("journal.json"),
+            "study": _count_file("study.json"),
+            "social": _count_file("social.json"),
+        },
+        "integrity": {"json_ok": len(_ok), "json_bad": _bad, "absent": _absent},
+        "recent_errors": _errs[-10:],
+    }
+
+
+def diagnostic_text(report):
+    """把诊断报告渲染成可直接粘贴给开发者的人话文本。"""
+    _st = report.get("state", {})
+    _cn = report.get("counts", {})
+    _ig = report.get("integrity", {})
+    _lines = [
+        "团子桌宠 · 诊断信息",
+        "时间：%s" % report.get("generated_at", ""),
+        "版本：%s" % report.get("version", ""),
+        "系统：%s / Python %s" % (report.get("platform", ""),
+                                 report.get("python", "")),
+        "数据目录：%s" % report.get("data_dir", ""),
+        "—— 状态 ——",
+        "名字：%s ｜ 系统模式：%s ｜ 开发者模式：%s" % (
+            _st.get("name", ""), _st.get("life_mode", ""),
+            "开" if _st.get("dev_mode") else "关"),
+        "当前皮肤：%s ｜ 面具浓淡：%s ｜ 聊天模式：%s" % (
+            _st.get("skin", ""), _st.get("persona_tint_level", ""),
+            _st.get("ai_mode", "")),
+        "羁绊：%s ｜ 已点亮来历：%s ｜ 里程碑：%s" % (
+            _st.get("bond", 0), _st.get("skin_origins_got", 0),
+            _st.get("milestones", 0)),
+        "互动统计：%s" % _st.get("stats", {}),
+        "—— 内容数量 ——",
+        "自制皮肤 %s ｜ 伙伴存档 %s ｜ 手账天数 %s ｜ 礼物 %s" % (
+            _cn.get("custom_skins", 0), _cn.get("partners", 0),
+            _cn.get("journal_days", 0), _cn.get("gifts", 0)),
+        "自定义人格卡 %s ｜ 小剧场 %s ｜ 里世界关系 %s" % (
+            _cn.get("custom_personas", 0), _cn.get("skits", 0),
+            _cn.get("otherworld_bonds", 0)),
+        "记忆 %s ｜ 内心日记 %s ｜ 心情日记 %s ｜ 学习/社交笔记 %s/%s" % (
+            _cn.get("memory", 0), _cn.get("diary", 0), _cn.get("journal", 0),
+            _cn.get("study", 0), _cn.get("social", 0)),
+        "—— 存档完整性 ——",
+        "可解析 JSON：%s 个；损坏：%s；缺失（可选）：%s" % (
+            _ig.get("json_ok", 0),
+            "、".join(_ig.get("json_bad") or []) or "无",
+            "、".join(_ig.get("absent") or []) or "无"),
+        "—— 最近异常 ——",
+    ]
+    _errs = report.get("recent_errors") or []
+    if _errs:
+        for _e in _errs:
+            _lines.append("[%s] %s：%s" % (
+                _e.get("t", ""), _e.get("where", ""),
+                _e.get("message", "")))
+    else:
+        _lines.append("暂无已记录异常")
+    return "\n".join(_lines) + "\n"
+
+
+def diagnostic_checks():
+    import tempfile
+    import shutil
+    d = tempfile.mkdtemp(prefix="tzdiag_")
+    try:
+        _save_write_json(os.path.join(d, "state.json"), {
+            "name": "团子", "life_mode": "youth", "bond": 12,
+            "stats": {"feeds": 3}, "skin_origins_got": ["原色"]})
+        with open(os.path.join(d, "study.json"), "w", encoding="utf-8") as f:
+            f.write("{bad json")
+        assert diag_log(d, "测试", "api_key=SECRET 不应泄漏") == 1
+        _r = diagnostic_report(d, "2.8.10")
+        assert _r["version"] == "2.8.10"
+        assert _r["state"]["bond"] == 12
+        assert "study.json" in _r["integrity"]["json_bad"]
+        assert "SECRET" not in open(
+            os.path.join(d, DIAG_LOG_FILE), encoding="utf-8").read()
+        _t = diagnostic_text(_r)
+        assert "团子桌宠 · 诊断信息" in _t and "暂无已记录异常" not in _t
+        assert "<redacted>" in _t
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return True
+
+
+# 功能总览目录：双端共用同一份清单，点击动作由平台层映射
+FEATURE_CATALOG = (
+    ("陪伴互动", "喂食 / 逗一逗 / 摸摸", "给团子投喂、玩耍和抚摸，涨饱食度与羁绊"),
+    ("陪伴互动", "聊天与人格模式", "和团子说话，切换 17 种人格面具聊天模式"),
+    ("陪伴互动", "便当菜单", "用小鱼干、糯米团等库存做便当"),
+    ("陪伴互动", "桌边小纸条", "看看团子趁你不在时写的小纸条"),
+    ("陪伴互动", "待办提醒", "让团子替你记住待办事项"),
+    ("皮肤与人格", "175 款皮肤图鉴", "查看全部皮肤、稀有度、色卡与获得理由"),
+    ("皮肤与人格", "自制皮肤导入", "选一张图片当团子的新皮肤"),
+    ("皮肤与人格", "面具本色浓淡", "柔和 / 标准 / 鲜亮三档，主猫与伙伴同步生效"),
+    ("里世界与伙伴", "里世界人格大厅", "五场景里的人格、关系网与作息"),
+    ("里世界与伙伴", "召唤面具伙伴", "把人格面具召唤到桌面作伴，换肤永久保留"),
+    ("里世界与伙伴", "团子今天的状态", "外部天气 × 心情，以及伙伴的专属反应"),
+    ("里世界与伙伴", "小窝缩略图", "把伙伴的小窝画成一张迷你地图"),
+    ("记录与回忆", "心情日记", "翻看每天的心情记录与周报"),
+    ("记录与回忆", "团子的记忆 / 日记", "回声长期记忆与团子的内心日记"),
+    ("记录与回忆", "羁绊档案", "羁绊等级、日记、回忆与成就"),
+    ("记录与回忆", "我们的故事", "陪伴历程自动写成的章节"),
+    ("记录与回忆", "今日团子手账", "当天互动汇总，月底生成明信片"),
+    ("记录与回忆", "月底明信片", "把陪伴了一个月的日子印成一张卡片"),
+    ("创作与分享", "创作工坊", "自己捏人格卡、调色皮肤、编小剧场并导出分享码"),
+    ("创作与分享", "导入工坊分享码", "粘贴 TZ2:P:/S:/K: 分享码入库"),
+    ("创作与分享", "导出表情包", "把团子的表情导出成图片"),
+    ("创作与分享", "月度陪伴报告", "生成这个月的陪伴统计"),
+    ("创作与分享", "串门暗号房间", "和别的团子进同一暗号房间串门、玩小游戏"),
+    ("系统与数据", "系统模式", "儿童 / 青年 / 心理疾病 / 老年模式真裁剪"),
+    ("系统与数据", "隐蔽开发者模式", "设置底部 build 连点 5 次，解锁全部功能"),
+    ("系统与数据", "检查更新", "从 GitHub 检查并一键更新"),
+    ("系统与数据", "存档导出 / 导入", "导出 .tzsave 带到另一台电脑继续养"),
+    ("系统与数据", "导出诊断信息", "打包版本、模式、数量、完整性与最近异常"),
+    ("系统与数据", "功能总览", "这一页，搜索并直达所有功能入口"),
+)
+
+
+def feature_catalog_filter(query=""):
+    q = str(query or "").strip().lower()
+    if not q:
+        return list(FEATURE_CATALOG)
+    return [e for e in FEATURE_CATALOG
+            if q in (" ".join(e)).lower()]
+
+
+def feature_catalog_checks():
+    assert len(FEATURE_CATALOG) >= 25
+    assert len({e[1] for e in FEATURE_CATALOG}) == len(FEATURE_CATALOG), "名称须唯一"
+    assert {"陪伴互动", "皮肤与人格", "里世界与伙伴",
+            "记录与回忆", "创作与分享", "系统与数据"} == {e[0] for e in FEATURE_CATALOG}
+    assert len(feature_catalog_filter("存档")) >= 1
+    assert len(feature_catalog_filter("不存在的关键词xyz")) == 0
+    assert feature_catalog_filter() == list(FEATURE_CATALOG)
     return True
