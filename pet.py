@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.11"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.12"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -8941,19 +8941,6 @@ class PetApp:
                fill=(70, 56, 46, 232))
         canvas.alpha_composite(layer)
 
-    def _draw_gaze_eyes(self, canvas, px, py, sw, sh, gx, gy):
-        if not sw or not sh:
-            return
-        d = ImageDraw.Draw(canvas)
-        r = max(2, int(sc(2.6)))
-        ox = int(gx * sc(3.2))
-        oy = int(gy * sc(2.2))
-        for ex, ey in ((0.31, 0.40), (0.71, 0.385)):
-            x = px + int(sw * ex) + ox
-            y = py + int(sh * ey) + oy
-            d.ellipse([x - r, y - r, x + r, y + r],
-                      fill=(255, 244, 210, 215))
-
     def _draw_weather_prop(self, canvas, cx, cat_top, sw, sh):
         prop = getattr(self, "weather_prop", "")
         if prop not in ("umbrella", "hat"):
@@ -9637,6 +9624,9 @@ def _selftest():
     assert hasattr(PetApp, "_show_partner_photo")
     assert hasattr(PetApp, "_wardrobe_random_pick")
     print("  v2.8.11 checks: 皮肤四项 + 伙伴四项 OK")
+    assert pet_extra.eye_dot_checks(os.path.dirname(os.path.abspath(__file__)))
+    assert not hasattr(PetApp, "_draw_gaze_eyes")
+    print("  v2.8.12 checks: 眼内白点已清除 OK")
 
     print("全部自检通过。")
 

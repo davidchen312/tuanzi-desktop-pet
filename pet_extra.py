@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.11"
+APP_VERSION = "2.8.12"
 
 # =============================================================
 #  通用小工具
@@ -8803,4 +8803,30 @@ def v2811_checks():
     assert milestone_perks_checks()
     assert relation_graph_checks() and partner_duty_checks()
     assert partner_trip_checks() and partner_photo_checks()
+    return True
+
+
+# ---------- v2.8.12：原图眼内白点彻底去除（防回归） ----------
+EYE_CATCHLIGHT_BOXES = ((71, 81, 77, 86), (124, 79, 130, 85))
+
+
+def eye_dot_checks(base_dir=None):
+    """校验 assets/cat.png 的双眼暗部不再有亮白反光点。
+
+    原照片两眼内各有一小块天然高光，放大到桌面尺寸后会显成"白点"，
+    与 previously 移除的光标跟随高光混淆；v2.8.12 起在源图修掉。
+    """
+    from PIL import Image
+    import os
+    root = base_dir or os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(root, "assets", "cat.png")
+    assert os.path.isfile(path), path
+    im = Image.open(path).convert("RGB")
+    assert im.size == (200, 200), im.size
+    px = im.load()
+    for x0, y0, x1, y1 in EYE_CATCHLIGHT_BOXES:
+        vals = [sum(px[x, y]) // 3
+                for y in range(y0, y1) for x in range(x0, x1)]
+        assert sum(vals) / len(vals) <= 48.0, (x0, y0, "eye catchlight returned")
+        assert max(vals) <= 70, (x0, y0, "bright pixel in eye")
     return True
