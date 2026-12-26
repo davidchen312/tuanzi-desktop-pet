@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.7"
+APP_VERSION = "2.8.8"
 
 # =============================================================
 #  通用小工具
@@ -1506,6 +1506,19 @@ def update_notice(result, current_version):
     return True, "已经是最新版啦（%s）" % ver
 
 
+# =============================================================
+#  v1.11.0：伙伴（召唤多只团子一起玩）
+# =============================================================
+# 主团子可以召唤若干只「伙伴」——每只伙伴是同一只猫换个皮肤，
+# 有自己的窗口、自己的存档、自己的小情绪。
+# 伙伴之间互不打扰，各自在桌面上散步、说话、被你摸摸。
+#
+# 本模块只放纯逻辑（选皮肤、算存档路径、管伙伴名单），
+# 真正的窗口创建在平台层（macOS = pet_mac.py 的 Qt 窗口）。
+
+PARTNER_DIR_NAME = "partners"
+# v1.11.0：上限从 5 提到 8。摆放改用网格（每行若干只），
+# 否则沿对角线排会让相邻伙伴的窗口重叠 72%，挤成一堆点不中。
 MAX_PARTNERS = 16   # v2.7.12：从 10 提到 16，网格摆放可容纳更多伙伴
 
 # =============================================================
@@ -1546,7 +1559,7 @@ LIFE_MODE_DISABLED = {
     "mental": ("games", "focus", "streak", "net_room", "proactive"),
     "elder": ("games", "net_room", "workshop", "otherworld", "ai_settings"),
 }
-# v2.8.4：极隐蔽的开发者模式——菜单最底部连点 build 版本号开启。
+# v2.8.4：极隐蔽的开发者模式——设置最底部连点 build 版本号开启。
 # 绕过系统模式阉割与隐藏皮肤解锁条件，让所有功能/内容一次全开。
 # 进程级开关，由主团子存档同步；默认关闭，正常玩法不受影响。
 _DEV_UNLOCK_ALL = False
@@ -1675,6 +1688,212 @@ def dev_mode_checks():
         return True
     finally:
         set_dev_mode(prev)
+
+
+# 伙伴的皮肤分两类：内置毛色（RGB 倍率）和自制皮肤（图片）。
+# 这里只做皮肤的合法性判断，具体可用列表由平台层传进来。
+PARTNER_GREETINGS = [
+    "我来陪你啦～",
+    "喵！我也在这里！",
+    "终于有人来陪我玩了～",
+    "我们一起玩好不好？",
+    "蹭蹭你～",
+]
+
+PARTNER_HINTS = [
+    "这里的桌面好大呀",
+    "刚才你去哪儿了？",
+    "我在这儿等你哦",
+    "一起晒太阳吧～",
+]
+
+# =============================================================
+#  v1.12.0：伙伴之间的关系
+#
+#  以前 8 只伙伴是 8 个互不相干的实例 —— 各自存档、各自互动，
+#  彼此之间毫无瓜葛。主人养了 8 只猫，看到的却像 8 个皮肤预览。
+#
+#  这里让它们开始「认识彼此」：
+#    · 新伙伴来时，在场的老伙伴会跟它打招呼（不只是主团子）
+#    · 每只伙伴记着自己和主人的关系进展（陪了多久、摸过几次）
+#    · 两只伙伴同场时会偶尔互相搭话
+#
+#  台词分「主人 vs 伙伴」「伙伴 vs 伙伴」两套，因为语气不一样：
+#  对主人是撒娇，对伙伴是同类之间的好奇。
+# =============================================================
+
+# 老伙伴对「新来的」打招呼
+PARTNER_WELCOME_OTHERS = [
+    "哇，{other}也来啦～",
+    "{other}，我们一起玩吧！",
+    "喵～{other}你好呀",
+    "嘿嘿，又多了一个伙伴",
+    "{other}来啦？我等你好久了",
+]
+
+# 新来的伙伴对「在场的」打招呼
+PARTNER_WELCOME_SELF = [
+    "你们好呀，我是{self}",
+    "喵！我叫{self}，请多关照～",
+    "我是{self}，新来的～",
+    "第一次和大家见面，有点紧张喵",
+]
+
+# 伙伴之间自己搭话
+PARTNER_CHITCHAT = [
+    "{a}，你说今天主人会不会来摸我们？",
+    "{a}，我们挤一挤好不好～",
+    "{a}，我刚才看见主团子打哈欠了",
+    "{a}，你比上次好像胖了一点点喵",
+    "{a}，我们要不要一起去晒太阳",
+    "喂喂，{a}，你在发什么呆呀",
+]
+
+# 关系进展到一定程度后，伙伴会说的话（bond 越高越容易说）
+PARTNER_BOND_LINES = [
+    "我们已经是老朋友啦～",
+    "主人最疼我了，不信你问他喵",
+    "陪你的时间越来越多了呢",
+    "我最喜欢主团子啦！你们也是吧？",
+]
+
+
+def partner_bond_tier(bond: int) -> int:
+    """关系值 → 档位。0 生疏 / 1 熟悉 / 2 亲近 / 3 老朋友。"""
+    try:
+        b = int(bond or 0)
+    except Exception:
+        b = 0
+    if b >= 120:
+        return 3
+    if b >= 50:
+        return 2
+    if b >= 15:
+        return 1
+    return 0
+
+
+def partner_bond_line(bond: int) -> str:
+    """按关系值给一句应景的话；关系还浅就返回空串。"""
+    tier = partner_bond_tier(bond)
+    if tier < 2:
+        return ""
+    if tier >= 3:
+        return random.choice(PARTNER_BOND_LINES)
+    return random.choice([
+        "主人今天有摸我哦～",
+        "我们相处得越来越好了喵",
+        "你最近常来呢，我记得的",
+    ])
+
+
+def partner_chitchat_line(speaker_name: str, listener_name: str) -> str:
+    """生成一句「speaker 对 listener 说的话」。
+
+    模板里的 {a} 是**被称呼的那只**（句首的名字），说话的是另一只。
+    搞反了就会出现「小荷，你比上次好像胖了」由小荷自己说 ——
+    所以这个绑定关系必须集中在这里，别散在调用处。
+    """
+    return random.choice(PARTNER_CHITCHAT).format(
+        a=str(listener_name or "伙伴"),
+        b=str(speaker_name or "伙伴"))
+
+
+def partners_dir(data_dir: str) -> str:
+    """伙伴存档目录。"""
+    return os.path.join(data_dir, PARTNER_DIR_NAME)
+
+
+def partner_state_file(data_dir: str, skin: str) -> str:
+    """某个皮肤伙伴的存档路径。
+
+    同一个皮肤共用一个存档 —— 这样「召唤薄荷」两次不会养出两只薄荷，
+    而是同一只薄荷回到上次待的地方。
+    """
+    safe = "".join(ch for ch in str(skin or "") if ch not in '\\/:*?"<>|')
+    safe = safe.strip() or "伙伴"
+    return os.path.join(partners_dir(data_dir), safe + ".json")
+
+
+def partner_roster_file(data_dir: str) -> str:
+    """伙伴名单（当前在场的有哪些伙伴）。"""
+    return os.path.join(partners_dir(data_dir), "roster.json")
+
+
+def load_roster(data_dir: str) -> list:
+    """读伙伴名单：[{skin, name}, ...]。"""
+    try:
+        with open(partner_roster_file(data_dir), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data:
+        if isinstance(item, dict) and item.get("skin"):
+            out.append({"skin": str(item.get("skin")),
+                        "name": str(item.get("name") or "团子")})
+    return out
+
+
+def save_roster(data_dir: str, roster: list) -> bool:
+    """写伙伴名单。"""
+    try:
+        os.makedirs(partners_dir(data_dir), exist_ok=True)
+        path = partner_roster_file(data_dir)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(roster, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def companion_name(skin: str, taken: list | None = None) -> str:
+    """给伙伴起个名字。
+
+    名字取皮肤名的最后一个字，前面加「小」——比如「薄荷」→「小荷」。
+    重名了就加序号：小荷、小荷2、小荷3。
+    """
+    base = str(skin or "").strip()
+    tail = base[-1] if base else "伴"
+    name = "小" + tail
+    used = set(taken or [])
+    if name not in used:
+        return name
+    idx = 2
+    while "%s%d" % (name, idx) in used:
+        idx += 1
+    return "%s%d" % (name, idx)
+
+
+def pick_partner_skins(available: list, wanted: int,
+                       already: list | None = None) -> list:
+    """从可用皮肤里挑出要召唤的伙伴皮肤。
+
+    规则：
+      · 已经被召唤过的皮肤优先复用（同一只伙伴回来，不是新开一只）
+      · 数量不足时，从可用列表里按顺序补
+      · 最多 MAX_PARTNERS 只
+    """
+    available = [str(s) for s in (available or [])]
+    if not available:
+        return []
+    already = [str(s) for s in (already or [])]
+    picked = []
+    for skin in already:
+        if skin in available and skin not in picked:
+            picked.append(skin)
+        if len(picked) >= wanted:
+            break
+    for skin in available:
+        if len(picked) >= wanted:
+            break
+        if skin not in picked:
+            picked.append(skin)
+    return picked[:max(0, int(wanted))]
 
 
 # ============================================================
@@ -2517,19 +2736,30 @@ def codex_checks():
 #  平台层 ai_chat 负责真发请求，这里只回答两个问题：
 #    1) 这次失败值不值得换一家重试？（错误分类）
 #    2) 按什么顺序换？（候选构造：当前 → 其它已存 Key → 本地 Ollama）
+#  设计原则：认证类错误（401/402/Key 无效）换一家也没用，不转移；
+#  网络抖动 / 限流 / 服务端 5xx 才转移，避免 User 余额不足时白等一圈。
 # =============================================================
+
+# 值得换服务商重试的错误关键词（命中任一即转移）
 _FAILOVER_HINTS = (
     "连接被对方重置", "连接超时", "网络错误", "DNS 解析失败",
     "连不上服务器", "加密握手失败", "429", "500", "502", "503", "504",
     "服务器开小差", "服务器返回了奇怪的东西", "什么都没说",
     "想得太久", "timed out", "connection reset",
 )
+
+# 不该转移的错误：换一家也不会变好（Key/余额/参数问题）
 _NO_FAILOVER_HINTS = (
     "401:", "402:", "Key 无效", "Key 已过期", "余额不足",
 )
 
 
 def should_failover(err_text):
+    """判断一条失败文案是否值得切换服务商重试。
+
+    纯字符串判定，不碰网络。认证/余额类错误直接 False（换了也白换），
+    网络/限流/服务端错误 True。未知错误保守起见也转移一次。
+    """
     s = str(err_text or "")
     low = s.lower()
     for h in _NO_FAILOVER_HINTS:
@@ -2538,12 +2768,24 @@ def should_failover(err_text):
     for h in _FAILOVER_HINTS:
         if h.lower() in low:
             return True
+    # 空文案 / 完全不认识的：当作可转移，给兜底一次机会
     return True
 
 
 def failover_candidates(active_provider, saved_keys, providers=None,
                         local_base_url="", local_model="",
                         local_ready=True, max_extra=3):
+    """构造故障转移候选顺序（纯数据，平台层拿去逐个调 ai_chat）。
+
+    active_provider 放第一位（用户当前选的），随后是 saved_keys 里
+    其它已存 Key 的厂商（最多 max_extra 家，按 providers 给出的顺序），
+    最后追加本地 Ollama（免 Key、不联网，作为终极兜底）。
+
+    saved_keys: dict {provider: {"key":..., "model":..., "base_url":...}}
+    providers:  dict {provider: {"label":..., "base_url":..., "model":...}}
+    返回 list of dict：
+        {"provider", "key", "model", "base_url", "is_local"}
+    """
     out = []
     providers = providers or {}
     saved = saved_keys if isinstance(saved_keys, dict) else {}
@@ -2557,8 +2799,13 @@ def failover_candidates(active_provider, saved_keys, providers=None,
         base = str(entry.get("base_url", "") or "").strip() or meta.get("base_url", "")
         if not is_local and not key:
             return
-        out.append({"provider": pid, "key": "" if is_local else key,
-                    "model": model, "base_url": base, "is_local": bool(is_local)})
+        out.append({
+            "provider": pid,
+            "key": "" if is_local else key,
+            "model": model,
+            "base_url": base,
+            "is_local": bool(is_local),
+        })
 
     _add(active)
     added = 0
@@ -2568,10 +2815,15 @@ def failover_candidates(active_provider, saved_keys, providers=None,
         if pid in saved and str((saved[pid] or {}).get("key", "") or "").strip():
             _add(pid)
             added += 1
+    # 本地 Ollama 兜底：只要地址是 http(s) 且未显式关闭就追加
     if local_ready and str(local_base_url or "").strip().startswith("http"):
-        out.append({"provider": "local", "key": "ollama",
-                    "model": str(local_model or "").strip() or "qwen2.5:0.5b",
-                    "base_url": str(local_base_url).strip(), "is_local": True})
+        out.append({
+            "provider": "local",
+            "key": "ollama",
+            "model": str(local_model or "").strip() or "qwen2.5:0.5b",
+            "base_url": str(local_base_url).strip(),
+            "is_local": True,
+        })
     return out
 
 
@@ -2583,20 +2835,23 @@ def failover_checks():
     keys = {"glm": {"key": "abcdefgh.ijklmnopqrst"}}
     chain = failover_candidates("glm", keys, ps,
                                 "http://127.0.0.1:11434/v1", "qwen2.5:0.5b")
-    assert chain and chain[0]["provider"] == "glm"
-    assert chain[-1]["is_local"] and chain[-1]["provider"] == "local"
+    assert chain and chain[0]["provider"] == "glm", "当前厂商应排首位"
+    assert chain[-1]["is_local"] and chain[-1]["provider"] == "local", \
+        "本地 Ollama 应兜底最后"
     assert should_failover("连接被对方重置（试了 4 次都没通）")
     assert should_failover("429:请求太频繁")
     assert should_failover("连接超时")
     assert not should_failover("401:Key 无效或已过期")
     assert not should_failover("402:余额不足")
     assert not should_failover("401:xxx")
-    assert failover_candidates("glm", {}, ps, "", "") == []
+    assert failover_candidates("glm", {}, ps, "", "") == [], \
+        "无 Key 又无本地地址时不应产生候选"
     return True
 
 
 # =============================================================
 #  v1.19.0 · 皮肤收集里程碑（纯逻辑，0 token）
+#  按图鉴已点亮数量达成称号；只做展示与提示，不影响换肤。
 # =============================================================
 MILESTONES = (
     {"at": 10, "title": "初识团子", "reward": "解锁称号：初识团子"},
@@ -2608,16 +2863,23 @@ MILESTONES = (
 
 
 def codex_milestones(progress):
+    """返回里程碑列表：每项含 at/title/reward/reached/remain。"""
     unlocked = int((progress or {}).get("unlocked", 0) or 0)
     out = []
     for m in MILESTONES:
         at = int(m["at"])
-        out.append({"at": at, "title": m["title"], "reward": m["reward"],
-                    "reached": unlocked >= at, "remain": max(0, at - unlocked)})
+        out.append({
+            "at": at,
+            "title": m["title"],
+            "reward": m["reward"],
+            "reached": unlocked >= at,
+            "remain": max(0, at - unlocked),
+        })
     return out
 
 
 def milestone_next(progress):
+    """返回下一个未达成里程碑（都达成了返回 None）。"""
     for m in codex_milestones(progress):
         if not m["reached"]:
             return m
@@ -2627,25 +2889,34 @@ def milestone_next(progress):
 def milestone_checks():
     p = {"unlocked": 30, "total": 128}
     ms = codex_milestones(p)
-    assert ms[0]["reached"] and ms[1]["reached"]
-    assert not ms[2]["reached"] and ms[2]["remain"] == 20
+    assert ms[0]["reached"] and ms[1]["reached"], "10/25 应达成"
+    assert not ms[2]["reached"] and ms[2]["remain"] == 20, "50 还差 20"
     nxt = milestone_next(p)
     assert nxt and nxt["at"] == 50
     assert milestone_next({"unlocked": 128, "total": 128}) is None
-    assert all(m["reward"] for m in ms)
+    assert all(m["reward"] for m in ms), "每级都要有奖励文案"
     return True
 
 
 # =============================================================
 #  v1.19.0 · 面具联动换肤（纯逻辑，0 token）
+#  每个面具配一款主题皮肤；切换面具时自动换色，设置里可关。
+#  映射仅指向已存在的皮肤名，未知模式回退聊天面具。
 # =============================================================
 PERSONA_SKINS = {
-    "chat": "原色", "counsel": "雾霭蓝", "study": "墨墨", "social": "玫瑰",
-    "power": "铁灰", "local": "抹茶", "search": "天青蓝", "nostalgia": "桂花酿",
+    "chat": "原色",
+    "counsel": "雾霭蓝",
+    "study": "墨墨",
+    "social": "玫瑰",
+    "power": "铁灰",
+    "local": "抹茶",
+    "search": "天青蓝",
+    "nostalgia": "桂花酿",
 }
 
 
 def persona_skin(mode, skin_table=None, enabled=True):
+    """返回面具对应皮肤名；关闭/未知/皮肤表里没有该款时返回空串。"""
     if not enabled:
         return ""
     m = effective_persona_mode(mode, False)
@@ -2661,10 +2932,13 @@ def persona_skin_checks():
     for m in ("chat", "counsel", "study", "social", "power",
               "local", "search", "nostalgia"):
         assert PERSONA_SKINS.get(m), "面具缺联动皮肤: %s" % m
-    assert persona_skin("bogus", {"原色": (1, 1, 1)}) == "原色"
+    assert persona_skin("bogus", {"原色": (1, 1, 1)}) == "原色", \
+        "未知模式应回退聊天皮肤"
     assert persona_skin("study", {"墨墨": (1, 1, 1)}) == "墨墨"
-    assert persona_skin("study", {"原色": (1, 1, 1)}) == ""
-    assert persona_skin("study", {"墨墨": (1, 1, 1)}, enabled=False) == ""
+    assert persona_skin("study", {"原色": (1, 1, 1)}) == "", \
+        "皮肤表里没有目标色时不换"
+    assert persona_skin("study", {"墨墨": (1, 1, 1)}, enabled=False) == "", \
+        "关闭联动时不换"
     return True
 
 
@@ -2762,6 +3036,7 @@ def persona_vivid_tint_for_mode(mode="chat", searching=False,
                               level=level)
 
 
+
 def persona_bubble_tint_for_mode(mode="chat", searching=False,
                                  overlap=False, enabled=True):
     """联动关闭时返回 None（调用方继续用皮肤倍率）。"""
@@ -2785,6 +3060,7 @@ def persona_bubble_checks():
     assert persona_bubble_rgb("study", True, True) == PERSONA_BUBBLE_RGB["overlap"]
     assert persona_bubble_rgb("study", False, True) == PERSONA_BUBBLE_RGB["search"]
     assert persona_bubble_rgb("bogus") == PERSONA_BUBBLE_RGB["chat"]
+    # 色相方向正确：粉=红>绿，绿=绿>红，青=蓝>红
     pink = persona_bubble_tint(PERSONA_BUBBLE_RGB["counsel"])
     green = persona_bubble_tint(PERSONA_BUBBLE_RGB["study"])
     cyan = persona_bubble_tint(PERSONA_BUBBLE_RGB["local"])
@@ -2794,7 +3070,8 @@ def persona_bubble_checks():
     assert persona_bubble_tint_for_mode("study", enabled=False) is None
     assert persona_bubble_tint_for_mode("study") == persona_bubble_tint(
         PERSONA_BUBBLE_RGB["study"])
-    assert persona_bubble_tint_for_mode("chat") == (1.0, 1.0, 1.0)
+    assert persona_bubble_tint_for_mode("chat") == (1.0, 1.0, 1.0), \
+        "普通聊天不染色"
     return True
 
 
@@ -4490,6 +4767,8 @@ def home_space_check_render():
     img = compose_home_space(agents, [("团子", "小墨", "陪我玩呀")], tick=1)
     assert img.size == (OW_W, OW_H)
     return True
+
+
 # =============================================================
 #  v2.5：路线二解冻——羁绊档案（纯逻辑，两版共用，不改四份数据结构）
 # =============================================================
@@ -6967,4 +7246,367 @@ def pet_mood_weather_checks():
     assert pet_mood_weather("小雨") == pet_mood_weather("小雨"), "状态须稳定"
     assert len({pet_mood_weather(w)["label"]
                 for w in ("小雨", "中雪", "晴", "多云", "大风")}) == 5
+    return True
+
+
+# =============================================================
+#  v2.8.8：跨设备存档导出 / 导入（Mac <-> Win 同源）
+# =============================================================
+SAVE_ARCHIVE_MAGIC = "TZSAVE1"
+SAVE_ARCHIVE_EXT = ".tzsave"
+SAVE_ARCHIVE_MAX_BYTES = 200 * 1024 * 1024
+# 参与导出/导入的受管文件（不含密钥与运行态）
+SAVE_EXPORT_FILES = (
+    "state.json", "journal.json", "study.json", "social.json",
+    "memory.json", "diary.json", "friends.json", "otherworld_bonds.json",
+    "custom_personas.json", "skits.json", "companion_policy.json",
+)
+SAVE_EXPORT_DIRS = ("custom_skins", "partners", "journal", "gifts")
+SAVE_PRIVATE_FILES = ("ai.json",)  # 含 API Key，默认不导出
+SAVE_UNION_STATE_KEYS = (
+    "milestones", "skin_origins_got", "skin_origin_events", "reminders",
+    "unlocked_skins", "skin_colors",
+)
+SAVE_MAX_STATE_KEYS = (
+    "bond", "snacks", "satiety", "checkin_streak", "best_checkin_streak",
+    "saved_at", "water_today",
+)
+SAVE_UNION_ITEM_KEYS = ("t", "day", "name", "title", "id")
+SAVE_STATE_KEEP_LOCAL_KEYS = ("pet_id", "x", "y")
+
+
+def _save_safe_rel(rel):
+    """白名单校验存档包内相对路径，阻止 zip-slip 与越权文件。"""
+    if not isinstance(rel, str) or not rel or "\\" in rel:
+        return False
+    if rel.startswith("/") or ".." in rel.split("/"):
+        return False
+    parts = rel.split("/")
+    if any(p.startswith(".") or not p for p in parts):
+        return False
+    if len(parts) == 1:
+        return rel in SAVE_EXPORT_FILES or rel in SAVE_PRIVATE_FILES
+    if len(parts) == 2 and parts[0] in SAVE_EXPORT_DIRS:
+        return True
+    return False
+
+
+def _save_read_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _save_write_json(path, obj):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _save_item_key(item):
+    if isinstance(item, dict):
+        for k in SAVE_UNION_ITEM_KEYS:
+            if k in item:
+                v = item[k]
+                if isinstance(v, (str, int, float, bool)) or v is None:
+                    return (k, json.dumps(v, ensure_ascii=False, sort_keys=True))
+    try:
+        return ("__raw__", json.dumps(item, ensure_ascii=False, sort_keys=True))
+    except Exception:
+        return ("__raw__", repr(item))
+
+
+def _save_dedup_list(old, new):
+    """按时间戳/名称等稳定键合并记录列表，保留本地顺序并追加新条目。"""
+    if not isinstance(old, list):
+        old = []
+    if not isinstance(new, list):
+        new = []
+    seen = {_save_item_key(x) for x in old}
+    out = list(old)
+    for item in new:
+        k = _save_item_key(item)
+        if k not in seen:
+            seen.add(k)
+            out.append(item)
+    return out
+
+
+def merge_save_state(local, incoming):
+    """合并两份 state.json：进度只增不减、收集品取并集、设置以导入为准。"""
+    if not isinstance(local, dict):
+        local = {}
+    if not isinstance(incoming, dict):
+        incoming = {}
+    out = dict(local)
+    for k, v in incoming.items():
+        if k in SAVE_STATE_KEEP_LOCAL_KEYS:
+            continue
+        old = out.get(k)
+        if k in SAVE_UNION_STATE_KEYS:
+            if isinstance(old, list) and isinstance(v, list):
+                out[k] = _save_dedup_list(old, v)
+            elif isinstance(old, list):
+                out[k] = old
+            else:
+                out[k] = v
+            continue
+        if isinstance(old, dict) and isinstance(v, dict):
+            merged = dict(old)
+            for dk, dv in v.items():
+                dov = merged.get(dk)
+                if (isinstance(dov, (int, float)) and not isinstance(dov, bool)
+                        and isinstance(dv, (int, float)) and not isinstance(dv, bool)):
+                    merged[dk] = max(dov, dv)
+                else:
+                    merged[dk] = dv
+            out[k] = merged
+            continue
+        if (k in SAVE_MAX_STATE_KEYS
+                and isinstance(old, (int, float)) and not isinstance(old, bool)
+                and isinstance(v, (int, float)) and not isinstance(v, bool)):
+            out[k] = max(old, v)
+            continue
+        if k == "first_seen":
+            try:
+                out[k] = min(float(old), float(v))
+            except Exception:
+                out[k] = v
+            continue
+        if isinstance(old, list) and isinstance(v, list):
+            out[k] = _save_dedup_list(old, v)
+            continue
+        out[k] = v
+    return out
+
+
+def save_archive_collect(data_dir, include_private=False):
+    """列出需要打包的 (相对路径, 绝对路径)。"""
+    allowed = set(SAVE_EXPORT_FILES)
+    if include_private:
+        allowed.update(SAVE_PRIVATE_FILES)
+    items = []
+    for name in sorted(allowed):
+        p = os.path.join(data_dir, name)
+        if os.path.isfile(p):
+            items.append((name, p))
+    for dname in SAVE_EXPORT_DIRS:
+        dpath = os.path.join(data_dir, dname)
+        if not os.path.isdir(dpath):
+            continue
+        try:
+            entries = sorted(os.listdir(dpath))
+        except Exception:
+            continue
+        for fn in entries:
+            if fn.startswith(".") or fn.endswith(".tmp"):
+                continue
+            full = os.path.join(dpath, fn)
+            if os.path.isfile(full) and _save_safe_rel(dname + "/" + fn):
+                items.append((dname + "/" + fn, full))
+    return items
+
+
+def save_archive_export(data_dir, out_path, include_private=False):
+    """导出跨设备存档包（zip + manifest）；默认不含 AI 密钥。"""
+    import zipfile
+    import datetime
+    import hashlib
+    items = save_archive_collect(data_dir, include_private)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+    files = []
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for rel, full in items:
+            try:
+                with open(full, "rb") as f:
+                    raw = f.read()
+            except Exception:
+                continue
+            zf.writestr("data/" + rel, raw)
+            files.append({
+                "path": rel, "size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest()[:16],
+            })
+        manifest = {
+            "magic": SAVE_ARCHIVE_MAGIC,
+            "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "platform": "mac" if sys.platform == "darwin" else (
+                "win" if sys.platform == "win32" else sys.platform),
+            "version": "2.8.8",
+            "include_private": bool(include_private),
+            "files": files,
+        }
+        zf.writestr("manifest.json", json.dumps(
+            manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return {"path": out_path, "count": len(files),
+            "bytes": os.path.getsize(out_path), "manifest": manifest}
+
+
+def save_archive_inspect(archive_path):
+    """校验存档包并返回 manifest；非法包抛 ValueError。"""
+    import zipfile
+    if not os.path.isfile(archive_path):
+        raise ValueError("存档文件不存在")
+    if os.path.getsize(archive_path) > SAVE_ARCHIVE_MAX_BYTES:
+        raise ValueError("存档包过大")
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            raw = zf.read("manifest.json")
+            m = json.loads(raw.decode("utf-8"))
+            names = zf.namelist()
+    except Exception:
+        raise ValueError("不是有效的团子存档包")
+    if not isinstance(m, dict) or m.get("magic") != SAVE_ARCHIVE_MAGIC:
+        raise ValueError("存档包版本不识别")
+    files = m.get("files")
+    if not isinstance(files, list):
+        raise ValueError("存档包清单损坏")
+    for entry in files:
+        rel = entry.get("path") if isinstance(entry, dict) else None
+        if not _save_safe_rel(rel) or "data/" + rel not in names:
+            raise ValueError("存档包包含非法路径")
+    return m
+
+
+def save_archive_import(archive_path, data_dir, backup=True):
+    """导入存档包：先备份现有存档，再按字段/记录合并；返回统计。"""
+    import zipfile
+    import shutil
+    import datetime
+    m = save_archive_inspect(archive_path)
+    backup_dir = ""
+    if backup:
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup_dir = os.path.join(data_dir, "backups", "before_import_" + stamp)
+        os.makedirs(backup_dir, exist_ok=True)
+        for rel, full in save_archive_collect(data_dir, include_private=True):
+            try:
+                dst = os.path.join(backup_dir, rel.replace("/", "_"))
+                shutil.copy2(full, dst)
+            except Exception:
+                pass
+    applied = 0
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for entry in m["files"]:
+            rel = entry["path"]
+            if not _save_safe_rel(rel):
+                continue
+            raw = zf.read("data/" + rel)
+            target = os.path.join(data_dir, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+            if rel == "state.json":
+                try:
+                    inc = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    continue
+                loc = _save_read_json(target, {})
+                _save_write_json(target, merge_save_state(loc, inc))
+                applied += 1
+                continue
+            if rel.endswith(".json"):
+                try:
+                    inc = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    continue
+                loc = _save_read_json(target, None)
+                if isinstance(loc, list) and isinstance(inc, list):
+                    _save_write_json(target, _save_dedup_list(loc, inc))
+                elif isinstance(loc, dict) and isinstance(inc, dict):
+                    merged = dict(loc)
+                    merged.update(inc)
+                    _save_write_json(target, merged)
+                else:
+                    with open(target, "wb") as f:
+                        f.write(raw)
+                applied += 1
+                continue
+            with open(target, "wb") as f:
+                f.write(raw)
+            applied += 1
+    return {"count": applied, "backup_dir": backup_dir,
+            "include_private": bool(m.get("include_private")),
+            "manifest": m}
+
+
+def _save_archive_verify_no_secret(path):
+    """校验导出包未混入 AI 密钥，且路径都在白名单内。"""
+    import zipfile
+    with zipfile.ZipFile(path, "r") as zf:
+        names = zf.namelist()
+        assert "data/ai.json" not in names
+        for n in names:
+            if n == "manifest.json":
+                continue
+            assert n.startswith("data/") and _save_safe_rel(n[5:]), n
+
+
+def save_archive_checks():
+    import tempfile
+    import shutil
+    import datetime
+    d1 = tempfile.mkdtemp(prefix="tzsave_a_")
+    d2 = tempfile.mkdtemp(prefix="tzsave_b_")
+    try:
+        st1 = {"name": "团子", "pet_id": "id-A", "bond": 40,
+               "x": 11, "y": 22, "stats": {"feeds": 10, "pets": 3},
+               "skin_origins_got": ["原色", "初见粉"],
+               "milestones": ["feed_10"]}
+        st2 = {"name": "团子", "pet_id": "id-B", "bond": 90,
+               "x": 99, "y": 99, "stats": {"feeds": 5, "plays": 2},
+               "skin_origins_got": ["初见粉", "冰蓝"],
+               "milestones": ["day_7"]}
+        _save_write_json(os.path.join(d1, "state.json"), st1)
+        _save_write_json(os.path.join(d1, "memory.json"),
+                         [{"t": 100, "text": "旧记忆"}, {"t": 200, "text": "共同记忆"}])
+        _save_write_json(os.path.join(d1, "skits.json"),
+                         [{"title": "小剧场一", "acts": []}])
+        os.makedirs(os.path.join(d1, "custom_skins"), exist_ok=True)
+        with open(os.path.join(d1, "custom_skins", "测试.png"), "wb") as f:
+            f.write(b"FAKEPNG")
+        with open(os.path.join(d1, "ai.json"), "w", encoding="utf-8") as f:
+            f.write('{"api_key": "SECRET"}')
+
+        out = os.path.join(tempfile.gettempdir(),
+                           "tzsave_check_%s%s" % (
+                               datetime.datetime.now().strftime("%H%M%S%f"),
+                               SAVE_ARCHIVE_EXT))
+        try:
+            r = save_archive_export(d1, out)
+            assert r["count"] >= 4, r["count"]
+            _save_archive_verify_no_secret(out)
+            _save_write_json(os.path.join(d2, "state.json"), st2)
+            _save_write_json(os.path.join(d2, "memory.json"),
+                             [{"t": 200, "text": "共同记忆"}, {"t": 300, "text": "新记忆"}])
+            res = save_archive_import(out, d2)
+            assert res["count"] >= 4
+            assert os.path.isdir(res["backup_dir"])
+            merged = _save_read_json(os.path.join(d2, "state.json"), {})
+            assert merged["pet_id"] == "id-B" and merged["bond"] == 90
+            assert merged["x"] == 99 and merged["y"] == 99
+            assert merged["stats"]["feeds"] == 10 and merged["stats"]["plays"] == 2
+            assert set(merged["skin_origins_got"]) == {"原色", "初见粉", "冰蓝"}
+            assert set(merged["milestones"]) == {"feed_10", "day_7"}
+            mem = _save_read_json(os.path.join(d2, "memory.json"), [])
+            assert len(mem) == 3 and {x["t"] for x in mem} == {100, 200, 300}
+            assert os.path.isfile(os.path.join(d2, "custom_skins", "测试.png"))
+            assert not os.path.exists(os.path.join(d2, "ai.json"))
+            bad = out + ".bad"
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("not a zip")
+            try:
+                save_archive_inspect(bad)
+                assert False, "非法包应被拒绝"
+            except ValueError:
+                pass
+            os.remove(bad)
+        finally:
+            if os.path.exists(out):
+                os.remove(out)
+    finally:
+        shutil.rmtree(d1, ignore_errors=True)
+        shutil.rmtree(d2, ignore_errors=True)
     return True

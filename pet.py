@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.7"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.8"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -519,6 +519,8 @@ CMD_OTHERWORLD = 540                # v1.20.0：里世界（人格大厅）
 CMD_MASK_PARTNER_BASE = 560         # v1.20.1：人格面具伙伴（560~576，17款，见 MODE_SKIN_UI_ORDER）
 CMD_WORKSHOP = 579                  # v2.8.7：创作工坊（人格卡/调色皮肤/小剧场）
 CMD_WORKSHOP_IMPORT = 580           # v2.1：工坊分享码导入（剪贴板）
+CMD_ARCHIVE_EXPORT = 581            # v2.8.8：跨设备存档导出
+CMD_ARCHIVE_IMPORT = 582            # v2.8.8：跨设备存档导入
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
 CMD_STORY = 611                      # v2.6：我们的故事
@@ -2998,9 +3000,60 @@ class PetApp:
         except Exception:
             return False
 
+    def _export_archive(self):
+        """v2.8.8：导出 .tzsave 存档包，默认不含 AI 密钥。"""
+        import datetime as _dt
+        try:
+            self._save_state()
+            out_dir = os.path.join(DATA_DIR, "exports")
+            os.makedirs(out_dir, exist_ok=True)
+            name = "团子存档-%s%s" % (
+                _dt.datetime.now().strftime("%Y%m%d-%H%M"),
+                pet_extra.SAVE_ARCHIVE_EXT)
+            path = os.path.join(out_dir, name)
+            res = pet_extra.save_archive_export(DATA_DIR, path)
+            try:
+                self._write_clipboard_text(path)
+            except Exception:
+                pass
+            try:
+                os.startfile(out_dir)
+            except Exception:
+                pass
+            self._hint("存档已导出 %d 项：%s（路径已复制）" % (
+                res["count"], name))
+        except Exception as e:
+            self._hint("导出存档失败：%s" % str(e)[:18])
+
+    def _import_archive(self, path=None):
+        """v2.8.8：导入 .tzsave；自动备份并合并，不传路径则取剪贴板/最新导出包。"""
+        if not path:
+            cand = (self._read_clipboard_text() or "").strip().strip('"')
+            if cand.lower().endswith(pet_extra.SAVE_ARCHIVE_EXT) and os.path.isfile(cand):
+                path = cand
+            else:
+                out_dir = os.path.join(DATA_DIR, "exports")
+                packs = sorted(
+                    (os.path.join(out_dir, f) for f in os.listdir(out_dir)
+                     if f.lower().endswith(pet_extra.SAVE_ARCHIVE_EXT)),
+                    key=os.path.getmtime, reverse=True) if os.path.isdir(out_dir) else []
+                path = packs[0] if packs else ""
+        if not path or not os.path.isfile(path):
+            self._hint("没找到存档包：把 .tzsave 拖到团子身上，或复制到剪贴板")
+            return
+        try:
+            res = pet_extra.save_archive_import(path, DATA_DIR)
+            self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+            self._hint("存档已合并 %d 项（重启完全生效，已自动备份）" % res["count"])
+        except Exception as e:
+            self._hint("导入存档失败：%s" % str(e)[:18])
+
     def _on_skin_drop(self, path: str):
-        """处理拖进来的图片。"""
+        """处理拖进来的图片或 .tzsave 存档包。"""
         self._waiting_skin_drop = False
+        if str(path).lower().endswith(pet_extra.SAVE_ARCHIVE_EXT):
+            self._import_archive(path)
+            return
         ok, name = pet_extra.import_custom_skin(path, DATA_DIR)
         if not ok:
             self._hint("导入失败：%s" % name[:18])
@@ -4181,6 +4234,9 @@ class PetApp:
             item(_lbl, CMD_WORKSHOP, _fl)
             _lbl, _fl = _lock("workshop", "导入工坊分享码（剪贴板）")
             item(_lbl, CMD_WORKSHOP_IMPORT, _fl)
+            # v2.8.8：跨设备存档导出 / 导入（也可把 .tzsave 直接拖到团子身上）
+            item("导出存档（跨设备迁移）…", CMD_ARCHIVE_EXPORT)
+            item("导入存档（自动备份合并）…", CMD_ARCHIVE_IMPORT)
             # —— v1.11.0：检查更新 ——
             item("检查更新…", CMD_CHECK_UPDATE)
             # 游戏子菜单：注意 item() 闭包捕获的是主菜单 m，
@@ -4370,6 +4426,10 @@ class PetApp:
                 self._import_workshop_code()
             else:
                 self._hint(pet_extra.life_mode_notice(self.life_mode, "工坊"))
+        elif cmd == CMD_ARCHIVE_EXPORT:
+            self._export_archive()
+        elif cmd == CMD_ARCHIVE_IMPORT:
+            self._import_archive()
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -8842,6 +8902,11 @@ def _selftest():
     finally:
         _sh.rmtree(_wd, ignore_errors=True)
     print("  v2.8.7 checks: Win 创作工坊（三类表单/保存/分享码）OK")
+    # ---- v2.8.8：跨设备存档导出 / 导入 ----
+    assert CMD_ARCHIVE_EXPORT == 581 and CMD_ARCHIVE_IMPORT == 582
+    assert hasattr(PetApp, "_export_archive") and hasattr(PetApp, "_import_archive")
+    assert pet_extra.save_archive_checks()
+    print("  v2.8.8 checks: 跨设备存档导出/导入 OK")
     _cc = [{"name": "小侦探", "title": "爱查案", "style": "冷静提问",
             "catch": "线索呢？", "rgb": "210,225,240"}]
     _cms = pet_extra.register_custom_personas(_cc)
