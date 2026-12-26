@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.8"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.9"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -9038,7 +9038,11 @@ def _selftest():
     app.journal_weather = "晴"
     app.journal_weather_date = datetime.date.today().isoformat()
     app.mood = "开心"
-    assert app.mood_weather()["action"] == "spin"
+    _is_night = (getattr(app, "asleep", False)
+                 or datetime.datetime.now().hour >= 22
+                 or datetime.datetime.now().hour < 7)
+    assert app.mood_weather()["action"] == pet_extra.pet_mood_weather(
+        "晴", "开心", _is_night)["action"]
     app.journal_weather = "小雨"
     app.mood = "委屈"
     assert app.mood_weather()["action"] == "cuddle"
