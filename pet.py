@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.13"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.14"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -7384,10 +7384,25 @@ class PetApp:
                 _picks[0], ("（备选：%s）" % "、".join(_picks[1:]))
                 if len(_picks) > 1 else ""))
 
+    def _active_partner_entries(self):
+        """v2.8.14：逐只收集在场伙伴（含普通毛色伙伴），供关系图建节点。"""
+        _map = {pet_extra.partner_mask_name(m): m
+                for m in pet_extra.MODE_SKIN_UI_ORDER}
+        out = []
+        for p in self._game_companions():
+            key = str(p.get("id") or p.get("name") or "")
+            if not key:
+                continue
+            mode = _map.get(str(p.get("name") or ""), "")
+            if mode == "chat":
+                mode = ""
+            out.append({"id": key, "name": str(p.get("name") or key),
+                        "mode": mode, "color": p.get("color")})
+        return out
+
     def _show_relation_graph(self):
         _g = pet_extra.relation_graph(
-            self._active_partner_modes(), self._ow_bonds(),
-            self._active_partner_colors())
+            [], self._ow_bonds(), entries=self._active_partner_entries())
         self._open_chat(welcome=False)
         if self.chat_hwnd:
             for _line in pet_extra.relation_graph_text(_g).splitlines():

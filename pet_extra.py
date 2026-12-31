@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.13"
+APP_VERSION = "2.8.14"
 
 # =============================================================
 #  通用小工具
@@ -3784,9 +3784,9 @@ def ow_bond_adjust(bonds, a, b, delta):
     return out
 
 
-def ow_affinity_pair(bonds, a, b):
-    """按好感给一句关系定性（用于 UI 标记 / 台词选择）。"""
-    v = ow_bond_get(bonds, a, b)
+def ow_affinity_label(v):
+    """按好感数值给一句关系定性（用于 UI 标记 / 台词选择）。"""
+    v = int(v or 0)
     if v >= 40:
         return "莫逆"
     if v >= 15:
@@ -3796,6 +3796,24 @@ def ow_affinity_pair(bonds, a, b):
     if v <= -15:
         return "拌嘴"
     return "点头之交"
+
+
+def ow_affinity_pair(bonds, a, b):
+    """按好感给一句关系定性（用于 UI 标记 / 台词选择）。"""
+    return ow_affinity_label(ow_bond_get(bonds, a, b))
+
+
+def companion_bond_seed(a, b):
+    """普通毛色伙伴之间的「初识默契」（按 id 稳定派生，范围 -18..26）。
+
+    里世界关系网只记录人格面具之间的好感；普通伙伴没有 mode，
+    用稳定派生值让关系图在刚召唤时也有可读的连线，之后不随刷新跳动。
+    """
+    key = ow_pair_key(a, b)
+    h = 0
+    for ch in key:
+        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+    return (h % 45) - 18
 
 
 def ow_bonds_check():
@@ -8453,80 +8471,21 @@ def milestone_perks_checks():
     return True
 
 
-# ---------- 伙伴 9：关系网可视化 ----------
-def relation_graph(modes, bonds=None):
-    """把人格关系网整理成可绘制的节点与连线（纯数据）。"""
-    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
-    seen = set()
-    ms = [m for m in ms if not (m in seen or seen.add(m))]
-    nodes = [{"mode": m, "name": partner_mask_name(m), "degree": 0}
-             for m in ms]
-    idx = {m: i for i, m in enumerate(ms)}
-    edges = []
-    for i, a in enumerate(ms):
-        for b in ms[i + 1:]:
-            v = ow_bond_get(bonds, a, b)
-            if v == 0:
-                continue
-            edges.append({"a": a, "b": b, "value": v,
-                          "label": ow_affinity_pair(bonds, a, b),
-                          "ai": idx[a], "bi": idx[b]})
-            nodes[idx[a]]["degree"] += 1
-            nodes[idx[b]]["degree"] += 1
-    edges.sort(key=lambda e: -abs(e["value"]))
-    return {"nodes": nodes, "edges": edges}
-
-
+# ---------- 伙伴 9：关系网可视化（主实现见文件末尾 v2.8.13 段） ----------
 def relation_graph_text(graph):
     g = graph or {}
     lines = ["「伙伴关系网」· %d 位在场，%d 条关系" %
              (len(g.get("nodes") or []), len(g.get("edges") or []))]
+    names = {n.get("id", n.get("mode")): n.get("name", n.get("mode", ""))
+             for n in (g.get("nodes") or [])}
     for e in (g.get("edges") or [])[:16]:
-        na = next((n["name"] for n in g["nodes"] if n["mode"] == e["a"]), e["a"])
-        nb = next((n["name"] for n in g["nodes"] if n["mode"] == e["b"]), e["b"])
+        na = names.get(e["a"], e["a"])
+        nb = names.get(e["b"], e["b"])
         lines.append("· %s ↔ %s：%s（%s）" %
                      (na, nb, e["label"], "+" if e["value"] > 0 else "") + str(e["value"]))
     if not g.get("edges"):
         lines.append("大家还只是点头之交，多让它们一起聊聊天吧～")
     return "\n".join(lines)
-
-
-def draw_relation_graph(graph, width=520, cat_name="团子"):
-    """PIL 绘制圆形关系图：暖色=投缘，冷色=拌嘴，节点大小按关系数。"""
-    g = graph or {}
-    nodes = g.get("nodes") or []
-    w = max(320, int(width))
-    h = int(w * 0.82)
-    img = Image.new("RGB", (w, h), "#FFFBF3")
-    d = ImageDraw.Draw(img)
-    d.text((14, 10), "%s的伙伴关系网 · %d 位在场" % (cat_name, len(nodes)),
-           fill="#5A4632")
-    if not nodes:
-        return img
-    cx, cy = w / 2.0, h / 2.0 + 14
-    rx, ry = w * 0.37, h * 0.34
-    pos = {}
-    n = len(nodes)
-    for i, node in enumerate(nodes):
-        ang = -math.pi / 2 + 2 * math.pi * i / n
-        pos[node["mode"]] = (cx + rx * math.cos(ang), cy + ry * math.sin(ang))
-    for e in (g.get("edges") or []):
-        p1, p2 = pos.get(e["a"]), pos.get(e["b"])
-        if not p1 or not p2:
-            continue
-        v = int(e["value"])
-        col = "#D08A2B" if v > 0 else "#5E86B8"
-        d.line((p1[0], p1[1], p2[0], p2[1]), fill=col,
-               width=max(1, min(4, 1 + abs(v) // 25)))
-        mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
-        d.text((mx - 12, my - 6), e["label"], fill=col)
-    for node in nodes:
-        x, y = pos[node["mode"]]
-        r = 16 + min(8, node["degree"] * 2)
-        d.ellipse((x - r, y - r, x + r, y + r),
-                  fill="#F5E4C8", outline="#9A7B4F", width=2)
-        d.text((x - 14, y - 5), node["name"][:4], fill="#4A3725")
-    return img
 
 
 def relation_graph_checks():
@@ -8776,9 +8735,12 @@ def _draw_group_photo_impl(modes, cat_img=None, bonds=None, width=720,
     h = 300
     img = Image.new("RGB", (w, h), "#FFF8EC")
     d = ImageDraw.Draw(img)
+    f_title = load_font(15, bold=True)
+    f_name = load_font(11)
+    f_small = load_font(10)
     d.rectangle((10, 10, w - 10, h - 10), outline="#D0A96A", width=2)
     d.text((22, 18), "「%s」· 相伴第 %d 天" % (title, max(1, int(days_together or 1))),
-           fill="#5A4632")
+           fill="#5A4632", font=f_title)
     # 主猫居中偏右，伙伴环绕
     if cat_img is not None:
         try:
@@ -8799,9 +8761,11 @@ def _draw_group_photo_impl(modes, cat_img=None, bonds=None, width=720,
                                                   if m in k.split("|"))))
         d.ellipse((x - 26, y - 26, x + 26, y + 26),
                   fill="#F5E4C8", outline="#9A7B4F", width=2)
-        d.text((x - 20, y - 5), name[:4], fill="#4A3725")
-        d.text((x - 34, y + 30), addr[:8], fill="#9A7B4F")
-    d.text((22, h - 34), "—— 团子与面具伙伴们留影", fill="#9A7B4F")
+        _nw = text_width(d, name[:4], f_name)
+        d.text((x - _nw / 2, y - 8), name[:4], fill="#4A3725", font=f_name)
+        _aw = text_width(d, addr[:8], f_small)
+        d.text((x - _aw / 2, y + 30), addr[:8], fill="#9A7B4F", font=f_small)
+    d.text((22, h - 34), "—— 团子与面具伙伴们留影", fill="#9A7B4F", font=f_small)
     return img
 
 
@@ -9718,30 +9682,59 @@ def _text_on_color(hex_col):
         return "#3A2F25"
 
 
-def relation_graph(modes, bonds=None, partner_colors=None):
-    """把人格关系网整理成可绘制的节点与连线（纯数据）。
+def relation_graph(modes, bonds=None, partner_colors=None, entries=None):
+    """把在场伙伴/人格关系网整理成可绘制的节点与连线（纯数据）。
 
     v2.8.13：每个节点带 color（伙伴实际毛色），未指定时回退人格气泡色。
+    v2.8.14：支持 entries（在场伙伴逐只建节点），解决普通毛色伙伴
+    因为没有人格面具而被过滤、关系图只显示 1 个的问题。
     """
-    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
-    seen = set()
-    ms = [m for m in ms if not (m in seen or seen.add(m))]
-    colors = partner_colors or {}
-    nodes = [{"mode": m, "name": partner_mask_name(m), "degree": 0,
-              "color": _color_hex(colors.get(m)) or _color_hex(persona_bubble_rgb(m))}
-             for m in ms]
-    idx = {m: i for i, m in enumerate(ms)}
+    if entries:
+        nodes = []
+        seen = set()
+        for ent in entries:
+            if not isinstance(ent, dict):
+                continue
+            key = str(ent.get("id") or ent.get("name") or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            mode = str(ent.get("mode") or "")
+            if mode not in MODE_SKIN_UI_ORDER:
+                mode = ""
+            col = _color_hex(ent.get("color")) or (
+                _color_hex(persona_bubble_rgb(mode)) if mode else "#F5E4C8")
+            nodes.append({"id": key, "mode": mode,
+                          "name": str(ent.get("name") or key),
+                          "degree": 0, "color": col})
+    else:
+        ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
+        seen = set()
+        ms = [m for m in ms if not (m in seen or seen.add(m))]
+        colors = partner_colors or {}
+        nodes = [{"id": m, "mode": m, "name": partner_mask_name(m), "degree": 0,
+                  "color": _color_hex(colors.get(m)) or _color_hex(persona_bubble_rgb(m))}
+                 for m in ms]
+    idx = {n["id"]: i for i, n in enumerate(nodes)}
     edges = []
-    for i, a in enumerate(ms):
-        for b in ms[i + 1:]:
-            v = ow_bond_get(bonds, a, b)
+    for i, a in enumerate(nodes):
+        for b in nodes[i + 1:]:
+            ma, mb = a["mode"], b["mode"]
+            if ma and mb:
+                v = ow_bond_get(bonds, ma, mb)
+                label = ow_affinity_pair(bonds, ma, mb)
+            elif entries:
+                v = companion_bond_seed(a["id"], b["id"])
+                label = ow_affinity_label(v)
+            else:
+                v = 0
+                label = "点头之交"
             if v == 0:
                 continue
-            edges.append({"a": a, "b": b, "value": v,
-                          "label": ow_affinity_pair(bonds, a, b),
-                          "ai": idx[a], "bi": idx[b]})
-            nodes[idx[a]]["degree"] += 1
-            nodes[idx[b]]["degree"] += 1
+            edges.append({"a": a["id"], "b": b["id"], "value": v,
+                          "label": label, "ai": idx[a["id"]], "bi": idx[b["id"]]})
+            a["degree"] += 1
+            b["degree"] += 1
     edges.sort(key=lambda e: -abs(e["value"]))
     return {"nodes": nodes, "edges": edges}
 
@@ -9750,6 +9743,8 @@ def draw_relation_graph(graph, width=520, cat_name="团子", show_colors=True):
     """PIL 绘制圆形关系图：暖色=投缘，冷色=拌嘴，节点大小按关系数。
 
     v2.8.13：节点填充伙伴毛色，文字按亮度自适应黑白。
+    v2.8.14：统一用 load_font 绘制中文，修复默认位图字体的方框字；
+    节点文字按实际字宽居中，避免中文溢出圆形。
     """
     g = graph or {}
     nodes = g.get("nodes") or []
@@ -9757,9 +9752,12 @@ def draw_relation_graph(graph, width=520, cat_name="团子", show_colors=True):
     h = int(w * 0.82)
     img = Image.new("RGB", (w, h), "#FFFBF3")
     d = ImageDraw.Draw(img)
+    f_title = load_font(15, bold=True)
+    f_edge = load_font(11)
+    f_node = load_font(12, bold=True)
     d.text((14, 10), "%s的伙伴关系网 · %d 位在场%s" % (
         cat_name, len(nodes), " · 节点颜色＝伙伴毛色" if show_colors else ""),
-        fill="#5A4632")
+        fill="#5A4632", font=f_title)
     if not nodes:
         return img
     cx, cy = w / 2.0, h / 2.0 + 14
@@ -9768,8 +9766,12 @@ def draw_relation_graph(graph, width=520, cat_name="团子", show_colors=True):
     n = len(nodes)
     for i, node in enumerate(nodes):
         ang = -math.pi / 2 + 2 * math.pi * i / n
-        pos[node["mode"]] = (cx + rx * math.cos(ang), cy + ry * math.sin(ang))
-    for e in (g.get("edges") or []):
+        pos[node.get("id", node["mode"])] = (
+            cx + rx * math.cos(ang), cy + ry * math.sin(ang))
+    _edges = sorted((g.get("edges") or []), key=lambda e: -abs(int(e["value"])))
+    # 标签只标关系最强的前几条，人多时避免文字糊成一团
+    _label_ids = {id(e) for e in _edges[:10] if abs(int(e["value"])) >= 12}
+    for e in _edges:
         p1, p2 = pos.get(e["a"]), pos.get(e["b"])
         if not p1 or not p2:
             continue
@@ -9777,18 +9779,28 @@ def draw_relation_graph(graph, width=520, cat_name="团子", show_colors=True):
         col = "#D08A2B" if v > 0 else "#5E86B8"
         d.line((p1[0], p1[1], p2[0], p2[1]), fill=col,
                width=max(1, min(4, 1 + abs(v) // 25)))
+        if id(e) not in _label_ids:
+            continue
         mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
-        d.text((mx - 12, my - 6), e["label"], fill=col)
+        _lw = text_width(d, str(e["label"]), f_edge)
+        d.rounded_rectangle((mx - _lw / 2 - 4, my - 8,
+                             mx + _lw / 2 + 4, my + 8),
+                            radius=4, fill="#FFFBF3")
+        d.text((mx - _lw / 2, my - 7), str(e["label"]), fill=col, font=f_edge)
     for node in nodes:
-        x, y = pos[node["mode"]]
-        r = 16 + min(8, node["degree"] * 2)
+        key = node.get("id", node["mode"])
+        x, y = pos[key]
+        r = 21 + min(7, node["degree"] * 2)
         fill = (node.get("color") or "#F5E4C8") if show_colors else "#F5E4C8"
         if not _color_hex(fill):
             fill = "#F5E4C8"
         d.ellipse((x - r, y - r, x + r, y + r),
                   fill=fill, outline="#6B5540", width=2)
-        d.text((x - 14, y - 5), node["name"][:4],
-               fill=_text_on_color(fill) if show_colors else "#4A3725")
+        label = str(node.get("name") or key)[:4]
+        _lw = text_width(d, label, f_node)
+        d.text((x - _lw / 2, y - 8), label,
+               fill=_text_on_color(fill) if show_colors else "#4A3725",
+               font=f_node)
     return img
 
 
@@ -9804,6 +9816,19 @@ def relation_graph_color_checks():
     assert g2["nodes"][0]["color"].startswith("#")
     img = draw_relation_graph(g, width=400)
     assert img.width == 400
+    # v2.8.14：7 只普通毛色伙伴必须全部出现在关系图里，且中文不是方框
+    entries = [{"id": "skin%d" % i, "name": "小橘%d" % i, "mode": "",
+                "color": "#E6A65C"} for i in range(7)]
+    g7 = relation_graph([], ow_initial_bonds(), entries=entries)
+    assert len(g7["nodes"]) == 7
+    assert len(g7["edges"]) >= 7
+    assert [n["name"] for n in g7["nodes"]] == ["小橘%d" % i for i in range(7)]
+    assert all(n["color"] == "#E6A65C" for n in g7["nodes"])
+    txt7 = relation_graph_text(g7)
+    assert "7 位在场" in txt7 and "小橘0" in txt7
+    assert _font_has_cjk(load_font(12)) and _font_has_cjk(load_font(15, bold=True))
+    img7 = draw_relation_graph(g7, width=560, cat_name="团子")
+    assert img7.width == 560 and img7.height > 300
     return True
 
 
