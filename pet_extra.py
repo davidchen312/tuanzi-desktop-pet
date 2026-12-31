@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.14"
+APP_VERSION = "2.8.15"
 
 # =============================================================
 #  通用小工具
@@ -1832,8 +1832,11 @@ def load_roster(data_dir: str) -> list:
     out = []
     for item in data:
         if isinstance(item, dict) and item.get("skin"):
-            out.append({"skin": str(item.get("skin")),
-                        "name": str(item.get("name") or "团子")})
+            skin = str(item.get("skin"))
+            nm = str(item.get("name") or "")
+            if nm == "团子" and not item.get("name_manual"):
+                nm = companion_name(skin)
+            out.append({"skin": skin, "name": nm or companion_name(skin)})
     return out
 
 
@@ -1867,6 +1870,33 @@ def companion_name(skin: str, taken: list | None = None) -> str:
     while "%s%d" % (name, idx) in used:
         idx += 1
     return "%s%d" % (name, idx)
+
+
+def partner_default_name(skin: str, mode: str = "",
+                         taken: list | None = None) -> str:
+    """按召唤身份给伙伴生成默认名字（面具伙伴取面具名，普通伙伴取皮肤名）。
+
+    注意 "chat" 是普通聊天模式，不是面具，不能拿它的面具名「团子」当伙伴名。
+    """
+    use_mask = (mode and mode != "chat" and mode in MODE_SKIN_UI_ORDER)
+    base = partner_mask_name(mode) if use_mask else str(skin or "")
+    return companion_name(base, taken)
+
+
+def repair_partner_name(skin: str, saved_name: str = "",
+                        manual: bool = False, taken: list | None = None,
+                        mode: str = "") -> str:
+    """修复旧版误写入的默认名「团子」，保留用户主动改过的名字。
+
+    v2.8.15：PetCore 默认名叫「团子」，旧召唤分支漏设 pcore.name，
+    导致一批普通毛色伙伴的存档与名单里都写成「团子」。
+    """
+    nm = str(saved_name or "").strip()
+    if manual and nm:
+        return nm
+    if nm and nm != "团子":
+        return nm
+    return partner_default_name(skin, mode, taken)
 
 
 def pick_partner_skins(available: list, wanted: int,
