@@ -13,11 +13,11 @@ if exist "%~dp0dist\团子桌宠\团子桌宠.exe" (
 )
 
 rem ---------- 2. 用 Python 直接运行 pet.py ----------
-rem 找一个装了 Pillow 的 Python，并拿到它同目录下的 pythonw.exe（无控制台窗口）
+rem 找一个装了 Pillow / PyQt6 / certifi 的 Python，并拿到同目录下的 pythonw.exe（无控制台窗口）
 set "RUN="
 for %%V in (3.15 3.14 3.13 3.12 3.11 3.10 3.9 3.8) do (
     if not defined RUN (
-        py -%%V -c "import PIL" >nul 2>nul
+        py -%%V -c "import PIL,PyQt6,certifi" >nul 2>nul
         if not errorlevel 1 (
             for /f "delims=" %%P in ('py -%%V -c "import sys,os;print(os.path.join(os.path.dirname(sys.executable),'pythonw.exe'))" 2^>nul') do (
                 if exist "%%P" set "RUN=%%P"
@@ -26,7 +26,7 @@ for %%V in (3.15 3.14 3.13 3.12 3.11 3.10 3.9 3.8) do (
     )
 )
 if not defined RUN (
-    python -c "import PIL" >nul 2>nul
+    python -c "import PIL,PyQt6,certifi" >nul 2>nul
     if not errorlevel 1 (
         for /f "delims=" %%P in ('python -c "import sys,os;print(os.path.join(os.path.dirname(sys.executable),'pythonw.exe'))" 2^>nul') do (
             if exist "%%P" set "RUN=%%P"
@@ -34,15 +34,15 @@ if not defined RUN (
     )
 )
 if not defined RUN (
-    python -c "import PIL" >nul 2>nul
+    python -c "import PIL,PyQt6,certifi" >nul 2>nul
     if not errorlevel 1 set "RUN=python"
 )
 
 if not defined RUN (
     echo.
-    echo  [x] 没有找到装了 Pillow 的 Python。
-    echo      解决办法：安装 Python 3.8 以上版本，然后执行
-    echo          pip install pillow
+    echo  [x] 没有找到装了 Pillow / PyQt6 / certifi 的 Python。
+    echo      解决办法：安装 Python 3.10 以上版本，然后执行
+    echo          pip install pillow pyqt6 certifi
     echo.
     pause
     exit /b 1

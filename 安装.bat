@@ -29,18 +29,17 @@ if not exist "%DEST%" mkdir "%DEST%" >nul 2>nul
 
 echo  正在关闭旧版本...
 taskkill /f /im "团子桌宠.exe" >nul 2>nul
+rem v2.8.17：清掉旧版独立伙伴进程，避免升级后桌面上凭空多出几只
+for %%P in ("小绿.exe" "大虎.exe" "小耄.exe" "小雪.exe" "小橘.exe" "小紫.exe") do taskkill /f /im %%~P >nul 2>nul
 timeout /t 1 >nul 2>nul
 
 echo  正在复制文件...
 copy /y "%~dp0团子桌宠.exe" "%DEST%\团子桌宠.exe" >nul
 rd /s /q "%DEST%\_internal" >nul 2>nul
 xcopy /e /i /y /q "%~dp0_internal" "%DEST%\_internal" >nul
-if exist "%~dp0小绿.exe" copy /y "%~dp0小绿.exe" "%DEST%\小绿.exe" >nul
-if exist "%~dp0大虎.exe" copy /y "%~dp0大虎.exe" "%DEST%\大虎.exe" >nul
-if exist "%~dp0伙伴_internal" (
-    rd /s /q "%DEST%\伙伴_internal" >nul 2>nul
-    xcopy /e /i /y /q "%~dp0伙伴_internal" "%DEST%\伙伴_internal" >nul
-)
+rem 旧版残留文件清理（伙伴已并入主程序）
+for %%P in ("小绿.exe" "大虎.exe" "小耄.exe" "小雪.exe" "小橘.exe" "小紫.exe" "伙伴小屋.bat") do if exist "%DEST%\%%~P" del /f /q "%DEST%\%%~P" >nul 2>nul
+if exist "%DEST%\伙伴_internal" rd /s /q "%DEST%\伙伴_internal" >nul 2>nul
 if not exist "%DEST%\团子桌宠.exe" (
     echo  [x] 复制失败，请检查磁盘权限。
     echo.

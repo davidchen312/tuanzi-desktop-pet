@@ -10,6 +10,7 @@ echo  ================================================
 echo.
 
 taskkill /f /im "团子桌宠.exe" >nul 2>nul
+for %%P in ("小绿.exe" "大虎.exe" "小耄.exe" "小雪.exe" "小橘.exe" "小紫.exe") do taskkill /f /im %%~P >nul 2>nul
 timeout /t 1 >nul 2>nul
 
 rem 桌面可能被重定向到 OneDrive，交给 VBS 用系统 API 取真实路径
@@ -50,3 +51,7 @@ echo  卸载完成，再见啦 ~
 echo.
 pause
 exit /b 0
+if exist "%DEST%\小耄.exe" del /f /q "%DEST%\小耄.exe" >nul
+if exist "%DEST%\小雪.exe" del /f /q "%DEST%\小雪.exe" >nul
+if exist "%DEST%\小橘.exe" del /f /q "%DEST%\小橘.exe" >nul
+if exist "%DEST%\小紫.exe" del /f /q "%DEST%\小紫.exe" >nul

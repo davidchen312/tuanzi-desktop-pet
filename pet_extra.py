@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.16"
+APP_VERSION = "2.8.17"
 
 # =============================================================
 #  通用小工具
@@ -1834,9 +1834,12 @@ def load_roster(data_dir: str) -> list:
         if isinstance(item, dict) and item.get("skin"):
             skin = str(item.get("skin"))
             nm = str(item.get("name") or "")
-            if nm == "团子" and not item.get("name_manual"):
-                nm = companion_name(skin)
-            out.append({"skin": skin, "name": nm or companion_name(skin)})
+            # v2.8.17：面具伙伴的脏名「团子」应修回面具名（如小晴），
+            # 不能按皮肤末字起成「小r」。
+            nm = repair_partner_name(
+                skin, nm, manual=bool(item.get("name_manual")),
+                mode=partner_mask_mode(skin) or "")
+            out.append({"skin": skin, "name": nm})
     return out
 
 
@@ -1897,6 +1900,72 @@ def repair_partner_name(skin: str, saved_name: str = "",
     if nm and nm != "团子":
         return nm
     return partner_default_name(skin, mode, taken)
+
+
+def partner_restore_entries(data_dir: str, valid_skins: list | None = None,
+                            max_partners: int = MAX_PARTNERS) -> list:
+    """启动时从 roster.json 恢复上次在场的伙伴名单。
+
+    v2.8.17：Qt 版此前只写 roster.json、启动时从不读回，导致重启或
+    全新安装后伙伴面板提示「还没有伙伴」。这里把名单收敛成安全列表：
+      · 只保留当前皮肤表里的合法皮肤（含 @面具: 面具伙伴）
+      · 按皮肤去重，剔除坏档/旧遗留的无名条目
+      · 修掉旧档误写的「团子」名，名字冲突自动避重
+      · 最多 max_partners 只，避免旧名单凭空多出伙伴
+    """
+    allowed = set(str(s) for s in (valid_skins or []))
+    out = []
+    seen = set()
+    taken = []
+    for item in load_roster(data_dir):
+        skin = str(item.get("skin") or "").strip()
+        if not skin or skin in seen:
+            continue
+        if skin not in allowed and partner_mask_mode(skin) is None:
+            continue
+        seen.add(skin)
+        mode = partner_mask_mode(skin) or ""
+        nm = repair_partner_name(
+            skin, str(item.get("name") or ""),
+            manual=bool(item.get("name_manual")),
+            taken=taken, mode=mode)
+        taken.append(nm)
+        out.append({"skin": skin, "name": nm})
+        if len(out) >= max(0, int(max_partners)):
+            break
+    return out
+
+
+def legacy_partner_state_files(data_dir: str,
+                               valid_skins: list | None = None) -> list:
+    """列出 %APPDATA%/DeskCatPet/partners 下可安全迁移的伙伴状态文件。
+
+    旧 Win32 版把 bond.json / 各皮肤子目录也放在同一个 partners 目录里，
+    名称迁移只能碰真正的伙伴状态文件（且文件名必须是合法皮肤标识），
+    否则会把旧系统的关系文件误当成伙伴档改写。
+    """
+    pdir = partners_dir(data_dir)
+    if not os.path.isdir(pdir):
+        return []
+    allowed = set(str(s) for s in (valid_skins or SKIN_LORE.keys()))
+    out = []
+    for fn in sorted(os.listdir(pdir)):
+        if not fn.endswith(".json") or fn == "roster.json":
+            continue
+        skin = os.path.splitext(fn)[0]
+        if partner_mask_mode(skin) is None and skin not in allowed:
+            continue
+        path = os.path.join(pdir, fn)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and ("satiety" in d or "partner_mode" in d):
+                out.append((skin, path, d))
+        except Exception:
+            continue
+    return out
 
 
 def pick_partner_skins(available: list, wanted: int,
@@ -9879,4 +9948,40 @@ def v2813_checks():
     # 确定性随机冒烟：保证各随机分支不会因边界输入崩掉
     r = _r.Random(2813)
     assert mood_contagion_step({"chat": "开心", "sleep": "难过"}, rng=r)[1]
+    return True
+
+
+def v2817_checks():
+    import tempfile
+    assert v2813_checks()
+    with tempfile.TemporaryDirectory() as td:
+        save_roster(td, [
+            {"skin": "薄荷", "name": "小荷"},
+            {"skin": "薄荷", "name": "小荷2"},          # 重复皮肤
+            {"skin": "不存在的皮肤", "name": "幽灵"},     # 非法皮肤
+            {"skin": "@面具:weather", "name": "团子"},   # 旧档脏名
+            {"skin": "奶油", "name": "团子"},            # 旧档脏名
+            {"skin": "原色", "name": "小原"},
+        ])
+        got = partner_restore_entries(td, ["薄荷", "奶油", "原色"], max_partners=4)
+        assert len(got) <= 4
+        assert [e["skin"] for e in got] == ["薄荷", "@面具:weather", "奶油", "原色"]
+        assert got[1]["name"] == "小晴", "面具伙伴脏名应修回面具名"
+        assert got[2]["name"] != "团子", "普通伙伴脏名应修回昵称"
+        assert all(e["name"] for e in got)
+        # 空皮肤表时只留合法面具伙伴，坏 JSON 不应报错
+        assert [e["skin"] for e in partner_restore_entries(
+            td, [], max_partners=2)] == ["@面具:weather"]
+        with open(partner_roster_file(td), "w", encoding="utf-8") as f:
+            f.write("{bad json")
+        assert partner_restore_entries(td, ["薄荷"]) == []
+        # 只迁移合法皮肤状态文件，跳过 bond.json 等旧系统文件
+        os.makedirs(partners_dir(td), exist_ok=True)
+        with open(os.path.join(partners_dir(td), "bond.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"bonds": {}, "presence": {}, "version": 1}, f)
+        with open(partner_state_file(td, "薄荷"), "w", encoding="utf-8") as f:
+            json.dump({"name": "团子", "satiety": 80}, f)
+        files = legacy_partner_state_files(td)
+        assert len(files) == 1 and files[0][0] == "薄荷", files
     return True
