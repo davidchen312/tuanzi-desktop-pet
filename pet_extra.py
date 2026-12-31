@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.12"
+APP_VERSION = "2.8.13"
 
 # =============================================================
 #  通用小工具
@@ -8055,6 +8055,17 @@ FEATURE_CATALOG = (
     ("里世界与伙伴", "桌边值班表", "按人设给伙伴派报时、天气、喝水等小职责"),
     ("里世界与伙伴", "派伙伴出差", "伙伴出门串门，带回纪念品并涨关系值"),
     ("里世界与伙伴", "伙伴合影", "把在场伙伴排成合影，附专属称呼"),
+    ("陪伴互动", "今日节气彩蛋", "二十四节气应季道具、台词与手账印章"),
+    ("陪伴互动", "团子收音机", "雨声、壁炉、咖啡馆等程序化环境音，随天气心情选曲"),
+    ("陪伴互动", "手势暗号", "在团子身上画圈、画心、双击额头触发小动作"),
+    ("里世界与伙伴", "伙伴时段排班与交接", "早/午/夜三班轮值，换班在手账留交接便签"),
+    ("里世界与伙伴", "心情传染", "伙伴之间互相安抚，心理疾病模式只留安抚"),
+    ("记录与回忆", "小剧场四格漫画", "把伙伴互聊自动排成四格 PNG 导出"),
+    ("记录与回忆", "陪伴周报", "最近七天的心情、互动与手账周报卡片"),
+    ("记录与回忆", "离屏梦境", "锁屏与休眠期间团子做的梦，醒来记进手账"),
+    ("记录与回忆", "领养证书", "陪伴天数、投喂抚摸次数与里程碑汇成证书 PNG"),
+    ("皮肤与人格", "HSL 染色工坊", "自由调色并生成 TZ2:S: 分享码，一键导入复现"),
+    ("系统与数据", "低刺激模式", "关粒子、闪烁与弹窗，降帧率，安静陪伴"),
 )
 
 
@@ -8829,4 +8840,988 @@ def face_gloss_checks():
         assert max(diffs) <= 12, (key, "face glare returned")
         assert sum(diffs) / len(diffs) <= 3.0, (key, "face too bright")
     assert material_gloss_image(base, "velvet") is base
+    return True
+
+
+# =====================================================================
+#  v2.8.13：节气 / 收音机 / 排班交接 / 四格漫画 / 周报 / 手势 /
+#           HSL 染色分享码 / 离屏梦境 / 心情传染 / 低刺激 / 领养证书
+# =====================================================================
+
+V2813_STATE_DEFAULTS = {
+    "solar_term_enabled": True,
+    "radio_enabled": False,
+    "radio_track": "auto",
+    "partner_shifts": {},
+    "low_stim_mode": False,
+    "last_shift_key": "",
+    "last_solar_term": "",
+    "offline_dream_count": 0,
+}
+
+# ---------- 1：二十四节气彩蛋（道具 + 台词 + 手账印章） ----------
+SOLAR_TERMS = (
+    ("小寒", 1, 5, "暖手炉", "小寒了，把爪子揣好，我替你捂着桌面～", "#8FA8C8"),
+    ("大寒", 1, 20, "热可可", "大寒最冷的时候，记得给自己倒杯热的呀。", "#7D97BD"),
+    ("立春", 2, 4, "嫩芽", "立春啦，窗台上好像冒出一点新绿呢～", "#8CC48D"),
+    ("雨水", 2, 19, "小雨伞", "雨水节气，出门带伞，别让毛毛雨淋湿。", "#96B9D6"),
+    ("惊蛰", 3, 5, "小铃铛", "惊蛰一到，连桌角的小虫都醒啦，我听见了！", "#B8C77C"),
+    ("春分", 3, 20, "纸风筝", "春分昼夜一样长，今天适合把窗子打开透气。", "#9BCB8E"),
+    ("清明", 4, 4, "青团", "清明有青团的香味，慢慢来，不着急。", "#8CBF9E"),
+    ("谷雨", 4, 20, "小水壶", "谷雨落下来，盆里的叶子喝饱了～", "#8FB8C9"),
+    ("立夏", 5, 5, "蒲扇", "立夏了，风开始带一点暖，我替你扇一下。", "#E8BA6B"),
+    ("小满", 5, 21, "麦穗", "小满刚刚好，不用太满，慢慢长就好。", "#D9BC72"),
+    ("芒种", 6, 5, "小竹篮", "芒种忙而不乱，你也记得歇一会儿哦。", "#D2AF62"),
+    ("夏至", 6, 21, "西瓜片", "夏至日最长，我把阴凉地方给你占好啦。", "#E69A5C"),
+    ("小暑", 7, 7, "冰汽水", "小暑有点闷，来一口凉快的吧～", "#E8A35C"),
+    ("大暑", 7, 22, "小凉席", "大暑最热，我趴在凉席上陪你慢慢熬。", "#E58A53"),
+    ("立秋", 8, 7, "梧桐叶", "立秋了，傍晚的风终于软下来一点。", "#D2A25C"),
+    ("处暑", 8, 23, "蒲扇", "处暑收暑，夜里可以少开一会儿空调啦。", "#C9B06A"),
+    ("白露", 9, 7, "玻璃杯", "白露起得早，杯壁上有细细的小水珠。", "#A9BFD0"),
+    ("秋分", 9, 23, "桂花枝", "秋分桂花开，整条街都是甜甜的。", "#DFB35E"),
+    ("寒露", 10, 8, "毛线球", "寒露凉了，我团成一团给你当暖手宝～", "#C99A66"),
+    ("霜降", 10, 23, "小围巾", "霜降记得添衣，脖子别受风呀。", "#B99A80"),
+    ("立冬", 11, 7, "热汤碗", "立冬啦，今晚喝点热汤好不好？", "#B5937B"),
+    ("小雪", 11, 22, "小雪花", "小雪落下的时候，桌面会安静下来。", "#A6B8D0"),
+    ("大雪", 12, 7, "雪球", "大雪封窗，我今天就在你桌边守着～", "#9BB0CC"),
+    ("冬至", 12, 21, "汤圆碗", "冬至要吃热乎的，汤圆我给你留了一颗～", "#8EA6C8"),
+)
+
+
+def solar_term_today(ts=None):
+    """按本地日期近似返回 (名称, 月, 日, 道具, 台词, 印章色)。"""
+    try:
+        lt = time.localtime(float(time.time() if ts is None else ts))
+        mo, dy = int(lt.tm_mon), int(lt.tm_mday)
+    except Exception:
+        mo, dy = 1, 1
+    key = (mo, dy)
+    for item in SOLAR_TERMS:
+        if (item[1], item[2]) == key:
+            return item
+    # 非节气当天：返回最近已过的一个节气（便于显示「当前节气」）
+    prev = SOLAR_TERMS[-1]
+    for item in SOLAR_TERMS:
+        if (item[1], item[2]) <= key:
+            prev = item
+    return prev
+
+
+def solar_term_is_today(ts=None):
+    try:
+        lt = time.localtime(float(time.time() if ts is None else ts))
+        key = (int(lt.tm_mon), int(lt.tm_mday))
+    except Exception:
+        return False
+    return any((t[1], t[2]) == key for t in SOLAR_TERMS)
+
+
+def solar_term_stamp(term=None, days_together=1):
+    """手账里的节气印章文案。"""
+    t = term or solar_term_today()
+    return "【%s · %s】相伴第 %d 天" % (t[0], t[3], max(1, int(days_together or 1)))
+
+
+def solar_term_checks():
+    assert len(SOLAR_TERMS) == 24
+    assert len({t[0] for t in SOLAR_TERMS}) == 24
+    t = solar_term_today(ts=1704067200)  # 2024-01-01 前后
+    assert len(t) == 6 and t[0] in {x[0] for x in SOLAR_TERMS}
+    assert solar_term_is_today(ts=time.mktime((2024, 1, 10, 12, 0, 0, 0, 0, -1))) is False
+    assert solar_term_today()[0] in solar_term_stamp()
+    return True
+
+
+# ---------- 2：团子收音机（程序化环境音，无需外部音频） ----------
+RADIO_TRACKS = {
+    "rain": {"label": "窗外小雨", "weather": ("雨", "小雨", "大雨", "阵雨"),
+             "mood": (), "hours": ()},
+    "fireplace": {"label": "壁炉噼啪", "weather": ("雪", "阴", "霾"),
+                  "mood": ("委屈", "困困"), "hours": (18, 19, 20, 21, 22)},
+    "cafe": {"label": "街角咖啡馆", "weather": ("晴", "多云"),
+             "mood": ("专注", "平静"), "hours": (9, 10, 11, 14, 15, 16)},
+    "leaves": {"label": "风吹树叶", "weather": ("晴", "多云", "风"),
+               "mood": ("平静", "开心"), "hours": (7, 8, 9, 16, 17)},
+    "waves": {"label": "远处的海", "weather": ("晴", "多云"),
+              "mood": ("平静", "委屈"), "hours": ()},
+    "desk": {"label": "安静书桌", "weather": (), "mood": ("专注", "困困"),
+             "hours": (22, 23, 0, 1)},
+}
+RADIO_TRACK_ORDER = ("rain", "fireplace", "cafe", "leaves", "waves", "desk")
+
+
+def radio_pick_track(weather="", mood="", hour=None):
+    """按天气 × 心情 × 时段选最合适的一条环境音。"""
+    try:
+        hr = int(datetime.datetime.now().hour if hour is None else hour)
+    except Exception:
+        hr = 12
+    w = str(weather or "")
+    best, score = "rain", -1
+    for key in RADIO_TRACK_ORDER:
+        info = RADIO_TRACKS[key]
+        s = 0
+        if any(x in w for x in info["weather"]):
+            s += 6
+        if mood in info["mood"]:
+            s += 3
+        if hr in info["hours"]:
+            s += 2
+        if s > score:
+            best, score = key, s
+    return best if score > 0 else "desk"
+
+
+def radio_status_line(track, enabled=True, weather="", mood=""):
+    if not enabled:
+        return "收音机关着，需要的时候再打开～"
+    key = track if track in RADIO_TRACKS else radio_pick_track(weather, mood)
+    if track == "auto":
+        key = radio_pick_track(weather, mood)
+    label = RADIO_TRACKS[key]["label"]
+    return "团子收音机正在播「%s」" % label
+
+
+def radio_synth_wav(track_id, path, seconds=5.0, sample_rate=11025):
+    """用纯 Python 合成一段可循环的环境音 WAV；返回是否成功。"""
+    import wave, struct, random as _rnd
+    key = track_id if track_id in RADIO_TRACKS else radio_pick_track()
+    n = max(2205, int(sample_rate * min(20.0, max(1.0, seconds))))
+    r = _rnd.Random(20281213 + sum(ord(c) for c in key))
+    lp = 0.0
+    lp2 = 0.0
+    frames = bytearray()
+    for i in range(n):
+        white = r.uniform(-1.0, 1.0)
+        t = i / float(sample_rate)
+        if key == "rain":
+            lp = lp * 0.72 + white * 0.28
+            val = lp * 0.55 + (white * 0.16 if r.random() < 0.012 else 0.0)
+        elif key == "fireplace":
+            lp = lp * 0.94 + white * 0.06
+            crack = (r.uniform(-0.9, 0.9) if r.random() < 0.004 else 0.0)
+            val = lp * 0.9 + crack
+        elif key == "cafe":
+            lp = lp * 0.85 + white * 0.15
+            lp2 = lp2 * 0.995 + lp * 0.005
+            hum = 0.05 * math.sin(2 * math.pi * 92 * t)
+            clink = (0.22 * math.sin(2 * math.pi * 1650 * t)
+                     if r.random() < 0.00025 else 0.0)
+            val = lp * 0.30 + lp2 * 0.9 + hum + clink
+        elif key == "leaves":
+            lp = lp * 0.55 + white * 0.45
+            swell = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(2 * math.pi * 0.18 * t))
+            val = lp * swell * 0.45
+        elif key == "waves":
+            lp = lp * 0.88 + white * 0.12
+            swell = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(2 * math.pi * 0.14 * t))
+            val = lp * swell * 0.8
+        else:  # desk：极轻、低刺激友好
+            lp = lp * 0.97 + white * 0.03
+            val = lp * 0.35
+        v = max(-1.0, min(1.0, val))
+        frames.extend(struct.pack("<h", int(v * 12000)))
+    try:
+        with wave.open(path, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(bytes(frames))
+        return True
+    except Exception:
+        return False
+
+
+def radio_checks():
+    assert len(RADIO_TRACKS) == 6
+    assert radio_pick_track("小雨", "委屈", 21) == "rain"
+    assert radio_pick_track("晴", "专注", 10) in ("cafe", "desk")
+    assert "收音机" in radio_status_line("rain", True)
+    assert "关着" in radio_status_line("rain", False)
+    import os, tempfile
+    p = os.path.join(tempfile.gettempdir(), "tuanzi_radio_check.wav")
+    assert radio_synth_wav("rain", p, 1.0)
+    assert os.path.getsize(p) > 2000
+    try:
+        os.remove(p)
+    except Exception:
+        pass
+    return True
+
+
+# ---------- 3：伙伴时段排班与交接便签 ----------
+PARTNER_SHIFTS = {
+    "morning": {"label": "早班", "hours": (6, 12), "icon": "☀"},
+    "afternoon": {"label": "午班", "hours": (12, 18), "icon": "◐"},
+    "night": {"label": "夜班", "hours": (18, 6), "icon": "☾"},
+}
+PARTNER_SHIFT_ORDER = ("morning", "afternoon", "night")
+SHIFT_HANDOFF_LINES = (
+    "交接完毕：%s去休息了，接下来由%s守着桌角～",
+    "%s把桌边的小灯交给%s，一切安好。",
+    "换班啦，%s记下了刚才的事，%s接着陪你。",
+)
+
+
+def shift_key_for_hour(hour=None):
+    try:
+        hr = int(datetime.datetime.now().hour if hour is None else hour)
+    except Exception:
+        hr = 12
+    if 6 <= hr < 12:
+        return "morning"
+    if 12 <= hr < 18:
+        return "afternoon"
+    return "night"
+
+
+def partner_shift_assign(modes, rng=None):
+    """把在场伙伴分到早/午/夜三班，人数够时每班都有人。"""
+    import random as _rnd
+    r = rng or _rnd
+    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
+    if not ms:
+        return {}
+    ms = list(ms)
+    r.shuffle(ms)
+    out = {}
+    for i, m in enumerate(ms):
+        out[m] = PARTNER_SHIFT_ORDER[i % len(PARTNER_SHIFT_ORDER)]
+    return {m: out[m] for m in (modes or []) if m in out}
+
+
+def partner_shift_on_duty(roster, hour=None):
+    key = shift_key_for_hour(hour)
+    return [m for m, k in (roster or {}).items() if k == key]
+
+
+def partner_shift_roster_text(roster):
+    lines = ["「伙伴值班表」· 早班 06–12 / 午班 12–18 / 夜班 18–06"]
+    for k in PARTNER_SHIFT_ORDER:
+        names = [partner_mask_name(m) for m, v in (roster or {}).items() if v == k]
+        info = PARTNER_SHIFTS[k]
+        lines.append("· %s %s：%s" % (
+            info["icon"], info["label"], "、".join(names) if names else "（空缺）"))
+    return "\n".join(lines)
+
+
+def partner_shift_handoff(roster, prev_key, now_key, weather="", mood="", rng=None):
+    """班别切换时生成交接便签文本；没有换班则返回空串。"""
+    import random as _rnd
+    if not prev_key or prev_key == now_key:
+        return ""
+    r = rng or _rnd
+    prev = partner_shift_on_duty(roster, {"morning": 8, "afternoon": 14, "night": 21}[prev_key])
+    cur = partner_shift_on_duty(roster, {"morning": 8, "afternoon": 14, "night": 21}[now_key])
+    if not prev or not cur:
+        return ""
+    a, b = partner_mask_name(prev[0]), partner_mask_name(cur[0])
+    tpl = r.choice(SHIFT_HANDOFF_LINES)
+    line = tpl % (a, b)
+    extra = ("（窗外%s）" % weather) if weather else ""
+    if mood in ("委屈", "难过", "饿慌"):
+        extra += "「%s今天有点需要哄，拜托啦～」" % mood
+    return ("【交接便签】%s %s" % (line, extra)).strip()
+
+
+def partner_shift_checks():
+    ms = list(MODE_SKIN_UI_ORDER)[:6]
+    roster = partner_shift_assign(ms)
+    assert len(roster) == 6
+    assert len(partner_shift_on_duty(roster, 8)) >= 1
+    assert len(partner_shift_on_duty(roster, 14)) >= 1
+    assert len(partner_shift_on_duty(roster, 21)) >= 1
+    assert "早班" in partner_shift_roster_text(roster)
+    assert shift_key_for_hour(8) == "morning"
+    assert shift_key_for_hour(15) == "afternoon"
+    assert shift_key_for_hour(23) == "night"
+    note = partner_shift_handoff(roster, "morning", "afternoon", "小雨", "委屈")
+    assert "交接便签" in note and "小雨" in note
+    assert partner_shift_handoff(roster, "morning", "morning") == ""
+    return True
+
+
+# ---------- 4：小剧场四格漫画（伙伴互聊 → PNG） ----------
+COMIC_FALLBACK = (
+    ("团子", "今天的桌面阳光刚刚好呢～", "#E6A65C"),
+    ("小晴", "我把窗边的风记下来啦。", "#8CB8E0"),
+    ("小叠", "要不要一起蜷成一团？", "#C2A6DC"),
+    ("团子", "好呀，你先占个软软的角落～", "#E6A65C"),
+)
+
+
+def comic_build(entries, modes=None, cat_name="团子", bonds=None):
+    """把最近互聊/手账条目整理成 4 格分镜数据。"""
+    out = []
+    for e in (entries or []):
+        if not isinstance(e, dict):
+            continue
+        txt = str(e.get("text") or e.get("line") or e.get("content") or "").strip()
+        if not txt or len(out) >= 4:
+            continue
+        spk = str(e.get("speaker") or e.get("name") or cat_name or "团子")
+        m = e.get("mode") or ""
+        col = persona_bubble_rgb(m) if m in MODE_SKIN_UI_ORDER else None
+        if col is None:
+            col = (230, 166, 92)
+        out.append({"speaker": spk[:8], "text": txt[:48],
+                    "color": "#%02X%02X%02X" % tuple(int(x) for x in col[:3])})
+    while len(out) < 4:
+        i = len(out)
+        nm, tx, col = COMIC_FALLBACK[i]
+        if i == 0 and cat_name:
+            nm = cat_name
+        out.append({"speaker": nm, "text": tx, "color": col})
+    return out
+
+
+def draw_comic_strip(frames, width=720, cat_name="团子", title="桌边小剧场"):
+    """2×2 四格漫画，节点用伙伴颜色，气泡自动换行。"""
+    w = max(480, int(width))
+    cell_w, cell_h = (w - 48) // 2, 178
+    h = cell_h * 2 + 76
+    img = Image.new("RGB", (w, h), "#FFFBF3")
+    d = ImageDraw.Draw(img)
+    f_title = load_font(17, bold=True)
+    f_body = load_font(13)
+    f_small = load_font(11)
+    d.text((18, 12), "「%s」· %s与伙伴们" % (title, cat_name),
+           fill="#5A4632", font=f_title)
+    for idx, fr in enumerate((frames or [])[:4]):
+        row, col = divmod(idx, 2)
+        x0, y0 = 18 + col * (cell_w + 12), 48 + row * (cell_h + 10)
+        x1, y1 = x0 + cell_w, y0 + cell_h
+        d.rounded_rectangle((x0, y0, x1, y1), radius=10,
+                            fill="#FFFFFF", outline="#D8C3A0", width=2)
+        d.text((x0 + 10, y0 + 8), "%d." % (idx + 1), fill="#B48A52", font=f_small)
+        c = fr.get("color") or "#E6A65C"
+        try:
+            rgb = tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+        except Exception:
+            rgb = (230, 166, 92)
+        cx, cy = x0 + 36, y0 + 52
+        d.ellipse((cx - 20, cy - 18, cx + 20, cy + 20),
+                  fill=rgb, outline="#6B5540", width=2)
+        d.ellipse((cx - 9, cy - 4, cx - 5, cy), fill="#3A2F25")
+        d.ellipse((cx + 5, cy - 4, cx + 9, cy), fill="#3A2F25")
+        d.text((x0 + 64, y0 + 30), str(fr.get("speaker") or "团子")[:8],
+               fill="#5A4632", font=f_small)
+        bx0, by0, bx1, by1 = x0 + 14, y0 + 78, x1 - 14, y1 - 14
+        d.rounded_rectangle((bx0, by0, bx1, by1), radius=8,
+                            fill="#FFF4E2", outline="#E4CFA8", width=1)
+        for li, line in enumerate(wrap_text(d, str(fr.get("text") or ""),
+                                            f_body, bx1 - bx0 - 18)[:4]):
+            d.text((bx0 + 9, by0 + 8 + li * 20), line,
+                   fill="#4A3725", font=f_body)
+    d.text((18, h - 22), "—— 由桌边对话自动排版 · 团子手账",
+           fill="#9A7B4F", font=f_small)
+    return img
+
+
+def comic_checks():
+    fr = comic_build([{"speaker": "小晴", "text": "今天天气真好", "mode": "weather"}],
+                     cat_name="团子")
+    assert len(fr) == 4 and fr[0]["speaker"] == "小晴"
+    assert all(x["color"].startswith("#") for x in fr)
+    img = draw_comic_strip(fr, width=560)
+    assert img.width >= 480 and img.height > 200
+    return True
+
+
+# ---------- 5：陪伴周报（最近 7 天） ----------
+def weekly_collect(journal, stats, days_together=1, name="团子", now=None,
+                   entries=None):
+    """汇总最近 7 天的心情/互动/手账，供周报卡片使用。"""
+    now = float(now or time.time())
+    since = now - 7 * 86400
+    jr = [e for e in (journal or [])
+          if isinstance(e, dict) and float(e.get("t", 0) or 0) >= since]
+    moods = {}
+    for e in jr:
+        m = e.get("mood")
+        if m:
+            moods[str(m)] = moods.get(str(m), 0) + 1
+    lines = []
+    for e in (entries or []):
+        if isinstance(e, dict):
+            tx = str(e.get("text") or e.get("content") or "").strip()
+            if tx:
+                lines.append(tx)
+    st = stats or {}
+    top_mood = max(moods.items(), key=lambda kv: kv[1])[0] if moods else "平静"
+    return {
+        "name": name or "团子",
+        "days_together": max(1, int(days_together or 1)),
+        "period": "%s ~ %s" % (
+            time.strftime("%m-%d", time.localtime(since)),
+            time.strftime("%m-%d", time.localtime(now))),
+        "moods": moods,
+        "top_mood": top_mood,
+        "feeds": int(st.get("feeds", 0) or 0),
+        "pets": int(st.get("pets", 0) or 0),
+        "plays": int(st.get("plays", 0) or 0),
+        "journal_count": len(jr) + len(lines),
+        "top_line": max(set(lines), key=lines.count)[:28] if lines else "",
+        "generated": time.strftime("%Y-%m-%d", time.localtime(now)),
+    }
+
+
+def weekly_report_lines(data):
+    d = data or {}
+    moods = d.get("moods") or {}
+    mood_txt = "、".join("%s %d" % (k, v) for k, v in
+                        sorted(moods.items(), key=lambda kv: -kv[1])[:4]) or "暂无记录"
+    out = ["「%s的陪伴周报」%s · 相伴第 %d 天" % (
+        d.get("name", "团子"), d.get("period", ""), d.get("days_together", 1)),
+        "· 心情分布：%s（主旋律：%s）" % (mood_txt, d.get("top_mood", "平静")),
+        "· 被摸 %d 次 · 投喂 %d 次 · 玩耍 %d 次 · 手账 %d 页" % (
+            d.get("pets", 0), d.get("feeds", 0), d.get("plays", 0),
+            d.get("journal_count", 0))]
+    if d.get("top_line"):
+        out.append("· 这周最常说的话：「%s」" % d["top_line"])
+    return out
+
+
+def draw_weekly_card(data, width=600):
+    d = data or {}
+    w = max(420, int(width))
+    h = int(w * 1.18)
+    img = Image.new("RGB", (w, h), "#FFF9F0")
+    dr = ImageDraw.Draw(img)
+    f_t = load_font(18, bold=True)
+    f_b = load_font(13)
+    f_s = load_font(11)
+    dr.rounded_rectangle((14, 14, w - 14, h - 14), radius=14,
+                         outline="#D8B77E", width=2)
+    dr.text((32, 30), "%s的陪伴周报" % d.get("name", "团子"),
+            fill="#5A4632", font=f_t)
+    dr.text((32, 60), "%s · 相伴第 %d 天" % (
+        d.get("period", ""), d.get("days_together", 1)),
+        fill="#9A7B4F", font=f_s)
+    y = 96
+    moods = d.get("moods") or {}
+    if moods:
+        mx = max(moods.values()) or 1
+        for k, v in sorted(moods.items(), key=lambda kv: -kv[1])[:6]:
+            col = MOOD_BARS.get(k, (208, 168, 110))
+            dr.text((32, y), k, fill="#5A4632", font=f_b)
+            bw = int((w - 170) * v / mx)
+            dr.rounded_rectangle((86, y + 3, 86 + max(8, bw), y + 17),
+                                 radius=6, fill=col)
+            dr.text((96 + max(8, bw), y), str(v), fill="#9A7B4F", font=f_b)
+            y += 28
+    else:
+        dr.text((32, y), "这周还没有心情记录，明天多陪我聊聊天吧～",
+                fill="#9A7B4F", font=f_b)
+        y += 32
+    y += 10
+    dr.line((32, y, w - 32, y), fill="#E4D2B4", width=1)
+    y += 14
+    for line in ("被摸 %d 次 · 投喂 %d 次 · 玩耍 %d 次" % (
+                     d.get("pets", 0), d.get("feeds", 0), d.get("plays", 0)),
+                 "手账 %d 页" % d.get("journal_count", 0),
+                 ("最常说的话：「%s」" % d["top_line"]) if d.get("top_line")
+                 else "每一天的陪伴都记在心里。"):
+        for li, tx in enumerate(wrap_text(dr, line, f_b, w - 64)[:2]):
+            dr.text((32, y), tx, fill="#4A3725", font=f_b)
+            y += 22
+    dr.text((32, h - 38), "—— %s 生成于 %s" % (
+        d.get("name", "团子"), d.get("generated", "")),
+        fill="#9A7B4F", font=f_s)
+    return img
+
+
+def weekly_checks():
+    now = time.time()
+    jr = [{"t": now - 3600, "mood": "开心"}, {"t": now - 7200, "mood": "开心"},
+          {"t": now - 20 * 86400, "mood": "委屈"}]
+    d = weekly_collect(jr, {"pets": 7, "feeds": 3}, 42, "团子", now,
+                       entries=[{"text": "今天很好"}, {"text": "今天很好"}])
+    assert d["top_mood"] == "开心" and d["journal_count"] == 4
+    assert d["top_line"] == "今天很好"
+    assert "陪伴周报" in "\n".join(weekly_report_lines(d))
+    img = draw_weekly_card(d, width=480)
+    assert img.width == 480 and img.height > 400
+    return True
+
+
+# ---------- 6：手势暗号（轨迹识别） ----------
+GESTURE_DEFS = {
+    "circle": {"label": "画圈", "action": "spin", "line": "转了个圈圈～晕乎乎！"},
+    "heart": {"label": "画心", "action": "pet", "line": "诶嘿，被比心啦，蹭蹭～"},
+    "zigzag": {"label": "折线", "action": "play", "line": "抖抖毛，精神一下！"},
+    "double_forehead": {"label": "双击额头", "action": "nap", "line": "额头被点了两下，困意上来了…"},
+}
+GESTURE_ORDER = ("circle", "heart", "zigzag", "double_forehead")
+
+
+def _gesture_path_len(pts):
+    return sum(math.hypot(pts[i][0] - pts[i - 1][0],
+                          pts[i][1] - pts[i - 1][1])
+               for i in range(1, len(pts)))
+
+
+def _gesture_turns(pts):
+    """统计折返次数（方向夹角 > 75°）。"""
+    turns = 0
+    for i in range(2, len(pts)):
+        ax, ay = pts[i - 1][0] - pts[i - 2][0], pts[i - 1][1] - pts[i - 2][1]
+        bx, by = pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]
+        la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+        if la < 2 or lb < 2:
+            continue
+        cosv = (ax * bx + ay * by) / (la * lb)
+        if cosv < 0.25:
+            turns += 1
+    return turns
+
+
+def gesture_recognize(points, bounds=None, now=None):
+    """points: [(x, y, t), ...]；返回 GESTURE_DEFS 的键或空串。"""
+    pts = [(float(p[0]), float(p[1]),
+            float(p[2]) if len(p) > 2 else 0.0)
+           for p in (points or []) if isinstance(p, (list, tuple)) and len(p) >= 2]
+    if len(pts) < 2:
+        return ""
+    # 双击额头：短轨迹 + 两次点击间隔 < 0.5s + 落在上半部
+    if len(pts) <= 3:
+        span = abs(pts[-1][2] - pts[0][2]) if now is None else 0.0
+        if now is not None:
+            span = 0.5  # 平台层以双击事件传入，间隔已判定
+        near = math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) < 28
+        forehead = True
+        if bounds and len(bounds) >= 4:
+            bw, bh = max(1.0, bounds[2] - bounds[0]), max(1.0, bounds[3] - bounds[1])
+            forehead = (pts[0][1] - bounds[1]) < bh * 0.45
+        if near and forehead and span <= 0.5:
+            return "double_forehead"
+        return ""
+    path = [(p[0], p[1]) for p in pts]
+    xs = [p[0] for p in path]
+    ys = [p[1] for p in path]
+    bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+    if bw < 18 or bh < 18:
+        return ""
+    length = _gesture_path_len(path)
+    turns = _gesture_turns(path)
+    close = math.hypot(path[0][0] - path[-1][0], path[0][1] - path[-1][1]) <= max(28, bw * 0.35)
+    # 心形：顶部中央有凹口（左右双峰）、底部尖点靠近中轴
+    cx = (min(xs) + max(xs)) / 2.0
+    bh = max(ys) - min(ys)
+    ymin, ymax = min(ys), max(ys)
+    top_band = [p for p in path if p[1] <= ymin + 0.12 * bh]
+    notch_ok = not any(abs(p[0] - cx) < 0.10 * bw for p in top_band)
+    two_peaks = (any(p[0] < cx - 0.12 * bw for p in top_band)
+                 and any(p[0] > cx + 0.12 * bw for p in top_band))
+    bottom = max(path, key=lambda p: p[1])
+    if close and notch_ok and two_peaks and abs(bottom[0] - cx) < 0.25 * bw:
+        return "heart"
+    if close and length > 1.35 * (bw + bh) and turns <= 8:
+        return "circle"
+    if turns >= 2 and not close:
+        return "zigzag"
+    return ""
+
+
+def gesture_outcome(gid):
+    d = GESTURE_DEFS.get(gid)
+    return (d["action"], d["line"]) if d else ("", "")
+
+
+def gesture_checks():
+    import math as _m
+    circle = [(_m.cos(a) * 40 + 50, _m.sin(a) * 40 + 50, a / 6.28)
+              for a in [i * 0.35 for i in range(19)]]
+    assert gesture_recognize(circle) == "circle"
+    heart = [(50 + 16 * _m.sin(t) ** 3,
+              52 - (13 * _m.cos(t) - 5 * _m.cos(2 * t)
+                    - 2 * _m.cos(3 * t) - _m.cos(4 * t)),
+              t / 6.28)
+             for t in [i * 0.35 for i in range(19)]]
+    assert gesture_recognize(heart) == "heart"
+    zig = [(10, 20, 0), (50, 70, 0.1), (70, 15, 0.2), (110, 75, 0.3)]
+    assert gesture_recognize(zig) == "zigzag"
+    assert gesture_recognize([(40, 20, 0), (43, 22, 0.2)],
+                             bounds=(0, 0, 100, 100), now=1) == "double_forehead"
+    assert gesture_outcome("heart")[0] == "pet"
+    return True
+
+
+# ---------- 7：HSL 自由染色 + 分享码（复用 TZ2:S: 格式） ----------
+def hsl_to_rgb_mult(h, s, l):
+    """色相 0..360、饱和度/亮度 0..1 → 相对原图基础毛色的 RGB 倍率。"""
+    import colorsys
+    h = (float(h) % 360.0) / 360.0
+    s = max(0.0, min(1.0, float(s)))
+    l = max(0.0, min(1.0, float(l)))
+    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    return tuple(round(max(0.1, min(2.0, (v * 255.0) / SKIN_BASE_RGB[i])), 3)
+                 for i, v in enumerate((r, g, b)))
+
+
+def dye_from_hsl(name, h, s, l):
+    return skin_tint_preset(name, *hsl_to_rgb_mult(h, s, l))
+
+
+def dye_share_code(name, h, s, l):
+    return skin_share_code(dye_from_hsl(name, h, s, l))
+
+
+def dye_import_code(code):
+    return skin_import_code(code)
+
+
+def dye_checks():
+    pre = dye_from_hsl("自调薄荷", 155, 0.45, 0.62)
+    r, g, b = skin_tint_mult(pre)
+    assert 0.1 <= r <= 2.0 and g > r and g > b
+    code = dye_share_code("自调薄荷", 155, 0.45, 0.62)
+    back = dye_import_code(code)
+    assert back["name"] == "自调薄荷" and abs(back["g"] - g) < 0.002
+    return True
+
+
+# ---------- 8：离屏梦境（锁屏 / 休眠 / 挂起期间做的梦） ----------
+DREAM_WEATHER_IMAGES = {
+    "雨": ("雨点敲在玻璃上，变成了一串小铃铛", "撑着一把会飘的小伞走过水洼"),
+    "雪": ("雪堆里埋着一颗热乎乎的汤圆", "和雪花一起慢慢转圈圈"),
+    "晴": ("阳光晒得毛茸茸的，蜷在窗台上打盹", "追着一小块金色的光跑了好远"),
+    "阴": ("云朵软得像棉花糖，躺上去陷进去一点", "在灰蓝色的午后听了很多悄悄话"),
+    "风": ("被风托着轻轻飞过书页", "和落叶一起坐了趟慢慢的小车"),
+}
+DREAM_OPENERS = (
+    "你不在的时候，我偷偷做了个梦：",
+    "刚才眯了一会儿，梦见",
+    "桌边安静下来以后，我梦见",
+)
+
+
+def offline_dream_make(away_seconds, last_line="", weather="", stats=None,
+                       now=None, rng=None):
+    """离开 >= 180 秒才生成一段离屏梦话；不足返回空串。"""
+    import random as _r
+    if float(away_seconds or 0) < 180:
+        return ""
+    r = rng or _r
+    key = next((k for k in DREAM_WEATHER_IMAGES if k in str(weather or "")), "晴")
+    img = r.choice(DREAM_WEATHER_IMAGES[key])
+    opener = r.choice(DREAM_OPENERS)
+    tail = ""
+    if last_line:
+        tail = "还隐约记得你最后说的「%s」" % str(last_line).strip()[:16]
+    else:
+        tail = "醒来的时候，桌面还是你离开时的样子"
+    return "%s%s，%s。" % (opener, img, tail)
+
+
+def offline_dream_entry(away_seconds, last_line="", weather="", stats=None,
+                        name="团子", now=None, rng=None):
+    txt = offline_dream_make(away_seconds, last_line, weather, stats, now, rng)
+    if not txt:
+        return None
+    return {"t": float(now or time.time()), "mood": "", "text": txt,
+            "tag": "离屏梦境", "name": name}
+
+
+def offline_dream_checks():
+    assert offline_dream_make(30, "你好", "晴") == ""
+    a = offline_dream_make(600, "明天见", "小雨")
+    assert "梦" in a and "明天见" in a
+    e = offline_dream_entry(400, "", "雪", name="团子")
+    assert e and e["tag"] == "离屏梦境" and "雪" in e["text"]
+    return True
+
+
+# ---------- 9：心情传染（伙伴之间互相安抚，心理疾病模式只留安抚） ----------
+NEGATIVE_MOODS = ("委屈", "难过", "饿慌", "焦虑")
+POSITIVE_MOODS = ("开心", "平静", "专注")
+MOOD_CONTAGION_LINES = (
+    "%s，别急呀，我陪你慢慢缓一缓～",
+    "%s，先把今天放一放，靠我一会儿吧。",
+    "看见%s了，来，一起深呼吸一下～",
+)
+
+
+def mood_contagion_step(partner_moods, bonds=None, psych_mode=False,
+                        low_stim=False, rng=None):
+    """返回 (new_moods, event_or_None)。event 为安抚对话。"""
+    import random as _r
+    r = rng or _r
+    src = dict(partner_moods or {})
+    neg = [m for m, v in src.items() if v in NEGATIVE_MOODS]
+    pos = [m for m, v in src.items() if v in POSITIVE_MOODS]
+    if not neg or not pos:
+        return src, None
+    # 关系越投缘越容易安抚成功；心理疾病模式关闭负向传染，只让正面方安抚
+    target = r.choice(neg)
+    soothers = []
+    for m in pos:
+        v = ow_bond_get(bonds, m, target) if bonds else 0
+        if v >= -10 or psych_mode:
+            soothers.append(m)
+    if not soothers:
+        return src, None
+    if not psych_mode and not low_stim and r.random() < 0.18:
+        # 普通模式下轻微双向影响：正面方偶尔也被带低一点
+        soother = r.choice(soothers)
+        src[soother] = "平静"
+    soother = r.choice(soothers)
+    line = r.choice(MOOD_CONTAGION_LINES) % (
+        partner_mask_name(target) if target in MODE_SKIN_UI_ORDER else target)
+    src[target] = "平静"
+    return src, {"soother": soother, "comforted": target, "line": line}
+
+
+def mood_contagion_checks():
+    moods = {"weather": "开心", "sleep": "委屈"}
+    new, ev = mood_contagion_step(moods, rng=random.Random(7))
+    assert ev and ev["soother"] == "weather" and ev["comforted"] == "sleep"
+    assert new["sleep"] == "平静"
+    # 心理疾病模式：只安抚，不让正面方掉心情
+    m2 = {"weather": "开心", "sleep": "委屈"}
+    n2, e2 = mood_contagion_step(m2, psych_mode=True, rng=random.Random(7))
+    assert e2 and n2["weather"] == "开心"
+    assert mood_contagion_step({"weather": "开心"})[1] is None
+    return True
+
+
+# ---------- 10：低刺激模式（一键安静下来） ----------
+LOW_STIM_PROFILE = {
+    "on": {"particles": 0, "flash": False, "fps_cap": 12,
+           "quiet_dialogs": True, "tts_rate": 0.85, "animation_scale": 0.5},
+    "off": {"particles": 1, "flash": True, "fps_cap": 0,
+            "quiet_dialogs": False, "tts_rate": 1.0, "animation_scale": 1.0},
+}
+
+
+def low_stim_profile(enabled):
+    return dict(LOW_STIM_PROFILE["on" if enabled else "off"])
+
+
+def low_stim_checks():
+    on, off = low_stim_profile(True), low_stim_profile(False)
+    assert on["particles"] == 0 and on["fps_cap"] == 12 and not on["flash"]
+    assert off["particles"] == 1 and off["animation_scale"] == 1.0
+    return True
+
+
+# ---------- 11：领养证书 / 团子档案卡 ----------
+def adoption_cert_data(stats, days_together=1, skin="原色", milestones=None,
+                       journal=None, name="团子", adopted_at="", now=None):
+    now = float(now or time.time())
+    st = stats or {}
+    ms = sorted({str(x) for x in (milestones or [])})
+    jr = journal or []
+    days = max(1, int(days_together or 1))
+    seed = "%s|%s|%s|%d" % (name, skin, adopted_at or "初见", days)
+    import hashlib as _hl
+    cid = _hl.sha1(seed.encode("utf-8")).hexdigest()[:8].upper()
+    return {
+        "name": name or "团子",
+        "skin": skin or "原色",
+        "adopted_at": str(adopted_at or time.strftime("%Y-%m-%d", time.localtime(now))),
+        "days_together": days,
+        "feeds": int(st.get("feeds", 0) or 0),
+        "pets": int(st.get("pets", 0) or 0),
+        "plays": int(st.get("plays", 0) or 0),
+        "milestones": len(ms),
+        "journal_pages": len(jr) if isinstance(jr, (list, tuple)) else 0,
+        "cert_id": "TZ-" + cid,
+        "issued": time.strftime("%Y-%m-%d", time.localtime(now)),
+    }
+
+
+def adoption_cert_lines(data):
+    d = data or {}
+    return [
+        "「团子领养证书」%s" % d.get("cert_id", ""),
+        "· 团子：%s（毛色：%s）" % (d.get("name", "团子"), d.get("skin", "原色")),
+        "· 领养日：%s · 已相伴 %d 天" % (d.get("adopted_at", ""), d.get("days_together", 1)),
+        "· 投喂 %d 次 / 抚摸 %d 次 / 玩耍 %d 次" % (
+            d.get("feeds", 0), d.get("pets", 0), d.get("plays", 0)),
+        "· 里程碑 %d 枚 · 手账 %d 页" % (
+            d.get("milestones", 0), d.get("journal_pages", 0)),
+    ]
+
+
+def draw_adoption_cert(data, width=680):
+    d = data or {}
+    w = max(520, int(width))
+    h = int(w * 0.78)
+    img = Image.new("RGB", (w, h), "#FFF9EC")
+    dr = ImageDraw.Draw(img)
+    f_t = load_font(22, bold=True)
+    f_b = load_font(14)
+    f_s = load_font(11)
+    dr.rectangle((14, 14, w - 14, h - 14), outline="#C79B54", width=3)
+    dr.rectangle((22, 22, w - 22, h - 22), outline="#E4CFA8", width=1)
+    dr.text((w // 2 - 105, 42), "团 子 领 养 证 书", fill="#6B4C2A", font=f_t)
+    dr.text((w // 2 - 60, 78), "ADOPTION CERTIFICATE", fill="#B58E55", font=f_s)
+    dr.text((40, 118), "兹证明 %s（%s）" % (d.get("name", "团子"), d.get("skin", "原色")),
+            fill="#4A3725", font=f_b)
+    dr.text((40, 146), "自 %s 起陪伴左右，至今已 %d 天。" % (
+        d.get("adopted_at", ""), d.get("days_together", 1)),
+        fill="#4A3725", font=f_b)
+    y = 186
+    rows = (
+        ("投喂", d.get("feeds", 0)), ("抚摸", d.get("pets", 0)),
+        ("玩耍", d.get("plays", 0)), ("里程碑", d.get("milestones", 0)),
+        ("手账页数", d.get("journal_pages", 0)),
+    )
+    col_w = (w - 80) // 3
+    for i, (k, v) in enumerate(rows):
+        r, c = divmod(i, 3)
+        x0 = 40 + c * col_w
+        y0 = y + r * 54
+        dr.rounded_rectangle((x0, y0, x0 + col_w - 12, y0 + 44), radius=8,
+                             fill="#FFFDF7", outline="#E4CFA8", width=1)
+        dr.text((x0 + 12, y0 + 6), k, fill="#9A7B4F", font=f_s)
+        dr.text((x0 + 12, y0 + 21), str(v), fill="#5A4632", font=f_b)
+    dr.text((40, h - 68), "证书编号：%s" % d.get("cert_id", ""),
+            fill="#9A7B4F", font=f_s)
+    dr.text((40, h - 46), "签发于 %s · 桌角的每一天都算数。" % d.get("issued", ""),
+            fill="#9A7B4F", font=f_s)
+    # 右下角印章
+    sx, sy = w - 106, h - 108
+    dr.ellipse((sx, sy, sx + 66, sy + 66), outline="#C46A4A", width=3)
+    dr.text((sx + 12, sy + 22), "团子", fill="#C46A4A", font=f_b)
+    return img
+
+
+def adoption_cert_checks():
+    d = adoption_cert_data({"feeds": 12, "pets": 30}, 88, "奶油", ["a", "b"],
+                           [1, 2, 3], "团子", "2026-01-01")
+    assert d["cert_id"].startswith("TZ-") and d["days_together"] == 88
+    assert d["milestones"] == 2 and d["journal_pages"] == 3
+    assert "领养证书" in "\n".join(adoption_cert_lines(d))
+    img = draw_adoption_cert(d, width=560)
+    assert img.width == 560 and img.height > 300
+    return True
+
+
+# ---------- v2.8.13：关系图节点显示伙伴实际颜色 + 汇总自检 ----------
+def _color_hex(c):
+    if isinstance(c, (tuple, list)) and len(c) >= 3:
+        return "#%02X%02X%02X" % tuple(max(0, min(255, int(x))) for x in c[:3])
+    s = str(c or "").strip()
+    if s.startswith("#") and len(s) == 7:
+        return s.upper()
+    return ""
+
+
+def _text_on_color(hex_col):
+    """按亮度选黑色或白色文字，保证在深色伙伴上也看得清。"""
+    try:
+        r, g, b = (int(hex_col[i:i + 2], 16) for i in (1, 3, 5))
+        return "#FFFFFF" if (0.299 * r + 0.587 * g + 0.114 * b) < 145 else "#3A2F25"
+    except Exception:
+        return "#3A2F25"
+
+
+def relation_graph(modes, bonds=None, partner_colors=None):
+    """把人格关系网整理成可绘制的节点与连线（纯数据）。
+
+    v2.8.13：每个节点带 color（伙伴实际毛色），未指定时回退人格气泡色。
+    """
+    ms = [m for m in (modes or []) if m in MODE_SKIN_UI_ORDER]
+    seen = set()
+    ms = [m for m in ms if not (m in seen or seen.add(m))]
+    colors = partner_colors or {}
+    nodes = [{"mode": m, "name": partner_mask_name(m), "degree": 0,
+              "color": _color_hex(colors.get(m)) or _color_hex(persona_bubble_rgb(m))}
+             for m in ms]
+    idx = {m: i for i, m in enumerate(ms)}
+    edges = []
+    for i, a in enumerate(ms):
+        for b in ms[i + 1:]:
+            v = ow_bond_get(bonds, a, b)
+            if v == 0:
+                continue
+            edges.append({"a": a, "b": b, "value": v,
+                          "label": ow_affinity_pair(bonds, a, b),
+                          "ai": idx[a], "bi": idx[b]})
+            nodes[idx[a]]["degree"] += 1
+            nodes[idx[b]]["degree"] += 1
+    edges.sort(key=lambda e: -abs(e["value"]))
+    return {"nodes": nodes, "edges": edges}
+
+
+def draw_relation_graph(graph, width=520, cat_name="团子", show_colors=True):
+    """PIL 绘制圆形关系图：暖色=投缘，冷色=拌嘴，节点大小按关系数。
+
+    v2.8.13：节点填充伙伴毛色，文字按亮度自适应黑白。
+    """
+    g = graph or {}
+    nodes = g.get("nodes") or []
+    w = max(320, int(width))
+    h = int(w * 0.82)
+    img = Image.new("RGB", (w, h), "#FFFBF3")
+    d = ImageDraw.Draw(img)
+    d.text((14, 10), "%s的伙伴关系网 · %d 位在场%s" % (
+        cat_name, len(nodes), " · 节点颜色＝伙伴毛色" if show_colors else ""),
+        fill="#5A4632")
+    if not nodes:
+        return img
+    cx, cy = w / 2.0, h / 2.0 + 14
+    rx, ry = w * 0.37, h * 0.34
+    pos = {}
+    n = len(nodes)
+    for i, node in enumerate(nodes):
+        ang = -math.pi / 2 + 2 * math.pi * i / n
+        pos[node["mode"]] = (cx + rx * math.cos(ang), cy + ry * math.sin(ang))
+    for e in (g.get("edges") or []):
+        p1, p2 = pos.get(e["a"]), pos.get(e["b"])
+        if not p1 or not p2:
+            continue
+        v = int(e["value"])
+        col = "#D08A2B" if v > 0 else "#5E86B8"
+        d.line((p1[0], p1[1], p2[0], p2[1]), fill=col,
+               width=max(1, min(4, 1 + abs(v) // 25)))
+        mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
+        d.text((mx - 12, my - 6), e["label"], fill=col)
+    for node in nodes:
+        x, y = pos[node["mode"]]
+        r = 16 + min(8, node["degree"] * 2)
+        fill = (node.get("color") or "#F5E4C8") if show_colors else "#F5E4C8"
+        if not _color_hex(fill):
+            fill = "#F5E4C8"
+        d.ellipse((x - r, y - r, x + r, y + r),
+                  fill=fill, outline="#6B5540", width=2)
+        d.text((x - 14, y - 5), node["name"][:4],
+               fill=_text_on_color(fill) if show_colors else "#4A3725")
+    return img
+
+
+def relation_graph_color_checks():
+    colors = {"weather": (30, 30, 34), "sleep": (245, 240, 230)}
+    g = relation_graph(["weather", "sleep"], ow_initial_bonds(), colors)
+    by_mode = {n["mode"]: n for n in g["nodes"]}
+    assert by_mode["weather"]["color"] == "#1E1E22"
+    assert by_mode["sleep"]["color"] == "#F5F0E6"
+    assert _text_on_color("#1E1E22") == "#FFFFFF"
+    assert _text_on_color("#F5F0E6") == "#3A2F25"
+    g2 = relation_graph(["weather"])
+    assert g2["nodes"][0]["color"].startswith("#")
+    img = draw_relation_graph(g, width=400)
+    assert img.width == 400
+    return True
+
+
+def v2813_checks():
+    import random as _r
+    assert solar_term_checks()
+    assert radio_checks()
+    assert partner_shift_checks()
+    assert comic_checks()
+    assert weekly_checks()
+    assert gesture_checks()
+    assert dye_checks()
+    assert offline_dream_checks()
+    assert mood_contagion_checks()
+    assert low_stim_checks()
+    assert adoption_cert_checks()
+    assert relation_graph_color_checks()
+    # 确定性随机冒烟：保证各随机分支不会因边界输入崩掉
+    r = _r.Random(2813)
+    assert mood_contagion_step({"chat": "开心", "sleep": "难过"}, rng=r)[1]
     return True

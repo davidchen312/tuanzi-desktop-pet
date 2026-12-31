@@ -80,7 +80,7 @@ import pet_gift   # v1.5：礼物（调色板 / 画布 / 识别 / 礼物舱）
 import pet_net    # v1.5：串门（局域网发现 + 拜访协议）
 import pet_extra  # v1.10.0：表情包 / 主动开口 / 自制皮肤 / 月报 / 小游戏
 
-APP_VERSION = "2.8.12"   # 由 tools/sync_version.py 从 version.json 同步
+APP_VERSION = "2.8.13"   # 由 tools/sync_version.py 从 version.json 同步
 
 # =============================================================
 #  可调参数
@@ -121,6 +121,10 @@ CFG = {
     "persona_tint_level": "vivid",  # v2.8.4 灵感 4：面具本色浓淡
     "weather_skin_enabled": False,  # v2.8.11：气象皮肤（随天气/昼夜变色）
     "custom_skin_material": "",     # v2.8.12：材质手感（空 = 自动按皮肤）
+    "solar_term_enabled": True,     # v2.8.13：节气彩蛋
+    "radio_enabled": False,         # v2.8.13：团子收音机
+    "radio_track": "auto",
+    "low_stim_mode": False,         # v2.8.13：低刺激模式
     "codex_rarity_enabled": True,  # v1.18.0：图鉴显示稀有度/设定/解锁条件
     # —— 随机小动作 ——
     "idle_min": 3.0,          # 两次 idle 小动作的最小/最大间隔
@@ -531,6 +535,19 @@ CMD_RELATION_GRAPH = 587            # v2.8.11：伙伴关系图
 CMD_DUTY_ROSTER = 588               # v2.8.11：桌边值班表
 CMD_PARTNER_TRIP = 589              # v2.8.11：派伙伴出差
 CMD_PARTNER_PHOTO = 590             # v2.8.11：伙伴合影
+# v2.8.13：12 项新玩法（620~631）
+CMD_SOLAR_TERM = 620
+CMD_RADIO = 621
+CMD_SHIFT_ROSTER = 622
+CMD_MOOD_CONTAGION = 623
+CMD_COMIC_STRIP = 624
+CMD_WEEKLY_REPORT = 625
+CMD_GESTURE_HELP = 626
+CMD_DYE_WORKSHOP = 627
+CMD_ADOPTION_CERT = 628
+CMD_OFFLINE_DREAMS = 629
+CMD_LOW_STIM = 630
+CMD_DYE_IMPORT = 631
 CMD_CUSTOM_CHAT_BASE = 590          # v2.2：和自定义人格聊（590~605）
 CMD_BOND = 610                       # v2.5：羁绊档案
 CMD_STORY = 611                      # v2.6：我们的故事
@@ -2391,6 +2408,14 @@ class PetApp:
         _cm = str(self.state.get("custom_skin_material", "") or "").strip().lower()
         CFG["custom_skin_material"] = (
             _cm if _cm in pet_extra.SKIN_MATERIALS else "")
+        # v2.8.13：节气 / 收音机 / 排班 / 低刺激 / 离屏梦境
+        for _k, _dv in pet_extra.V2813_STATE_DEFAULTS.items():
+            setattr(self, _k, self.state.get(_k, _dv))
+        for _k in ("solar_term_enabled", "radio_enabled", "low_stim_mode"):
+            CFG[_k] = bool(getattr(self, _k, False))
+        if not isinstance(getattr(self, "partner_shifts", None), dict):
+            self.partner_shifts = {}
+        self._v2813_last_alive = time.time()
         self.last_user_activity = time.time()
         self._last_cursor_pos = None
         self.gaze_dx = 0.0
@@ -2849,6 +2874,14 @@ class PetApp:
                         self, "skin_origin_events", ())),
                     "persona_tint_level": CFG.get("persona_tint_level", "vivid"),
                     "custom_skin_material": CFG.get("custom_skin_material", ""),
+                    "solar_term_enabled": bool(getattr(self, "solar_term_enabled", True)),
+                    "radio_enabled": bool(getattr(self, "radio_enabled", False)),
+                    "radio_track": str(getattr(self, "radio_track", "auto") or "auto"),
+                    "low_stim_mode": bool(getattr(self, "low_stim_mode", False)),
+                    "partner_shifts": dict(getattr(self, "partner_shifts", {}) or {}),
+                    "last_shift_key": str(getattr(self, "last_shift_key", "") or ""),
+                    "last_solar_term": str(getattr(self, "last_solar_term", "") or ""),
+                    "offline_dream_count": int(getattr(self, "offline_dream_count", 0) or 0),
                     "weather_skin_enabled": bool(
                         CFG.get("weather_skin_enabled", False)),
                     "partner_duties": dict(getattr(
@@ -3541,6 +3574,135 @@ class PetApp:
                 if _mw["action"] == "spin" and not getattr(self, "asleep", False):
                     self.spin_until = now + 1.1
 
+    # ---------------- v2.8.13：节气 / 收音机 / 排班 / 离屏梦境 ----------------
+    def v2813_log(self, entry=None):
+        path = os.path.join(self.journal_dir(), "v2813_events.json")
+        items = []
+        if entry is None:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, list):
+                    items = [e for e in d if isinstance(e, dict)]
+            except Exception:
+                pass
+            return items
+        if not isinstance(entry, dict):
+            return items
+        items = self.v2813_log() + [entry]
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(items[-200:], f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return items[-200:]
+
+    def _update_v2813(self, dt, now):
+        today_s = datetime.date.today().isoformat()
+        _weather = (self.journal_weather
+                    if self.journal_weather_date == today_s else "")
+        gap = now - getattr(self, "_v2813_last_alive", now)
+        self._v2813_last_alive = now
+        if gap >= 180:
+            entry = pet_extra.offline_dream_entry(
+                gap, getattr(self, "last_user_line", ""), _weather,
+                self.stats, self.name, now=now)
+            if entry:
+                self.v2813_log(entry)
+                self.offline_dream_count = int(getattr(self, "offline_dream_count", 0)) + 1
+                self.last_dream_summary = entry["text"]
+                self.mood_bubble_text = entry["text"][:40]
+                self.mood_bubble_until = now + 6.0
+                self.mood_bubble_at = now + 999.0
+                self._save_state()
+        if CFG.get("solar_term_enabled", True):
+            term = pet_extra.solar_term_today(now)
+            stamp = "%s-%s-%s" % (term[0], term[1], term[2])
+            last = str(getattr(self, "last_solar_term", "") or "")
+            if stamp != last:
+                self.last_solar_term = stamp
+                if pet_extra.solar_term_is_today(now):
+                    self.v2813_log({
+                        "t": now, "tag": "节气印章",
+                        "text": pet_extra.solar_term_stamp(term, self.days_together()),
+                        "mood": "", "name": self.name})
+                    if not last:
+                        self.mood_bubble_text = term[4]
+                        self.mood_bubble_until = now + 5.0
+                        self.mood_bubble_at = now + 999.0
+                    if not getattr(self, "weather_prop", ""):
+                        self.weather_prop = term[3]
+                        self.weather_prop_date = today_s
+                self._save_state()
+        key = pet_extra.shift_key_for_hour(datetime.datetime.fromtimestamp(now).hour)
+        last_key = str(getattr(self, "last_shift_key", "") or "")
+        if last_key and last_key != key and getattr(self, "partner_shifts", None):
+            note = pet_extra.partner_shift_handoff(
+                self.partner_shifts, last_key, key, _weather, self.mood)
+            if note:
+                self.v2813_log({"t": now, "tag": "交接便签", "text": note,
+                                "mood": "", "name": self.name})
+                self._hint(note[:46])
+        if key != last_key:
+            self.last_shift_key = key
+        if CFG.get("radio_enabled", False) and now >= getattr(self, "_next_radio_at", 0):
+            self._next_radio_at = now + 300.0
+            _pref = str(getattr(self, "radio_track", "auto") or "auto")
+            _k = (pet_extra.radio_pick_track(_weather, self.mood)
+                  if _pref == "auto" or _pref not in pet_extra.RADIO_TRACKS else _pref)
+            try:
+                _dir = os.path.join(DATA_DIR, "radio")
+                os.makedirs(_dir, exist_ok=True)
+                _wav = os.path.join(_dir, _k + ".wav")
+                if not os.path.exists(_wav):
+                    pet_extra.radio_synth_wav(_k, _wav, 5.0)
+                self._hint(pet_extra.radio_status_line(_k, True))
+            except Exception:
+                pass
+
+    def _export_v2813_img(self, img, filename):
+        out = os.path.join(DATA_DIR, "exports")
+        os.makedirs(out, exist_ok=True)
+        path = os.path.join(out, filename)
+        pet_extra.save_png(img, path)
+        os.startfile(out)
+        self._hint("已导出：%s" % filename)
+        return path
+
+    def _active_partner_colors(self):
+        """伙伴实际毛色 {mode: (r,g,b)}，供关系图节点上色。"""
+        out = {}
+        try:
+            for p in self._game_companions():
+                nm = p.get("name", "")
+                for m in pet_extra.MODE_SKIN_UI_ORDER:
+                    if pet_extra.partner_mask_name(m) == nm:
+                        c = p.get("color")
+                        if isinstance(c, (tuple, list)) and len(c) >= 3:
+                            out[m] = tuple(c[:3])
+                        break
+        except Exception:
+            pass
+        return out
+
+    def _run_v2813_gesture(self, gid):
+        action, line = pet_extra.gesture_outcome(gid)
+        if not action:
+            return False
+        low = pet_extra.low_stim_profile(CFG.get("low_stim_mode", False))
+        now = time.time()
+        if action == "spin" and not low["quiet_dialogs"]:
+            self.spin_until = now + 1.1
+        elif action == "play":
+            self.jump()
+        elif action == "nap":
+            self.asleep = True
+        self.last_interact = now
+        self._hint("「%s」%s" % (pet_extra.GESTURE_DEFS[gid]["label"], line))
+        self.v2813_log({"t": now, "tag": "手势暗号", "text": line,
+                        "mood": "", "name": self.name})
+        return True
+
     # —— 表情包导出 ——
     def _export_sticker(self):
         try:
@@ -4002,6 +4164,7 @@ class PetApp:
         self._win0 = self._win_rect()[:2]
         self._moved = False
         self._drag_hist = [(time.time(),) + self._press]
+        self._gesture_pts = [(0.0, 0.0, time.time())]  # v2.8.13：手势暗号
         self.pet_until = 0.0          # 点住/拖走会打断摸摸
 
     def _on_move(self):
@@ -4012,6 +4175,9 @@ class PetApp:
         if not self._moved and abs(dx) + abs(dy) > sc(4):
             self._moved = True
             self.combo = 0            # 拖拽不算连击
+        if hasattr(self, "_gesture_pts"):
+            self._gesture_pts.append((dx, dy, time.time()))
+            self._gesture_pts = self._gesture_pts[-60:]
         if self._moved:
             _user32.SetWindowPos(self.hwnd, None, self._win0[0] + dx, self._win0[1] + dy,
                                  0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
@@ -4052,18 +4218,30 @@ class PetApp:
         else:
             self._check_morning_dream()
         if moved:
-            self._save_state()
+            gid = pet_extra.gesture_recognize(
+                getattr(self, "_gesture_pts", []),
+                bounds=(0, 0, self.sw, self.sh))
+            if not self._run_v2813_gesture(gid):
+                self._save_state()
         else:
             now = time.time()
-            self.combo = self.combo + 1 if now - self.combo_t < CFG["combo_window"] else 1
-            self.combo_t = now
-            self.stats["clicks"] += 1
-            self.stats["max_combo"] = max(self.stats["max_combo"], self.combo)
-            self.jump(self.combo)
-            if self.combo in (3, 5, 8):
-                self.floats.append(["连击 ×%d" % self.combo, 0.0])
-            if self.combo % 10 == 0:
-                self._celebrate()
+            # v2.8.13：双击额头 = 打盹暗号
+            prev = getattr(self, "_last_tap_at", 0.0)
+            ppos = getattr(self, "_last_tap_pos", None)
+            dbl = (now - prev <= 0.45 and ppos is not None
+                   and math.hypot(self._press[0] - ppos[0],
+                                  self._press[1] - ppos[1]) < 28)
+            self._last_tap_at, self._last_tap_pos = now, self._press
+            if not (dbl and self._run_v2813_gesture("double_forehead")):
+                self.combo = self.combo + 1 if now - self.combo_t < CFG["combo_window"] else 1
+                self.combo_t = now
+                self.stats["clicks"] += 1
+                self.stats["max_combo"] = max(self.stats["max_combo"], self.combo)
+                self.jump(self.combo)
+                if self.combo in (3, 5, 8):
+                    self.floats.append(["连击 ×%d" % self.combo, 0.0])
+                if self.combo % 10 == 0:
+                    self._celebrate()
 
     # ---------------- 菜单 ----------------
     def _show_menu(self):
@@ -4387,6 +4565,22 @@ class PetApp:
             item("桌边值班表…", CMD_DUTY_ROSTER)
             item("派伙伴出差…", CMD_PARTNER_TRIP)
             item("伙伴合影…", CMD_PARTNER_PHOTO)
+            # v2.8.13：节气 / 收音机 / 排班 / 传染 / 漫画 / 周报 / 手势 / 染色 / 证书 / 梦境 / 低刺激
+            item("今日节气彩蛋…", CMD_SOLAR_TERM)
+            item("团子收音机：%s" % ("开" if CFG.get("radio_enabled")
+                                  else "关"), CMD_RADIO,
+                 MF_STRING | (MF_CHECKED if CFG.get("radio_enabled") else 0))
+            item("伙伴时段排班与交接…", CMD_SHIFT_ROSTER)
+            item("心情传染…", CMD_MOOD_CONTAGION)
+            item("小剧场四格漫画…", CMD_COMIC_STRIP)
+            item("陪伴周报…", CMD_WEEKLY_REPORT)
+            item("手势暗号…", CMD_GESTURE_HELP)
+            item("HSL 染色工坊（生成分享码）…", CMD_DYE_WORKSHOP)
+            item("导入 HSL 染色分享码（剪贴板）", CMD_DYE_IMPORT)
+            item("领养证书…", CMD_ADOPTION_CERT)
+            item("离屏梦境记录…", CMD_OFFLINE_DREAMS)
+            item("低刺激模式", CMD_LOW_STIM,
+                 MF_STRING | (MF_CHECKED if CFG.get("low_stim_mode") else 0))
             # v2.8.10：功能总览 / 一键诊断信息
             item("功能总览…", CMD_FEATURE_CATALOG)
             item("导出诊断信息…", CMD_DIAG_EXPORT)
@@ -4610,6 +4804,30 @@ class PetApp:
             self._send_partner_trip()
         elif cmd == CMD_PARTNER_PHOTO:
             self._show_partner_photo()
+        elif cmd == CMD_SOLAR_TERM:
+            self._v2813_solar_term()
+        elif cmd == CMD_RADIO:
+            self._v2813_toggle_radio()
+        elif cmd == CMD_SHIFT_ROSTER:
+            self._v2813_shift_roster()
+        elif cmd == CMD_MOOD_CONTAGION:
+            self._v2813_mood_contagion()
+        elif cmd == CMD_COMIC_STRIP:
+            self._v2813_comic_strip()
+        elif cmd == CMD_WEEKLY_REPORT:
+            self._v2813_weekly_report()
+        elif cmd == CMD_GESTURE_HELP:
+            self._v2813_gesture_help()
+        elif cmd == CMD_DYE_WORKSHOP:
+            self._v2813_dye_workshop()
+        elif cmd == CMD_DYE_IMPORT:
+            self._v2813_dye_import()
+        elif cmd == CMD_ADOPTION_CERT:
+            self._v2813_adoption_cert()
+        elif cmd == CMD_OFFLINE_DREAMS:
+            self._v2813_offline_dreams()
+        elif cmd == CMD_LOW_STIM:
+            self._v2813_toggle_low_stim()
         elif cmd == CMD_GAME_RACE:
             self._start_game("race")
         elif cmd == CMD_GAME_CATCH:
@@ -7168,14 +7386,16 @@ class PetApp:
 
     def _show_relation_graph(self):
         _g = pet_extra.relation_graph(
-            self._active_partner_modes(), self._ow_bonds())
+            self._active_partner_modes(), self._ow_bonds(),
+            self._active_partner_colors())
         self._open_chat(welcome=False)
         if self.chat_hwnd:
             for _line in pet_extra.relation_graph_text(_g).splitlines():
                 self._chat_log(_line)
         try:
             _img = pet_extra.draw_relation_graph(_g, width=560,
-                                                 cat_name=self.name)
+                                                 cat_name=self.name,
+                                                 show_colors=True)
             out = os.path.join(DATA_DIR, "exports")
             os.makedirs(out, exist_ok=True)
             path = os.path.join(out, "伙伴关系图.png")
@@ -7184,6 +7404,185 @@ class PetApp:
             self._hint("关系图已导出：伙伴关系图.png")
         except Exception:
             self._hint("伙伴关系图已发到聊天窗")
+        return True
+
+    # ---------- v2.8.13：12 项新玩法（Windows 版：聊天窗 + 导出 PNG + 剪贴板） ----------
+    def _v2813_chat(self, lines):
+        self._open_chat(welcome=False)
+        if self.chat_hwnd:
+            for _l in lines:
+                self._chat_log(_l)
+
+    def _v2813_solar_term(self):
+        t = pet_extra.solar_term_today()
+        self._v2813_chat([
+            "「今日节气」%s%s" % (t[0], "（就是今天！）"
+                              if pet_extra.solar_term_is_today() else "（当前节气）"),
+            "道具：%s" % t[3],
+            "团子说：%s" % t[4],
+            "手账印章：%s" % pet_extra.solar_term_stamp(t, self.days_together()),
+        ])
+        self._hint("节气彩蛋：%s · %s" % (t[0], t[3]))
+        return True
+
+    def _v2813_toggle_radio(self):
+        on = not CFG.get("radio_enabled", False)
+        CFG["radio_enabled"] = on
+        self.radio_enabled = on
+        self._next_radio_at = 0.0
+        try:
+            import winsound
+            if on:
+                _pref = str(getattr(self, "radio_track", "auto") or "auto")
+                _k = (pet_extra.radio_pick_track() if _pref == "auto"
+                      else _pref)
+                _dir = os.path.join(DATA_DIR, "radio")
+                os.makedirs(_dir, exist_ok=True)
+                _wav = os.path.join(_dir, _k + ".wav")
+                if not os.path.exists(_wav):
+                    pet_extra.radio_synth_wav(_k, _wav, 5.0)
+                winsound.PlaySound(
+                    _wav, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)
+            else:
+                winsound.PlaySound(None, winsound.SND_PURGE)
+        except Exception:
+            pass
+        self._save_state()
+        self._hint(pet_extra.radio_status_line(
+            self.radio_track, on, mood=self.mood))
+        return True
+
+    def _v2813_shift_roster(self):
+        _modes = self._active_partner_modes()
+        if not _modes:
+            self._hint("先召唤几只面具伙伴，再给它们排早/午/夜班吧～")
+            return
+        _roster = dict(getattr(self, "partner_shifts", {}) or {})
+        if not all(m in _roster for m in _modes):
+            _roster = pet_extra.partner_shift_assign(_modes)
+        self.partner_shifts = _roster
+        self._save_state()
+        self._v2813_chat(pet_extra.partner_shift_roster(
+            {m: _roster.get(m) for m in _modes}).splitlines())
+        self._hint("伙伴时段排班已保存（再次点击重新排班）")
+        return True
+
+    def _v2813_mood_contagion(self):
+        _modes = self._active_partner_modes()
+        if len(_modes) < 2:
+            self._hint("至少召唤两只面具伙伴，才会互相影响心情哦～")
+            return
+        _pm = {m: (self.mood if i % 2 == 0 else "平静")
+               for i, m in enumerate(_modes)}
+        _, ev = pet_extra.mood_contagion_step(
+            _pm, psych_mode=self.life_mode == "psychological",
+            low_stim=CFG.get("low_stim_mode", False))
+        txt = ("「%s」安抚了「%s」：%s" % (
+            pet_extra.partner_mask_name(ev["soother"]),
+            pet_extra.partner_mask_name(ev["comforted"]), ev["line"])
+            if ev else "大家今天都挺安稳，暂时不需要安抚～")
+        self._v2813_chat([txt])
+        self._hint(txt[:48])
+        return True
+
+    def _v2813_comic_strip(self):
+        _entries = [e for e in self.v2813_log() if isinstance(e, dict) and e.get("text")]
+        _frames = pet_extra.comic_build(
+            _entries, self._active_partner_modes(), self.name, self._ow_bonds())
+        img = pet_extra.draw_comic_strip(_frames, width=720, cat_name=self.name)
+        self._export_v2813_img(img, "小剧场-%s.png" % datetime.date.today().isoformat())
+        return True
+
+    def _v2813_weekly_report(self):
+        d = pet_extra.weekly_collect(
+            _journal_load(), self.stats, self.days_together(), self.name,
+            entries=self.v2813_log())
+        self._v2813_chat(pet_extra.weekly_report_lines(d))
+        self._export_v2813_img(
+            pet_extra.draw_weekly_card(d, width=600),
+            "周报-%s.png" % datetime.date.today().isoformat())
+        return True
+
+    def _v2813_gesture_help(self):
+        lines = ["「手势暗号」· 在团子身上轻轻画："]
+        for k in pet_extra.GESTURE_ORDER:
+            g = pet_extra.GESTURE_DEFS[k]
+            lines.append("· %s → %s（%s）" % (g["label"], g["line"], g["action"]))
+        self._v2813_chat(lines)
+        self._hint("手势暗号说明已发到聊天窗")
+        return True
+
+    def _v2813_dye_workshop(self):
+        code = pet_extra.dye_share_code("自调毛色", random.randint(0, 359), 0.45, 0.62)
+        self._write_clipboard_text(code)
+        self._hint("HSL 染色分享码已复制到剪贴板：%s" % code[:28])
+        return True
+
+    def _v2813_dye_import(self):
+        code = self._read_clipboard_text()
+        if not code:
+            self._hint("剪贴板里没有分享码")
+            return
+        try:
+            pre = pet_extra.dye_import_code(code)
+            base = load_cat_image().convert("RGBA")
+            r, g, b = pet_extra.skin_tint_mult(pre)
+            px = base.load()
+            for y in range(base.height):
+                for x in range(base.width):
+                    cr, cg, cb, ca = px[x, y]
+                    if ca > 10:
+                        px[x, y] = (min(255, int(cr * r)),
+                                    min(255, int(cg * g)),
+                                    min(255, int(cb * b)), ca)
+            out = os.path.join(DATA_DIR, "exports")
+            os.makedirs(out, exist_ok=True)
+            tmp = os.path.join(out, "自制-%s.png" % pre["name"])
+            pet_extra.save_png(base, tmp)
+            ok, nm = pet_extra.import_custom_skin(tmp, DATA_DIR)
+            if ok:
+                self.custom_skins = pet_extra.list_custom_skins(DATA_DIR)
+                self._set_skin(nm)
+                self._hint("已应用染色皮肤「%s」" % nm)
+            else:
+                self._hint("染色导入失败：%s" % nm)
+        except Exception as ex:
+            self._hint("分享码无效：%s" % ex)
+        return True
+
+    def _v2813_adoption_cert(self):
+        d = pet_extra.adoption_cert_data(
+            self.stats, self.days_together(), self.skin,
+            self.milestones, self.journal_pages(), self.name,
+            getattr(self, "first_seen", ""))
+        self._v2813_chat(pet_extra.adoption_cert_lines(d))
+        self._export_v2813_img(
+            pet_extra.draw_adoption_cert(d, width=680),
+            "领养证书-%s.png" % d["cert_id"])
+        return True
+
+    def _v2813_offline_dreams(self):
+        dreams = [e for e in self.v2813_log() if e.get("tag") == "离屏梦境"]
+        if not dreams:
+            self._hint("还没有离屏梦哦～离开电脑超过 3 分钟再回来看看。")
+            return
+        lines = ["「离屏梦境」· 共 %d 段" % len(dreams)]
+        for e in dreams[-8:][::-1]:
+            try:
+                ts = time.strftime("%m-%d %H:%M", time.localtime(e["t"]))
+            except Exception:
+                ts = ""
+            lines.append("· [%s] %s" % (ts, e.get("text", "")))
+        self._v2813_chat(lines)
+        self._hint("离屏梦境已发到聊天窗")
+        return True
+
+    def _v2813_toggle_low_stim(self):
+        on = not CFG.get("low_stim_mode", False)
+        CFG["low_stim_mode"] = on
+        self.low_stim_mode = on
+        self._save_state()
+        self._hint("低刺激模式已%s" % ("开启，桌面更安静了～" if on else "关闭"))
         return True
 
     def _show_duty_roster(self):
@@ -7377,6 +7776,17 @@ class PetApp:
             "桌边值班表": ("_show_duty_roster", ()),
             "派伙伴出差": ("_send_partner_trip", ()),
             "伙伴合影": ("_show_partner_photo", ()),
+            "今日节气彩蛋": ("_v2813_solar_term", ()),
+            "团子收音机": ("_v2813_toggle_radio", ()),
+            "手势暗号": ("_v2813_gesture_help", ()),
+            "伙伴时段排班与交接": ("_v2813_shift_roster", ()),
+            "心情传染": ("_v2813_mood_contagion", ()),
+            "小剧场四格漫画": ("_v2813_comic_strip", ()),
+            "陪伴周报": ("_v2813_weekly_report", ()),
+            "离屏梦境": ("_v2813_offline_dreams", ()),
+            "领养证书": ("_v2813_adoption_cert", ()),
+            "HSL 染色工坊": ("_v2813_dye_workshop", ()),
+            "低刺激模式": ("_v2813_toggle_low_stim", ()),
         }
         if self._fc_hwnd and _user32.IsWindow(self._fc_hwnd):
             _user32.DestroyWindow(self._fc_hwnd)
@@ -8490,11 +8900,13 @@ class PetApp:
         self._update_idle(dt, now)
 
         # —— v1.2：摸摸冒爱心；悬停久了也轻轻冒爱心（不计数不发声）——
-        if now < self.pet_until:
+        _low_stim = pet_extra.low_stim_profile(CFG.get("low_stim_mode", False))
+        if now < self.pet_until and _low_stim["particles"] > 0:
             if now - self._last_heart > 0.55:
                 self._last_heart = now
                 self.hearts.append([random.uniform(-self.sw * 0.30, self.sw * 0.30), 0.0])
-        elif self.hover and not self._press and self.hop <= 0:
+        elif (self.hover and not self._press and self.hop <= 0
+              and _low_stim["particles"] > 0):
             self._hover_t += dt
             if self._hover_t > 1.2 and now - self._last_heart > 1.4:
                 self._last_heart = now
@@ -8557,6 +8969,7 @@ class PetApp:
         except Exception:
             pass
         self._update_v280(dt, now)
+        self._update_v2813(dt, now)
         self._render()
 
     def _update_hover(self):
@@ -9661,6 +10074,28 @@ def _selftest():
     assert pet_extra.face_gloss_checks()
     assert not hasattr(PetApp, "_draw_gaze_eyes")
     print("  v2.8.12 checks: 材质高光无脸部白点 OK")
+    assert pet_extra.v2813_checks()
+    app._v2813_last_alive = time.time() - 400
+    app._update_v2813(0.016, time.time())
+    assert app.offline_dream_count >= 1
+    assert any(e.get("tag") == "离屏梦境" for e in app.v2813_log())
+    CFG["low_stim_mode"] = True
+    assert pet_extra.low_stim_profile(CFG["low_stim_mode"])["particles"] == 0
+    CFG["low_stim_mode"] = False
+    assert CMD_SOLAR_TERM == 620 and CMD_LOW_STIM == 630
+    for _m in ("_v2813_solar_term", "_v2813_toggle_radio",
+               "_v2813_shift_roster", "_v2813_mood_contagion",
+               "_v2813_comic_strip", "_v2813_weekly_report",
+               "_v2813_gesture_help", "_v2813_dye_workshop",
+               "_v2813_dye_import", "_v2813_adoption_cert",
+               "_v2813_offline_dreams", "_v2813_toggle_low_stim"):
+        assert hasattr(PetApp, _m)
+    _v2813_cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
+    assert {"今日节气彩蛋", "团子收音机", "手势暗号",
+            "伙伴时段排班与交接", "心情传染", "小剧场四格漫画",
+            "陪伴周报", "离屏梦境", "领养证书", "HSL 染色工坊",
+            "低刺激模式"} <= _v2813_cat
+    print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
 
     print("全部自检通过。")
 
