@@ -232,7 +232,7 @@ class NetManager:
 
     def __init__(self, udp_port=45678, tcp_port=45679, allow=True,
                  announce_interval=3.0, peer_ttl=12.0, visit_seconds=60.0,
-                 loopback=False, color=(255, 150, 90)):
+                 loopback=False, color=(255, 150, 90), pet_id=None):
         self.udp_port = udp_port
         self.tcp_port = tcp_port
         self.allow = allow
@@ -245,7 +245,7 @@ class NetManager:
 
         # 回调（后台线程里调用）
         self.on_peers_changed = None       # fn(peer_list)
-        self.on_guest_in = None            # fn(name, color, ip) 客猫来了
+        self.on_guest_in = None            # fn(name, color, ip, uid) 客猫来了
         self.on_guest_left = None          # fn() 客猫离开
         self.on_travel_result = None       # fn(ok, why) 串门是否成功
         self.on_host_bye = None            # fn() 主人家发来 bye
@@ -263,8 +263,10 @@ class NetManager:
         self._threads = []
         self._lock = threading.Lock()
         # v1.6.4：UDP 广播自排除用实例 uid（不能用 tcp 端口：不同机器默认端口相同）
-        self.uid = "%s-%d-%04d" % (socket.gethostname()[:10], os.getpid(),
-                                   random.randint(0, 9999))
+        # v1.13.0：pet_id 由平台层持久化提供 —— 跨设备记忆靠它认人。
+        # 缺省回退到旧的随机 uid（向后兼容：不传 pet_id 的老调用仍可用）。
+        self.uid = str(pet_id or "") or ("%s-%d-%04d" % (
+            socket.gethostname()[:10], os.getpid(), random.randint(0, 9999)))
 
         # —— v1.6：跨城市串门（MQTT 中继）——
         self.mqtt = None
@@ -315,9 +317,8 @@ class NetManager:
         self.mqtt_status = "online"
         self.mqtt = MqttLink(
             broker, port, room,
-            # 主机名+PID+随机数：同机双开/同秒启动也不会撞 client_id
-            pet_id="%s-%d-%04d" % (socket.gethostname()[:10], os.getpid(),
-                                   random.randint(0, 9999)),
+            # v1.13.0：用稳定 uid 做 pet_id —— 跨设备记忆才能认对「谁是谁」。
+            pet_id=self.uid,
             name=self.host_name, color=self.color,
             on_peer=self._on_mqtt_peer, on_msg=self._on_mqtt_msg,
             on_status=self._on_mqtt_status,
@@ -776,12 +777,13 @@ class NetManager:
                     return
                 self._guest = {"name": str(m.get("name", "团子")),
                                "color": tuple(m.get("color", [255, 150, 90])),
-                               "ip": addr[0], "sock": conn, "via": "tcp"}
+                               "ip": addr[0], "sock": conn, "via": "tcp",
+                               "uid": str(m.get("uid", "") or "")}
                 g = self._guest
             conn.sendall((json.dumps({"t": "welcome"}) + "\n").encode("utf-8"))
             if self.on_guest_in:
                 try:
-                    self.on_guest_in(g["name"], g["color"], addr[0])
+                    self.on_guest_in(g["name"], g["color"], addr[0], g["uid"])
                 except Exception:
                     pass
             deadline = time.time() + self.visit_seconds
@@ -838,6 +840,7 @@ class NetManager:
             conn = socket.create_connection((ip, port), timeout=6)
             conn.sendall((json.dumps({
                 "t": "visit", "name": self.host_name, "color": list(self.color),
+                "uid": self.uid,
             }) + "\n").encode("utf-8"))
             conn.settimeout(6.0)            # v1.6.4：welcome 允许等满 6 秒
             buf = b""
