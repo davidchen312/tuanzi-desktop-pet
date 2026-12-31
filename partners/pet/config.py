@@ -463,6 +463,7 @@ def _derive_partner_skin(base, key, name, app_id, palette, about=""):
     cfg["app_name"] = "%s桌面宠物" % name
     cfg["app_id"] = app_id
     cfg["version"] = "2.7.12"
+    cfg["base_skin"] = base   # v2.8.18：换色伙伴沿用原造型分派
     for _k, _v in palette.items():
         if _k in cfg["palette"]:
             cfg["palette"][_k] = _v
@@ -499,6 +500,7 @@ SKINS["xiaozi"] = _derive_partner_skin(
 
 # ---------------------------------------------------------------- 皮肤展开
 SKIN = ""
+BASE_SKIN = ""   # v2.8.18：渲染造型的基底皮肤（换色伙伴指向被派生的原版）
 APP_NAME = ""
 APP_ID = ""
 VERSION = ""
@@ -536,7 +538,7 @@ SPRITE_IMAGE = ""   # 照片型皮肤用的贴图路径（相对 partners/）；
 
 def select_skin(name: str) -> str:
     """按名字展开皮肤常量（返回实际生效的皮肤名）。"""
-    global SKIN, APP_NAME, APP_ID, VERSION, BASE_W, BASE_H, CENTER_X, FOOT_Y
+    global SKIN, BASE_SKIN, APP_NAME, APP_ID, VERSION, BASE_W, BASE_H, CENTER_X, FOOT_Y
     global BLINK_MIN, BLINK_MAX, WALK_SPEED, PALETTE, LINES, STATUS_LABELS
     global MENU, MENU_ACTIVE_COLOR, HAS_CANNON, ABOUT_BODY
     global PICKUP_NAME, PICKUP_KIND, PICKUP_TOTAL, PICKUP_GROWTH, PICKUP_BASE
@@ -550,6 +552,7 @@ def select_skin(name: str) -> str:
     cfg = SKINS[name]
 
     SKIN = name
+    BASE_SKIN = cfg.get("base_skin", name)
     APP_NAME = cfg["app_name"]
     APP_ID = cfg["app_id"]
     VERSION = cfg["version"]

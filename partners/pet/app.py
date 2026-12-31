@@ -1228,7 +1228,7 @@ class PetApp:
         eyes = "normal"
         action_t = 0.0
 
-        if config.SKIN == "dahu":
+        if config.BASE_SKIN == "dahu":
             # ---------------- 大虎：炮管 / 后坐 / 履带 ----------------
             if mode == "idle":
                 bob = math.sin(t * 2.2) * 1.2
@@ -1302,7 +1302,7 @@ class PetApp:
             elif mode == "sad":
                 eyes = "sad"
                 mouth = "frown"
-        elif config.SKIN == "xiaomao":
+        elif config.BASE_SKIN == "xiaomao":
             # ---------------- 小耄：照片贴图，靠姿态/粒子表达情绪 ----------------
             if mode == "idle":
                 bob = math.sin(t * 2.2) * 1.5
@@ -1671,16 +1671,16 @@ class PetApp:
 
     def _spawn_feed_particles(self, count: int) -> None:
         """喂食粒子：小绿=小叶子，大虎=能量块，小耄=小鱼干。"""
-        if config.SKIN == "dahu":
+        if config.BASE_SKIN == "dahu":
             self._spawn_energy(count)
-        elif config.SKIN == "xiaomao":
+        elif config.BASE_SKIN == "xiaomao":
             self._spawn_fish(count)
         else:
             self._spawn_leaves(count)
 
     def _spawn_play_particles(self) -> None:
         """玩耍粒子：小绿=6 颗星星，大虎=5 颗星星 + 3 块能量，小耄=6 颗星星。"""
-        if config.SKIN == "dahu":
+        if config.BASE_SKIN == "dahu":
             self._spawn_stars(5)
             self._spawn_energy(3)
         else:

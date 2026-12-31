@@ -172,7 +172,7 @@ def _heart(p: _Pen, x: float, y: float, size: float, fill, outline) -> None:
 
 def _star(p: _Pen, x: float, y: float, size: float, fill, outline, points: int = 5) -> None:
     # 内半径比例：小绿 0.45 / 大虎 0.44（与原版两套代码逐一保持一致）
-    ratio = 0.45 if (points == 5 and config.SKIN == "xiaolv") else 0.44
+    ratio = 0.45 if (points == 5 and config.BASE_SKIN == "xiaolv") else 0.44
     pts = []
     for i in range(points * 2):
         a = -math.pi / 2 + math.tau * i / (points * 2)
@@ -987,9 +987,9 @@ def _draw_xiaomao(pose: Pose, scale: float) -> Image.Image:
 
 
 def _draw_skin(pose: Pose, scale: float) -> Image.Image:
-    if config.SKIN == "dahu":
+    if config.BASE_SKIN == "dahu":
         return _draw_tank(pose, scale)
-    if config.SKIN == "xiaomao":
+    if config.BASE_SKIN == "xiaomao":
         return _draw_xiaomao(pose, scale)
     return _draw_dino(pose, scale)
 
@@ -1001,7 +1001,7 @@ def _zzz(p: _Pen, t: float) -> None:
     for i in range(3):
         phase = (t * 0.6 + i / 3.0) % 1.0
         x = zx + i * 10 + phase * 8
-        y = zy - i * 13 - phase * (22 if config.SKIN == "xiaolv" else 20)
+        y = zy - i * 13 - phase * (22 if config.BASE_SKIN == "xiaolv" else 20)
         p.d.text(
             (p._p(x), p._p(y)),
             "Z",

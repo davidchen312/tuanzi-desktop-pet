@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.17"
+APP_VERSION = "2.8.18"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -6861,31 +6861,12 @@ class PetCore:
 # =============================================================
 #  Qt 窗口层（只在这一段 import PyQt6，方便无界面自检）
 # =============================================================
-# v2.8.17：旧 Win32 版独立伙伴进程（小绿 / 大虎 / …）与 Qt 内置伙伴
-# 共用 %APPDATA%\DeskCatPet\partners，升级后同时存在会让桌面凭空多出
-# 几只旧伙伴。启动主程序时把它们收走，旧存档仍完整保留。
-LEGACY_PARTNER_EXES = ("小绿.exe", "大虎.exe", "小耄.exe",
-                       "小雪.exe", "小橘.exe", "小紫.exe")
-
-
-def _kill_legacy_partners() -> int:
-    """结束仍在运行的旧版独立伙伴进程，返回结束的个数。"""
-    if os.name != "nt":
-        return 0
-    import subprocess
-    killed = 0
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    for exe_name in LEGACY_PARTNER_EXES:
-        try:
-            r = subprocess.run(
-                ["taskkill", "/F", "/IM", exe_name],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=flags, timeout=5)
-            if r.returncode == 0:
-                killed += 1
-        except Exception:
-            pass
-    return killed
+# v2.8.18：原版独立伙伴（小绿 / 大虎 / 小耄 / 小雪 / 小橘 / 小紫）是
+# Win 端原生伙伴，继续随安装包分发、由「伙伴小屋.bat」/双击 exe 启动；
+# 它们与 Qt 内置伙伴（皮肤/人格面具）并存，存档天然隔离：
+#   原版 → %APPDATA%\DeskCatPet\partners\{APP_ID}\state.json
+#   Qt   → %APPDATA%\DeskCatPet\partners\{skin}.json + roster.json
+# 主程序启动/退出都不结束原版伙伴进程，也不删除它们的 exe。
 
 
 def _acquire_lock():
@@ -14144,10 +14125,6 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             pass
 
     _migrate_partner_names()
-    if not uitest:
-        _legacy = _kill_legacy_partners()
-        if _legacy:
-            print("  closed legacy partner processes:", _legacy)
     _restored = partners.restore()
     if _restored:
         print("  restored partners from roster:", _restored)
@@ -16124,9 +16101,7 @@ def _selftest_body():
             "低刺激模式"} <= _v2813_cat
     print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
     assert pet_extra.v2817_checks()
-    assert len(LEGACY_PARTNER_EXES) == 6
-    assert _kill_legacy_partners() == 0
-    print("  v2.8.17 checks: 伙伴名单启动恢复 + 旧档迁移安全扫描 + 旧伙伴进程清理 OK")
+    print("  v2.8.17 checks: 伙伴名单启动恢复 + 旧档迁移安全扫描 + 原版伙伴存档隔离 OK")
 
     # v2.8.16：Windows 端启用 Mac 同款 Qt UI，核对平台适配入口与更新源
     assert pet_extra.REPO_WINDOWS == "davidchen312/tuanzi-desktop-pet"

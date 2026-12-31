@@ -44,11 +44,23 @@ if ($LASTEXITCODE -ne 0) { die "打包团子 exe 失败" }
 ok "团子桌宠.exe"
 
 # ---------------------------------------------------------------
-#  2. 签名工具
-#  v2.8.17：不再打包旧 Win32 独立伙伴 exe（小绿/大虎/…）。
-#  Qt 版主程序已内置与 Mac 同款伙伴系统，双套并存会让桌面凭空多出
-#  旧伙伴、且 伙伴小屋.bat 在新 Python 上报「找不到伙伴」。
+#  2. 打包伙伴 exe（一套换肤，三个名字）
 # ---------------------------------------------------------------
+info "打包伙伴 exe"
+& python -m PyInstaller --noconfirm --clean --onedir --windowed --name 伙伴 partners/main.pyw
+if ($LASTEXITCODE -ne 0) { die "打包伙伴 exe 失败" }
+Copy-Item "dist\伙伴\伙伴.exe" "小绿.exe" -Force
+Copy-Item "小绿.exe" "大虎.exe" -Force
+Copy-Item "小绿.exe" "小耄.exe" -Force
+Copy-Item "小绿.exe" "小雪.exe" -Force
+Copy-Item "小绿.exe" "小橘.exe" -Force
+Copy-Item "小绿.exe" "小紫.exe" -Force
+if (Test-Path "伙伴_internal") { Remove-Item "伙伴_internal" -Recurse -Force }
+Move-Item "dist\伙伴\_internal" "伙伴_internal"
+ok "小绿 / 大虎 / 小耄 / 小雪 / 小橘 / 小紫.exe"
+
+# ---------------------------------------------------------------
+#  3. 签名工具
 #
 #  签名可选：没给证书就跳过（本地构建、自用可以不签）。
 #  CI 上必须给 —— 否则装 msix 会因为没签名而失败。
@@ -84,14 +96,14 @@ function Sign-Files([string[]]$files, [string]$signtool) {
 }
 
 # ---------------------------------------------------------------
-#  3. 导入证书并签名 exe
+#  4. 导入证书并签名 exe
 # ---------------------------------------------------------------
 $signtool = Get-SignTool
 if (-not $signtool) { die "找不到 signtool.exe（需要装 Windows SDK）" }
 
 if (Import-Cert) {
     info "签名 exe"
-    Sign-Files @("dist\团子桌宠\团子桌宠.exe") $signtool
+    Sign-Files @("dist\团子桌宠\团子桌宠.exe", "小绿.exe", "大虎.exe", "小耄.exe") $signtool
     Remove-Cert
     ok "exe 已签名"
 } else {
@@ -99,7 +111,7 @@ if (Import-Cert) {
 }
 
 # ---------------------------------------------------------------
-#  4. 生成绿色版 zip（展平已签名 exe）
+#  5. 生成绿色版 zip（展平已签名 exe）
 # ---------------------------------------------------------------
 info "生成绿色版 zip"
 & python tools\make_dist.py
@@ -107,7 +119,10 @@ if ($LASTEXITCODE -ne 0) { die "生成绿色版 zip 失败" }
 ok "团子桌宠_安装包.zip"
 
 # ---------------------------------------------------------------
-#  5. 构建 MSI
+#  6. 构建 MSI
+#
+#  单次 heat：把 _internal 和 伙伴_internal 放进同一个中转目录一起扫描，
+#  避免两次扫描时同名子目录（PIL/tkinter）生成重复 GUID。
 # ---------------------------------------------------------------
 info "构建 MSI"
 & choco install wixtoolset -y --no-progress | Out-Null
@@ -116,6 +131,7 @@ if (-not (Test-Path "$wix\light.exe")) { die "WiX 没装上（light.exe 不存�
 
 New-Item -ItemType Directory -Force -Path msi_stage | Out-Null
 Copy-Item "_internal" "msi_stage\_internal" -Recurse -Force
+Copy-Item "伙伴_internal" "msi_stage\伙伴_internal" -Recurse -Force
 & "$wix\heat.exe" dir "msi_stage" -gg -srd -dr INSTALLFOLDER -cg AppFilesGroup -out tools\msi\appfiles.wxs
 
 # heat 生成的 SourceFile 带 "SourceDir" 前缀，统一改回 msi_stage 相对路径
@@ -142,7 +158,7 @@ if ($LASTEXITCODE -ne 0) { die "light 失败" }
 ok "TuanziDeskPet-Setup-$env:APP_VERSION.msi"
 
 # ---------------------------------------------------------------
-#  6. 生成 MSIX
+#  7. 生成 MSIX
 # ---------------------------------------------------------------
 info "构建 MSIX"
 & python -c "from PIL import Image; import os; im=Image.open('assets/icon_1024.png'); os.makedirs('msix_stage/Assets', exist_ok=True); [im.resize((s,s)).save(f'msix_stage/Assets/{n}.png') for s,n in [(50,'StoreLogo'),(150,'Square150x150Logo'),(44,'Square44x44Logo')]]"
@@ -158,7 +174,7 @@ if ($LASTEXITCODE -ne 0) { die "makeappx 失败" }
 ok "TuanziPet-$env:APP_VERSION-x64.msix"
 
 # ---------------------------------------------------------------
-#  7. 签名 MSI / MSIX
+#  8. 签名 MSI / MSIX
 # ---------------------------------------------------------------
 if (Import-Cert) {
     info "签名 MSI / MSIX"
@@ -170,7 +186,7 @@ if (Import-Cert) {
 }
 
 # ---------------------------------------------------------------
-#  8. 收集产物到干净的目录
+#  9. 收集产物到干净的目录
 #
 #  只放本次构建出来的文件，名字对不上的直接跳过。
 #  为什么要「干净目录」：

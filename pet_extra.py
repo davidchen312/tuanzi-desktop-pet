@@ -29,7 +29,7 @@ import time
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-APP_VERSION = "2.8.17"
+APP_VERSION = "2.8.18"
 
 # =============================================================
 #  通用小工具
@@ -1520,6 +1520,23 @@ PARTNER_DIR_NAME = "partners"
 # v1.11.0：上限从 5 提到 8。摆放改用网格（每行若干只），
 # 否则沿对角线排会让相邻伙伴的窗口重叠 72%，挤成一堆点不中。
 MAX_PARTNERS = 16   # v2.7.12：从 10 提到 16，网格摆放可容纳更多伙伴
+
+# v2.8.18：原版独立伙伴（Win 原生六只，Mac 端同步实现）。
+# 与 Qt 内置伙伴（皮肤/人格面具）并存但存档隔离：
+# 原版用 partners/{APP_ID}/state.json 子目录，Qt 用 partners/{skin}.json + roster.json。
+ORIGINAL_PARTNER_SKINS = (
+    ("xiaolv", "小绿", "绿色小恐龙", "XiaoLvDesktopPet"),
+    ("dahu", "大虎", "虎式坦克", "DaHuDesktopPet"),
+    ("xiaomao", "小耄", "橘猫团子", "XiaoMaoDesktopPet"),
+    ("xiaoxue", "小雪", "雪白小恐龙", "XiaoXueDesktopPet"),
+    ("xiaoju", "小橘", "橘猫", "XiaoJuDesktopPet"),
+    ("xiaozi", "小紫", "紫色小坦克", "XiaoZiDesktopPet"),
+)
+
+
+def original_partner_state_file(data_dir: str, app_id: str) -> str:
+    """原版伙伴存档路径：partners/{APP_ID}/state.json（双端一致）。"""
+    return os.path.join(partners_dir(str(data_dir)), str(app_id), "state.json")
 
 # =============================================================
 #  v2.7.12：系统模式（儿童 / 青年 / 心理疾病 / 老年）
@@ -9984,4 +10001,15 @@ def v2817_checks():
             json.dump({"name": "团子", "satiety": 80}, f)
         files = legacy_partner_state_files(td)
         assert len(files) == 1 and files[0][0] == "薄荷", files
+        # 原版伙伴子目录存档不会被 Qt 伙伴名单扫描误读
+        os.makedirs(os.path.dirname(original_partner_state_file(td, "XiaoLvDesktopPet")),
+                    exist_ok=True)
+        with open(original_partner_state_file(td, "XiaoLvDesktopPet"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"name": "小绿", "satiety": 90}, f)
+        assert len(legacy_partner_state_files(td)) == 1
+        assert partner_restore_entries(td, ["薄荷"]) == []
+    assert len(ORIGINAL_PARTNER_SKINS) == 6
+    assert {e[0] for e in ORIGINAL_PARTNER_SKINS} == {
+        "xiaolv", "dahu", "xiaomao", "xiaoxue", "xiaoju", "xiaozi"}
     return True
