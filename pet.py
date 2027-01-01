@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.18"
+APP_VERSION = "2.8.19"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -10592,6 +10592,7 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 "领养证书": ("领养证书",),
                 "HSL 染色工坊": ("HSL 染色工坊",),
                 "低刺激模式": ("低刺激模式",),
+                "原版六伙伴（Win 同款）": ("小绿 ·",),
             }
 
             def _collect_actions(menu):
@@ -10607,6 +10608,9 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return out
 
             def _launch(name):
+                if name == "🐑 绵绵羊":
+                    self.core.hint("绵绵羊是 macOS 专属伙伴，Windows 版暂不支持")
+                    return
                 _acts = _collect_actions(getattr(self, "_menu_root", None))
                 for _kw in _catalog_hints.get(name, ()):
                     for _a in _acts:
@@ -11490,6 +11494,50 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception:
                 pass
 
+        def _launch_original_partner(self, skin: str):
+            """v2.8.19：启动一只原版独立伙伴（优先打包 exe，回退源码 main.pyw）。"""
+            import subprocess
+            try:
+                here = os.path.dirname(os.path.abspath(__file__))
+                name = next((n for s, n, _d, _a in pet_extra.ORIGINAL_PARTNER_SKINS
+                             if s == skin), "")
+                if not name:
+                    return
+                exe = os.path.join(here, name + ".exe")
+                flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                         | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                if os.path.isfile(exe):
+                    subprocess.Popen([exe], cwd=here, close_fds=True,
+                                     creationflags=flags)
+                    self.core.hint("%s来啦～" % name)
+                    return
+                pyw = sys.executable
+                if os.path.basename(pyw).lower() == "python.exe":
+                    _cand = os.path.join(os.path.dirname(pyw), "pythonw.exe")
+                    if os.path.isfile(_cand):
+                        pyw = _cand
+                main = os.path.join(here, "partners", "main.pyw")
+                if not os.path.isfile(main):
+                    self.core.hint("没找到原版伙伴程序（%s.exe）" % name)
+                    return
+                subprocess.Popen([pyw, main, "--skin", skin], cwd=here,
+                                 close_fds=True, creationflags=flags)
+                self.core.hint("%s来啦～" % name)
+            except Exception as exc:
+                self.core.hint("原版伙伴启动失败：%s" % exc)
+
+        def _open_partner_house(self):
+            """v2.8.19：打开原版伙伴小屋菜单（单只召唤 / 全家 / 回家）。"""
+            try:
+                here = os.path.dirname(os.path.abspath(__file__))
+                bat = os.path.join(here, "伙伴小屋.bat")
+                if os.path.isfile(bat):
+                    os.startfile(bat)  # noqa: S606 - 打开安装包自带的批处理菜单
+                else:
+                    self.core.hint("没找到伙伴小屋.bat")
+            except Exception as exc:
+                self.core.hint("伙伴小屋打开失败：%s" % exc)
+
         def _partner_play(self):
             try:
                 if partners:
@@ -12069,6 +12117,17 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 act_allhome = QAction("伙伴们都回家", pmenu)
                 act_allhome.triggered.connect(self._partner_all_home)
                 pmenu.addAction(act_allhome)
+            # v2.8.19：原版六伙伴提到右键一级菜单，直接可见
+            om = m.addMenu("原版伙伴（Win 同款）")
+            for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
+                _act = QAction("%s · %s" % (_name, _desc), om)
+                _act.triggered.connect(
+                    lambda checked=False, s=_skin: self._launch_original_partner(s))
+                om.addAction(_act)
+            om.addSeparator()
+            act_house = QAction("伙伴小屋（全家 / 回家）", om)
+            act_house.triggered.connect(self._open_partner_house)
+            om.addAction(act_house)
 
             _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
             game_menu = m.addMenu(_g_txt)
@@ -12089,6 +12148,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 game_hint = QAction("（召唤伙伴后即可玩，联机需加暗号房间）", game_menu)
                 game_hint.setEnabled(False)
                 game_menu.addAction(game_hint)
+
+            if uitest:
+                _top = [a.text() for a in m.actions()]
+                assert "原版伙伴（Win 同款）" in _top, "原版伙伴不在一级菜单"
+                print("  v2.8.19 menu entries OK:", [t for t in _top if t])
 
             self._menu_root = m
             # —— v2.8.11：皮肤与伙伴新玩法入口 ——
@@ -13628,6 +13692,36 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 grid.addWidget(note, r, 0, 1, 2)
                 r += 1
 
+            # ---------- v2.8.19：原版六伙伴（Win 原生独立窗口） ----------
+            head_orig = QLabel("原版伙伴（Win 原生 · 独立窗口）", page)
+            head_orig.setStyleSheet("font-size: 13px; font-weight: 600;")
+            grid.addWidget(head_orig, r, 0, 1, 2)
+            r += 1
+            orig_entries = pet_extra.ORIGINAL_PARTNER_SKINS
+            for i, (oskin, oname, odesc, _oapp) in enumerate(orig_entries):
+                b = QPushButton("%s · %s" % (oname, odesc), page)
+                b.setMinimumHeight(34)
+                b.setProperty("noAutoClick", True)
+                b.setToolTip("召唤原版伙伴「%s」：独立窗口、独立存档" % oname)
+                b.clicked.connect(
+                    lambda checked=False, s=oskin:
+                    self._run(lambda: win._launch_original_partner(s), True))
+                grid.addWidget(b, r + i // 2, i % 2)
+                self._buttons.append(b)
+            r += (len(orig_entries) + 1) // 2
+            _bh = self._add_btn(page, grid, r, 0, "伙伴小屋（全家 / 回家）",
+                                lambda: win._open_partner_house(),
+                                tip="打开 伙伴小屋.bat：单只召唤、全家出来或一起回家")
+            _bh.setProperty("noAutoClick", True)
+            b_sheep = QPushButton("🐑 绵绵羊（仅 macOS）", page)
+            b_sheep.setMinimumHeight(36)
+            b_sheep.setEnabled(False)
+            b_sheep.setProperty("noAutoClick", True)
+            b_sheep.setToolTip("绵绵羊是 macOS 独立 App，Windows 版暂不支持")
+            grid.addWidget(b_sheep, r, 1)
+            self._buttons.append(b_sheep)
+            r += 1
+
             # ---------- v1.20.1：人格面具伙伴 ----------
             head_mask = QLabel("人格面具伙伴（召唤后可聊对应模式）", page)
             head_mask.setStyleSheet("font-size: 13px; font-weight: 600;")
@@ -13962,7 +14056,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                         pass
                     target = None
                     for b in self._page_buttons.get(page_idx, []):
-                        if b.text() in skip or b.text() in clicked:
+                        if (b.text() in skip or b.text() in clicked
+                                or b.property("noAutoClick")):
                             continue
                         target = b
                         break
@@ -14357,6 +14452,10 @@ def run_qt(quiet: bool = False, uitest: bool = False):
                 return
             print("  panel pages:", panel_win.stack.count())
             print("  panel buttons:", len(panel_win._all_buttons()))
+            _ptxt = [b.text() for b in panel_win._all_buttons()]
+            assert "小绿 · 绿色小恐龙" in _ptxt, "原版伙伴未出现在面板"
+            assert "伙伴小屋（全家 / 回家）" in _ptxt, "伙伴小屋未出现在面板"
+            print("  v2.8.19 panel entries OK: 原版六伙伴 + 伙伴小屋")
             triggered = panel_win.click_all(skip=("退出", "关于"))
             panel_win._close()
             print("  menu items triggered:", triggered)
@@ -16102,6 +16201,9 @@ def _selftest_body():
     print("  v2.8.13 checks: 节气/收音机/排班/漫画/周报/手势/染色/梦境/传染/低刺激/证书/关系图配色 OK")
     assert pet_extra.v2817_checks()
     print("  v2.8.17 checks: 伙伴名单启动恢复 + 旧档迁移安全扫描 + 原版伙伴存档隔离 OK")
+    _v2819_cat = {e[1] for e in pet_extra.FEATURE_CATALOG}
+    assert {"原版六伙伴（Win 同款）", "🐑 绵绵羊"} <= _v2819_cat
+    print("  v2.8.19 checks: 原版伙伴一级菜单 + 功能总览直达 OK")
 
     # v2.8.16：Windows 端启用 Mac 同款 Qt UI，核对平台适配入口与更新源
     assert pet_extra.REPO_WINDOWS == "davidchen312/tuanzi-desktop-pet"
