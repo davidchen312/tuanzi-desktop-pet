@@ -213,7 +213,7 @@ CFG = {
 }
 
 APP_NAME = "DeskCatPet"
-APP_VERSION = "2.8.20"
+APP_VERSION = "2.8.21"
 DEBUG = bool(os.environ.get("DESKCAT_DEBUG"))
 PET_COLOR_DEFAULT = (255, 150, 90)
 
@@ -11538,6 +11538,48 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             except Exception as exc:
                 self.core.hint("伙伴小屋打开失败：%s" % exc)
 
+        def _exit_all_original_partners(self):
+            """v2.8.21：一键退出全部原版伙伴，不必再开任务管理器结束进程。"""
+            import subprocess
+            here = os.path.dirname(os.path.abspath(__file__))
+            no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            script = os.path.join(here, "partners", "tools", "close_partners.py")
+            if os.path.isfile(script):
+                try:
+                    subprocess.run([sys.executable, script], cwd=here,
+                                   creationflags=no_win, timeout=8, check=False,
+                                   stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
+            # 兜底：pid 文件中残留的进程 + 六个原版独立 exe
+            pids_dir = os.path.join(DATA_DIR, "partners")
+            for _skin, _name, _desc, _appid in pet_extra.ORIGINAL_PARTNER_SKINS:
+                pf = os.path.join(pids_dir, _appid, "pid")
+                if os.path.isfile(pf):
+                    try:
+                        with open(pf, "r", encoding="ascii") as f:
+                            _pid = int(f.read().strip())
+                        if _pid > 0 and _pid != os.getpid():
+                            subprocess.run(["taskkill", "/F", "/PID", str(_pid)],
+                                           creationflags=no_win,
+                                           stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+                    except Exception:
+                        pass
+                    try:
+                        os.unlink(pf)
+                    except OSError:
+                        pass
+                try:
+                    subprocess.run(["taskkill", "/F", "/IM", _name + ".exe"],
+                                   creationflags=no_win,
+                                   stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
+            self.core.hint("原版伙伴都回家啦～")
+
         def _partner_play(self):
             try:
                 if partners:
@@ -12128,6 +12170,12 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             act_house = QAction("伙伴小屋（全家 / 回家）", om)
             act_house.triggered.connect(self._open_partner_house)
             om.addAction(act_house)
+            act_orig_exit = QAction("🏠 退出全部原版伙伴", om)
+            act_orig_exit.triggered.connect(self._exit_all_original_partners)
+            om.addAction(act_orig_exit)
+            act_orig_exit_top = QAction("🏠 退出全部原版伙伴", m)
+            act_orig_exit_top.triggered.connect(self._exit_all_original_partners)
+            m.addAction(act_orig_exit_top)
 
             _g_txt, _g_en, _g_tip = _lock("games", "房间小游戏")
             game_menu = m.addMenu(_g_txt)
@@ -13721,6 +13769,11 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             grid.addWidget(b_sheep, r, 1)
             self._buttons.append(b_sheep)
             r += 1
+            _bexit = self._add_btn(page, grid, r, 0, "🏠 退出全部原版伙伴",
+                                   lambda: win._exit_all_original_partners(),
+                                   tip="一键结束所有原版伙伴独立窗口，无需打开任务管理器")
+            _bexit.setProperty("noAutoClick", True)
+            r += 1
 
             # ---------- v1.20.1：人格面具伙伴 ----------
             head_mask = QLabel("人格面具伙伴（召唤后可聊对应模式）", page)
@@ -14455,7 +14508,8 @@ def run_qt(quiet: bool = False, uitest: bool = False):
             _ptxt = [b.text() for b in panel_win._all_buttons()]
             assert "小绿 · 绿色小恐龙" in _ptxt, "原版伙伴未出现在面板"
             assert "伙伴小屋（全家 / 回家）" in _ptxt, "伙伴小屋未出现在面板"
-            print("  v2.8.19 panel entries OK: 原版六伙伴 + 伙伴小屋")
+            assert "🏠 退出全部原版伙伴" in _ptxt, "退出原版伙伴按钮未出现在面板"
+            print("  v2.8.19/v2.8.21 panel entries OK: 原版六伙伴 + 伙伴小屋 + 一键退出")
             triggered = panel_win.click_all(skip=("退出", "关于"))
             panel_win._close()
             print("  menu items triggered:", triggered)
